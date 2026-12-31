@@ -17,7 +17,7 @@
         },
         { "text": "" }
       ],
-      "expect": { "replyIncludes": "Shin-chan is trademarked, so I'm making an original homage — Chintu", "ipNoted": ["Shin-chan"], "cast": [["Chintu", "person", 1], ["Papa", "person", 1]] }
+      "expect": { "replyIncludes": "Shin-chan is trademarked, so I'm making an original homage with the same spirit: Chintu", "ipNoted": ["Shin-chan"], "cast": [["Chintu", "person", 1], ["Papa", "person", 1]] }
     },
     {
       "say": "add Shin-chan's little white dog too",

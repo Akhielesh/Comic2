@@ -5,14 +5,14 @@
 
 import React from 'react';
 import { Check } from 'lucide-react';
-import { COMIC_STAGES, type StageFacts, type StagePlace, type StageStep } from '../../../shared/comic/stage';
+import { COMIC_STAGES, lowerFirst, type StageFacts, type StageNextKey, type StagePlace, type StageStep } from '../../../shared/comic/stage';
 import { cn } from '../../../lib/utils';
 import { MUTED } from '../../chat/studioDesign';
 
 /** Where each place is, in words: the next step's description (the side panel and the stage map read it too). */
 export const PLACE_HINT: Readonly<Record<StagePlace, string>> = {
   story: 'Opens the Story tab',
-  style: 'Opens the Style tab',
+  style: 'Opens the Look tab',
   pages: 'Opens the Pages tab',
   read: 'Opens the Read tab',
   approval: 'Shows the approval in the conversation',
@@ -21,6 +21,44 @@ export const PLACE_HINT: Readonly<Record<StagePlace, string>> = {
   share: 'Opens the Share sheet',
   bench: 'Opens the handmade book'
 };
+
+/**
+ * The next step is the person's yes on a card in the conversation: the price of a start, or a plan of work. Where that
+ * card is on screen, the frame around the chat only points at it (one place to say yes, and one price).
+ */
+export const waitsForYes = (key: StageNextKey): boolean => key === 'review_estimate' || key === 'review_work_plan';
+/** What the frame says then: in the stage strip beside the chat, and in short under the comic's name on a phone. */
+export const YES_WAITS_IN_CHAT = 'Waiting for your yes in the chat';
+export const YES_WAITS = 'Waiting for your yes';
+/** While the pages are being written nothing waits for the person. */
+export const PAGES_BEING_WRITTEN = 'Writing your pages';
+
+/** The step in the few words a phone's title line has room for (20 letters, the app's larger text included); any other keeps its own words. */
+const SHORT_STEP: Readonly<Partial<Record<StageNextKey, string>>> = {
+  tell_story: 'Next: your idea',
+  answer_director: 'Next: your answer',
+  top_up: 'Next: keep drawing',
+  resume_work_plan: 'Next: keep going',
+  resume_draft: 'Next: keep going',
+  follow_planning: 'Next: follow along',
+  review_plan: 'Next: check the plan',
+  read: 'Next: read it',
+  watch_drawing: 'Drawing your pages',
+  review_withheld: 'Next: check a page',
+  review_failed: 'Next: check a page',
+  update_published: 'Next: publish again',
+  see_paused: 'Next: why it paused',
+  add_photos: 'Next: add the pages',
+  see_cast: 'Next: the characters',
+  check_words: 'Next: the words',
+  make_storyboard: 'Next: the storyboard',
+  review_storyboard: 'Next: the storyboard'
+};
+/** Steps whose key has more than one label: the shorter words go by the label. */
+const SHORT_LABEL: Readonly<Record<string, string>> = { 'Read and publish': 'Next: publish', 'Draw page 1 first': 'Next: draw page 1' };
+/** The line under a phone's comic name. */
+export const phoneStep = (next: { key: StageNextKey; label: string }, writing = false): string =>
+  writing && next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : waitsForYes(next.key) ? YES_WAITS : (SHORT_LABEL[next.label] ?? SHORT_STEP[next.key] ?? `Next: ${lowerFirst(next.label)}`);
 
 /** Drawn and published: the five stages have nothing left to say, so nothing on the screen ticks them off again. */
 export const bookFinished = (facts: Pick<StageFacts, 'done'>): boolean => facts.done.length === COMIC_STAGES.length;

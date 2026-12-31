@@ -98,6 +98,13 @@ describe('the money rule', () => {
     expect(quoteRenderPages(coverBusy, { includeCover: true, force: true, byok: false, tier: 'standard' }).cover).toBe(false);
   });
 
+  it('a book the person wants without a cover never prices one, not even in a redraw of everything', () => {
+    const { drawn } = fixtures();
+    const none: ComicDoc = { ...drawn, book: { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, cover: 'none' } };
+    expect(coverNeedsDraw(none)).toBe(false);
+    for (const force of [false, true]) expect(quoteRenderPages(none, { includeCover: true, force, byok: false, tier: 'standard' }).cover).toBe(false);
+  });
+
   it('sheets: missing lead/support sheets ride along; extras never', () => {
     const { planned, sample } = fixtures();
     expect(missingSheetsFor(planned, planned.pages.slice(0, 1)).map((c) => c.id)).toEqual(['c_maya']);

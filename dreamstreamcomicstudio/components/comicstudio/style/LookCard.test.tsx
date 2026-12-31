@@ -257,6 +257,6 @@ describe('LookCard: the panel variant', () => {
     render(<LookCard variant="card" studio={studioFor(doc)} />);
     expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
     // Approved, the card says what is happening (not "drawing").
-    expect(approvedCopy(gate)).toBe('Approved — studying your drawings now.');
+    expect(approvedCopy(gate)).toBe('Approved. Studying your drawings now.');
   });
 });

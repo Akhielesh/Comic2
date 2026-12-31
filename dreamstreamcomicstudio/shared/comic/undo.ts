@@ -17,7 +17,7 @@
 import { invertCollectionPatch } from './release/collection.js';
 import { legacyIssueDismissed } from './reviewNotes.js';
 import {
-  bookOf,
+  storedBookOf,
   findPage,
   knownLayersOf,
   letterStyleOf,
@@ -398,7 +398,7 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       return entry ? [{ op: 'page_delete', id: op.id, deletedAt: entry.deletedAt }, ...pageCountFix(doc, after)] : [];
     }
     case 'book':
-      return [{ op: 'book', patch: restoreFull(bookOf(doc), after.book) }];
+      return [{ op: 'book', patch: restoreFull(storedBookOf(doc), after.book) }];
     case 'reader':
       return [{ op: 'reader', patch: restoreFull(readerOf(doc), after.reader) }];
     case 'render_use': {

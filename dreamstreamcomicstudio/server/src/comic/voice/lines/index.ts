@@ -73,3 +73,22 @@ export const studioLine = (key: LineKey, voice: Voice, vars: LineVars = {}, seed
   const line = plainCopy(fillLine(template, studio), voice).replace(/\u0000(\d+)\u0000/g, (_m, i: string) => verbatim[Number(i)] ?? '');
   return tidyStops(line);
 };
+
+/**
+ * The text without one of the studio's own lines, in whichever voice and variant it was said ("Drawing page 3 now for
+ * $0.07. You can keep talking." once the drawing is over). Only the studio's exact sentences match: words the Director
+ * wrote itself are never touched.
+ */
+export const withoutStudioLine = (key: LineKey, text: string): string => {
+  let out = text;
+  for (const voice of Object.keys(LINE_POOLS) as Voice[]) {
+    for (const template of lineVariants(key, voice)) {
+      const source = plainCopy(template, voice)
+        .split(/\{\w+\}/)
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+        .join('[^\\n]{1,160}?');
+      out = out.replace(new RegExp(`[ \\t]*${source}`, 'g'), '');
+    }
+  }
+  return out.trim();
+};

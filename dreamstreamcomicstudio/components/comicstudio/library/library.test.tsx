@@ -164,16 +164,22 @@ describe('LibraryImage', () => {
 });
 
 describe('StylePresetsCard', () => {
+  const undrawnDoc = () => {
+    const doc = makeSampleDoc();
+    doc.pages = doc.pages.map((p) => ({ ...p, render: { status: 'none', history: [] } }));
+    return doc;
+  };
   const card = { type: 'style_presets' as const, id: 'c1', presetIds: ['watercolor-storybook', 'cartoon-strip', 'nope'], note: 'Gentle looks for a bedtime story.' };
 
-  it('shows the suggested presets with their art, marks it free, and runs use_preset on tap', async () => {
+  it('shows the suggested looks with their art, says a tap is free without a badge, and runs use_preset on tap', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 503 })));
-    const doc = makeSampleDoc();
+    const doc = undrawnDoc();
     doc.style = { status: 'empty', refs: [], options: [] };
     const studio = makeFakeStudio({ doc });
     render(<StylePresetsCard card={card} message={{ id: 'm', role: 'assistant', text: '', at: 0 }} studio={studio} />);
     expect(screen.getByText('Gentle looks for a bedtime story.')).toBeInTheDocument();
-    expect(screen.getByText('Free')).toBeInTheDocument();
+    expect(screen.getByText('Looks that fit')).toBeInTheDocument();
+    expect(screen.queryByText('Free')).toBeNull();
     expect(screen.getByText(STYLE_PRESETS_FREE_NOTE)).toBeInTheDocument();
     const radios = screen.getAllByRole('radio');
     expect(radios).toHaveLength(2); // the unknown id is dropped
@@ -186,7 +192,7 @@ describe('StylePresetsCard', () => {
 
   it('is one tab stop: arrow keys move between styles without picking, Enter picks', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 503 })));
-    const studio = makeFakeStudio();
+    const studio = makeFakeStudio({ doc: undrawnDoc() });
     render(<StylePresetsCard card={card} message={{ id: 'm', role: 'assistant', text: '', at: 0 }} studio={studio} />);
     const radios = screen.getAllByRole('radio');
     expect(radios.map((r) => r.tabIndex)).toEqual([0, -1]);
@@ -211,12 +217,55 @@ describe('StylePresetsCard', () => {
     expect(picked).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(picked);
     expect(studio.act).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Your book now uses Cartoon strip');
+    // Nothing this visit can take back: no Undo that would undo something else.
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('after a pick: one line with Undo, only while Undo would take that look back', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 503 })));
+    const doc = makeSampleDoc();
+    doc.style = { ...doc.style, status: 'drafted', presetId: 'cartoon-strip', name: 'Cartoon strip' };
+    const pick = { forward: [{ op: 'style' as const, patch: { status: 'drafted' as const, name: 'Cartoon strip', chosen: true } }], inverse: [], label: 'Style: Cartoon strip' };
+    const later = { forward: [{ op: 'page' as const, id: 'pg_1', patch: { title: 'Rain' } }], inverse: [], label: 'Page 1' };
+    let entries = [pick] as ReturnType<NonNullable<ReturnType<typeof makeFakeStudio>['undoEntries']>>;
+    const studio = makeFakeStudio({ doc, undoEntries: () => entries });
+    const props = { card, message: { id: 'm', role: 'assistant' as const, text: '', at: 0 }, studio };
+    const { rerender } = render(<StylePresetsCard {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(studio.undo).toHaveBeenCalledTimes(1);
+    entries = [pick, later as never];
+    rerender(<StylePresetsCard {...props} />);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('with a page drawn it asks once, in the words of every look surface; Keep changes nothing', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 503 })));
+    const doc = makeSampleDoc();
+    const studio = makeFakeStudio({ doc });
+    render(<StylePresetsCard card={card} message={{ id: 'm', role: 'assistant', text: '', at: 0 }} studio={studio} />);
+    fireEvent.click(screen.getByRole('radio', { name: /Cartoon strip/ }));
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(screen.getByText(/Nothing is redrawn until you ask/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Keep/ }));
+    expect(studio.act).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: /Cartoon strip/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
+    expect(studio.act).toHaveBeenCalledWith({ type: 'use_preset', presetId: 'cartoon-strip' });
+  });
+
+  it('All looks opens the Style tab', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 503 })));
+    const studio = makeFakeStudio();
+    render(<StylePresetsCard card={card} message={{ id: 'm', role: 'assistant', text: '', at: 0 }} studio={studio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'All looks' }));
+    expect(studio.setTab).toHaveBeenCalledWith('style');
   });
 
   it('is honest when none of its presets exist anymore', () => {
     const studio = makeFakeStudio();
     render(<StylePresetsCard card={{ ...card, presetIds: ['gone'] }} message={{ id: 'm', role: 'assistant', text: '', at: 0 }} studio={studio} />);
-    expect(screen.getByText(/aren't available anymore/)).toBeInTheDocument();
+    expect(screen.getByText(/aren't here any more/)).toBeInTheDocument();
   });
 });
 

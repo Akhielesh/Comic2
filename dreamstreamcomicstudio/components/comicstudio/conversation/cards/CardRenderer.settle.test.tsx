@@ -248,7 +248,7 @@ describe('settled gate, options and the rest', () => {
   it('a gate the studio closed reads its stamp, never "Not now", and has no Approve', () => {
     const gate: GateCardStamped = { type: 'gate', id: 'cg', gateId: 'g_old', closed: { status: 'declined', by: 'system', at: 1 } };
     const { container } = render(<CardRenderer card={gate} studio={makeFakeStudio({ doc: docWith(gate) })} settle={{ state: 'settled', outcome: 'closed' }} />);
-    expect(container.textContent).toBe('Closed — nothing spent');
+    expect(container.textContent).toBe('Closed · nothing spent');
     expect(container.textContent).not.toMatch(/Not now/);
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
   });
@@ -257,7 +257,7 @@ describe('settled gate, options and the rest', () => {
     showUsagePrices(2);
     const gate: GateCardStamped = { type: 'gate', id: 'cg', gateId: 'g_old', closed: gateClosedFor({ estimateUsd: 0.42, imageCount: 6, model: 'Nano Banana 2.1' }, 'approved', 'user', 1) };
     const { container } = render(<CardRenderer card={gate} studio={makeFakeStudio({ doc: docWith(gate) })} settle={{ state: 'settled', outcome: 'closed' }} />);
-    expect(container.textContent).toMatch(/^Approved · .*of your usage · 6 images$/);
+    expect(container.textContent).toMatch(/^Approved · .*of your usage · 6 pictures$/);
     expect(container.textContent).not.toMatch(/[$¢]/);
     expect(container.querySelector('[data-settle-mark="done"] svg')).not.toBeNull();
   });
@@ -315,5 +315,34 @@ describe('settled gate, options and the rest', () => {
       })?.text
     ).toBe('Share link');
     expect(settledSummaryFor(share, doc, LIVE, null, () => 'never')).toBeNull();
+  });
+});
+
+describe('the Book card after "Not now"', () => {
+  const steps = [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.2, status: 'todo' as const }];
+  const card = { type: 'work_plan', id: 'cw_1', planId: 'wp_1', kind: 'book', steps, closed: 'declined' } as Card;
+  const plan = { id: 'wp_1', kind: 'book' as const, status: 'declined' as const, createdAt: 1, steps };
+
+  it('its line keeps one free way back, "Show my book", as long as it is the comic’s last offer', async () => {
+    const studio = makeFakeStudio({ doc: docWith(card, { workPlan: plan }) });
+    const { container } = render(<CardRenderer card={card} studio={studio} settle={SETTLED} />);
+    expect(container.querySelector('[data-settled="work_plan"]')?.textContent).toBe('Your book · not now');
+    expect(container.textContent).not.toMatch(/\$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Show my book' }));
+    await act(async () => undefined);
+    expect(studio.act).toHaveBeenCalledExactlyOnceWith({ type: 'offer_book' });
+  });
+
+  it('no button once a newer card is up, the comic is drawn, or it is a handmade book', () => {
+    const drawn = makeSampleDoc().pages.map((p) => ({ ...p, render: { ...p.render, status: 'ready' as const, asset: { path: `${p.id}.webp`, source: 'generated' as const, at: 1 } } }));
+    for (const over of [
+      { workPlan: { ...plan, id: 'wp_2', status: 'proposed' as const } },
+      { workPlan: plan, pages: drawn },
+      { workPlan: plan, handmade: {} as ComicDoc['handmade'] }
+    ]) {
+      render(<CardRenderer card={card} studio={makeFakeStudio({ doc: docWith(card, over) })} settle={SETTLED} />);
+      expect(screen.queryByRole('button', { name: 'Show my book' })).toBeNull();
+      cleanup();
+    }
   });
 });

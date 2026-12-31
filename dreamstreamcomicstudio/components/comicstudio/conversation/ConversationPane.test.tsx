@@ -183,7 +183,7 @@ describe('ConversationPane — messages', () => {
     });
     render(<ConversationPane studio={studio} />);
     expect(screen.getByText('Add a twist')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Not sent — Out of credit');
+    expect(screen.getByRole('alert')).toHaveTextContent('Not sent. Out of credit');
     fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
     expect(studio.retryPendingMessage).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
@@ -213,7 +213,7 @@ describe('ConversationPane — status', () => {
 
   it('says when renders are still landing without a live stream', () => {
     render(<ConversationPane studio={makeFakeStudio({ renderingTotal: 2 })} />);
-    expect(screen.getByText('2 images still drawing…')).toBeInTheDocument();
+    expect(screen.getByText('2 pictures still drawing…')).toBeInTheDocument();
   });
 
   it('shows errors with resync and dismiss', () => {

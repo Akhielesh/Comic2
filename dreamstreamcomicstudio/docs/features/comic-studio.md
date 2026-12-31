@@ -241,13 +241,21 @@ first paint) keeps the name at least 96 px (`HEADER_TITLE_MIN_PX`) and lets the 
 The rows that move in go above KID-1's "How I talk" group (Talk simpler, More detail, Automatic), which stays together
 and last. A governed person's wallet keeps its words in ⋯ (a share of usage, never $).
 
-**The stage under the name.** On a phone the name shows the comic's stage under it in small muted words ("Story",
-"Drawing", "Ready to publish", "Published"…: `stageView(facts).word`, the word the strip and the panel use), inside the
-name's own 44 px target and named to screen readers as its description (`aria-describedby`). It hides while the name is
-being edited, and its band with it, so the typed name sits in the middle of the editing field. Wider layouts show the breadcrumb's crumbs instead (`comic-navigation.md` §6b). The layout harness sees
-the field's box over the stage line as a collision; that is the design (the name's words are on the top line, the stage
-in the field's bottom padding), so `tests/e2e/allowlist.json` records it as a false positive
-(`shell-fp-title-stage-in-field`, matched to the stage line and the title field only).
+**The next step under the name.** On a phone the line under the name is the comic's next step: "Next: pick a look"
+(`stageView(facts).next`, the words the strip and the panel use), "Waiting for your yes" while an approval or a plan of
+work waits in the chat, never a price. It is a button of its own (`breadcrumb/StudioBreadcrumb.tsx` `TitleNext`) and a tap
+goes there, from the chat as from the board; its description says where ("Opens the Look tab"). The name's field takes the
+line above it, so a tap on the step never starts a rename. The two share the one 44 px header, so neither is a 44 px
+target by itself (24 px for the name; the step's reaches 10 px below its line), which `data-hit-exempt` says to the layout
+harness. Cut on a narrow phone, the line ends in an ellipsis with every word in its name and its tooltip. It hides while
+the name is being edited, and the field takes both lines.
+
+**A finished book's word.** Published with nothing to do, there is no next step: "Published" stands there instead, in small
+muted words at every width, inside the name's own 44 px target and named to screen readers as its description
+(`aria-describedby`). The layout harness sees the field's box over that word as a collision; that is the design (the name's
+words are on the top line, the word in the field's bottom padding), so `tests/e2e/allowlist.json` records it as a false
+positive (`shell-fp-title-stage-in-field`, matched to that line and the title field only). Wider layouts show the
+breadcrumb's crumbs beside the name (`comic-navigation.md` §6b).
 
 ### The comic's title
 
@@ -274,7 +282,7 @@ lines) are in [`my-comics.md`](my-comics.md) §3 and §4.
 Tests: `ComicStudio.test.tsx` (the open panel docks at 1180 px fine and 1280 px coarse, and opens over the studio at
 1024 and 1100 px and at 1180 px coarse, the remembered choice not restored there; the phone header at 320 and 430 px:
 no Ask, Share in the header and the wallet in ⋯ above "How I talk", a crowded header moving Share into ⋯, the Share
-row's state and note and the dot on ⋯, the stage line; the Director Dock right above the tab bar and the rail pill held
+row's state and note and the dot on ⋯, the next step's line; the Director Dock right above the tab bar and the rail pill held
 sideways), `mobile/shell/headerFit.test.ts` (the name keeps 96 px at every width from 320 to 599 px, governed or in
 dollars, on the board or in the chat; the order of give), `mobile/shell/shell.test.tsx` (the default split's minimum, the gutter
 counted: 320 px at 720 and 768 px touch, 360 px on a desktop), `breadcrumb/StudioBreadcrumb.test.tsx` (Escape with real
@@ -373,7 +381,10 @@ the preview, on the server for good). The child's cover becomes the comic's cove
 The whole feature: [`handmade-books.md`](handmade-books.md).
 
 
-## The Style page
+## The Look tab (the Style page)
+
+The board's tab is called **Look** everywhere a person reads it: the tab, the parts tree, the breadcrumb, the next step's
+hint and every "kept in Look". The code, the ops and the URLs keep `style`.
 
 `board/StyleTab.tsx`, three places: **Your look**, **Choose a look**, **Lettering**.
 
@@ -402,16 +413,16 @@ the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a p
   (`set_style {drawings:true}`, no question), the drawings card ("What should I do with this drawing?", leading with
   "This is how I draw"; young and simple voices keep the Picked card, which now makes them lead), and the tile's
   [Draw like these].
-- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Your look,
+- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Look tab's Your look,
   sits above the Style panel's presets and opens the References drawer's Style section: "Led by your drawings (3)",
   the strip (★ first, hide, remove with Undo), [Add drawings], [Exactly like mine | Inspired by them] and Stop. With
-  the flag on it replaces the Style tab's references strip; "All pictures in Style" opens the drawer.
+  the flag on it replaces the Look tab's references strip; "All pictures in Look" opens the drawer.
 - Reference tiles say Drawing or Photo; the model picker says "Keeps 3 of your drawings in view"; a drawn page says
   "Drawn from 3 of your drawings". Making the drawings lead (or changing the strength) puts drawn pages out of date;
   nothing is redrawn without Approve.
 - Nothing replaces them unasked: `pick_style`, `use_preset` and `set_style` need `switchFrom:'samples'`, which the
   studio's style controls send on a tap. A look picked there applies with "Now using “X”. Your drawings are kept in
-  Style. [Undo]".
+  Look. [Undo]".
 - Leading with the drawings counts as choosing a look (the recap says "Look: Your drawings"), and they are measured
   however they came to lead, the Picked card and the Simple start included.
 - The extra references go on the plan quote's one "extra references" line, and the board's page card, Draw selected,
@@ -431,14 +442,14 @@ Under the same flag, one small paid read turns the drawings into words the perso
   tap). The same drawings again cost nothing; a failed read is not charged; published art is followed as inspiration
   only. Spend kind `style_read`; the log `comic_style_read` carries counts and enums only.
 - **The Look card** (`components/comicstudio/style/LookCard.tsx`, one card in three variants: the chat card the read
-  posts, inside Your drawings on the Style tab and panel, and the Book bench's "Drawn like the cover"): "What I learned
+  posts, inside Your drawings on the Look tab and the Style panel, and the Book bench's "Drawn like the cover"): "What I learned
   from your drawings", a row per trait with chips (the read's words and alternatives), the crop of the drawing it was
   seen in, "Say it your way", Not this, and Thinner/Bolder, Softer/Brighter, Simpler/Richer steps; Looks right and See
   the words. Every correction is a free op with Undo (`style_trait`, `style_tune`, `style_look`). Two styles, a thin
   set, published art and a photo or writing each get one plain note.
 - **The kids card** (an under-13 account or a young or simple voice): "Your style", "Is this how you draw?", Lines,
   Colours and Faces as big chips, and [Yes, like that!].
-- **The side panel** lists "Look · Your drawings (3)"; the Book card's Look tile says "Like your drawing".
+- **The side panel** lists "Your drawings (3)" under Look; the Book card's Look tile says "Like your drawing".
 - **New comic**: up to six drawings come along with the first message and lead the look, unless a look is picked there (then
   they are the hero only).
 - **The Director** sees a LOOK line (the look in words once read, with its corrections) and has `read_style` (paid) and
@@ -485,7 +496,7 @@ The whole feature: [`style-from-drawings.md` § 23](style-from-drawings.md#23-us
 
 ## Page design and the lettering (LAY-4)
 
-The **Page design** sheet (Style tab and Pages tab row "Page design: … · Change", and Page design beside Layout in the
+The **Page design** sheet (Look tab and Pages tab row "Page design: … · Change", and Page design beside Layout in the
 page editor) dresses every page at once in one of seven designs, each shown as a mini-page of the person's own page 1;
 it is free, and Undo puts it back. A design's **Type** pairs with one balloon lettering look from the one preset list
 (Comic with Classic, Book with Storybook, Editorial with Minimal, Handwritten with Handwritten). When a pick or the

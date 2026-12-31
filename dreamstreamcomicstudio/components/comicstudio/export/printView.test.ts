@@ -86,6 +86,18 @@ describe('buildPrintHtml', () => {
     expect(dom.querySelector('.sheet[data-label="Cover"] svg')).toBeNull(); // painted cover: nothing over it
   });
 
+  it('prints the page number the person switched on, and leaves the sheet as white as before', () => {
+    const doc = withCover((d) => {
+      d.format.lettering = 'in_art';
+      d.book = { ...d.book!, pageNumbers: true };
+    });
+    const dom = parse(buildPrintHtml(doc, collectPrintSheets(doc, fakeUrlFor).sheets, { origin: ORIGIN }));
+    const page5 = dom.querySelector('.sheet[data-label="Page 5"]')!;
+    expect([...page5.querySelectorAll('svg text')].map((t) => t.textContent)).toEqual(['5']);
+    expect(page5.getAttribute('style')).toBeNull();
+    expect(dom.querySelector('.sheet[data-label="Cover"] text')).toBeNull();
+  });
+
   it('adds no overlay lettering for in-art comics', () => {
     const doc = withCover((d) => (d.format.lettering = 'in_art'));
     const dom = parse(buildPrintHtml(doc, collectPrintSheets(doc, fakeUrlFor).sheets, { origin: ORIGIN }));

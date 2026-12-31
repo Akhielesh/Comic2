@@ -21,7 +21,7 @@
         "drawingOn": ["style", "hero"],
         "hero": "Hero",
         "maxChips": 2,
-        "noChips": ["Show me 3 styles", "Draw the character sheets", "Make it funnier", "Add a twist on the last page"],
+        "noChips": ["Show me 3 styles", "Draw the characters", "Make it funnier", "Add a twist on the last page"],
         "newImageCalls": 0
       }
     },

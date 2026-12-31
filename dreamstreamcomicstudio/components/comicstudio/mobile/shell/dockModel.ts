@@ -4,7 +4,7 @@
 // What the dock says, first match wins:
 //   held     an approval waits (attention.ts needsYouOf: an open spend gate, or a plan of work waiting for its one
 //            Approve): "Waiting for your OK". Never a price, a money word, a colour or an Approve: the approval card in
-//            the ask sheet states the price once, in the person's own format.
+//            the ask sheet states the price once, in the person's own format. Not while the pages are being written.
 //   working  the Director's turn, a job, a plan run or renders still drawing: the chat's live line, word for word
 //            (ActivityLine.tsx activityLineLabel).
 //   idle     a message of this tab that did not go, else the last sentence of the Director's latest reply, else the
@@ -40,7 +40,7 @@ export interface DockView {
   since?: number;
 }
 
-export type DockSource = LiveLineSource & Pick<ComicStudioController, 'queue' | 'pendingMessage'>;
+export type DockSource = LiveLineSource & Pick<ComicStudioController, 'queue' | 'pendingMessage' | 'writingPages'>;
 
 /**
  * A price, a share of usage or a money word (charged, cost, paid, spent, price, free, allowance…): such a sentence never
@@ -101,7 +101,8 @@ export const lastDirectorSentence = (doc: Pick<ComicDoc, 'conversation'> | null 
 /** What the dock shows right now. */
 export const dockViewOf = (studio: DockSource): DockView => {
   const queued = Array.isArray(studio.queue) ? studio.queue.length : 0;
-  if (needsYouOf(studio.doc)?.why === 'approval') return { kind: 'held', line: DOCK_HELD_LINE, queued };
+  // While the pages are being written the Book card has nothing to approve: the live line says what happens.
+  if (needsYouOf(studio.doc)?.why === 'approval' && !(studio.writingPages && studio.doc?.gate?.status !== 'open')) return { kind: 'held', line: DOCK_HELD_LINE, queued };
   const live = activityLineLabel(studio);
   if (live || studio.messageBusy || studio.cancelling) {
     const line = live?.label ?? (studio.messageBusy ? 'Thinking…' : 'Working…');

@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { bookOf, creatorTurnOf, readAloudOf, readerOf, type AssetRef, type ComicDoc } from '../../../shared/comic/doc';
+import { closingWords } from '../../../shared/comic/book';
 import { issueHudLine, readPublicPointer } from '../../../shared/comic/release/set';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
 import { unlockSpeech, useSpeechVoices, voiceFor } from '../../../services/speech';
@@ -35,7 +36,7 @@ import { useFontGeneration } from '../lettering/useLetterPlans';
 import { cx, useElementSize } from '../board/ui';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { usePrefersReducedMotion } from '../../studio/kit/motion';
-import { bookPageTotal, chapterOf, chapterStarts, fieldLanguage, readerItems, resolvePageN, type ReaderItem } from '../reader/readerModel';
+import { bookPageTotal, chapterOf, chapterStarts, fieldLanguage, pageNAt, readerItems, resolvePageN, type ReaderItem } from '../reader/readerModel';
 import { useReaderSurface } from '../reader/readerCommand';
 import { averagePalette, roomBackground, themeColorFor, type Palette } from './ambient';
 import { BookStage } from './BookStage';
@@ -286,11 +287,7 @@ export const trimAspect = (items: ReaderItem[], fallback: number): number => {
   return best > 0 ? best : fallback;
 };
 
-const pageNOfView = (views: BookView[], items: ReaderItem[], view: number): number => {
-  const first = views[view]?.items[0];
-  if (first === undefined) return items[items.length - 1]?.page?.n ?? 0;
-  return items[first]?.page?.n ?? 0;
-};
+const pageNOfView = (views: BookView[], items: ReaderItem[], view: number): number => pageNAt(items, views[view]?.items);
 
 export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const { doc, urlFor, language, endCard, onExit, allowDownload = true, onDownload } = props;
@@ -760,22 +757,23 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
   const current = views[view];
   const firstItem = current?.items[0];
   const isEnd = !!current?.slots.some((s) => s.kind === 'end');
+  const endWords = t(closingWords(doc) === 'The End' ? 'theEnd' : 'toBeContinued');
   // A view's name in the reading language: "Page 3 of 12", "Pages 4–5 of 12", "Cover", "Inside cover", "The End".
   const labelOf = useCallback(
     (v: number) => {
       const vv = views[v];
       if (!vv) return '';
       const pages = vv.items.map((i) => items[i]).filter((it): it is ReaderItem => !!it?.page);
-      if (!vv.items.length) return vv.slots.some((s) => s.kind === 'end') ? withoutFullStop(t('theEnd')) : t('insideCover');
+      if (!vv.items.length) return vv.slots.some((s) => s.kind === 'end') ? withoutFullStop(endWords) : t('insideCover');
       // A software page (Meet the cast) says its own name, like its heading (English, as the plate is lettered).
       if (!pages.length) return vv.items.map((i) => items[i]).find((it) => it?.kind === 'plate')?.label ?? t('cover');
       return pages.length > 1
         ? t('pagesOf', { from: pages[0].page!.n, to: pages[pages.length - 1].page!.n, total: totalPages })
         : t('pageOf', { n: pages[0].page!.n, total: totalPages });
     },
-    [views, items, t, totalPages]
+    [views, items, t, totalPages, endWords]
   );
-  const counter = isEnd && !current?.items.length ? withoutFullStop(t('theEnd')) : labelOf(view);
+  const counter = isEnd && !current?.items.length ? withoutFullStop(endWords) : labelOf(view);
   // One page's name for screen readers (the stages' page groups): the same words and total as the counter.
   const itemLabel = useCallback(
     (i: number) => {
@@ -833,7 +831,7 @@ export const ImmersiveReader: React.FC<ImmersiveReaderProps> = (props) => {
     if (state.motion.kind !== 'idle' || state.phase === 'intro') return;
     const chap = firstItem !== undefined ? chapterOf(items, firstItem) : undefined;
     const chapterStart = chap && firstItem === chap.startIndex ? chap.title : undefined;
-    setAnnounce(isEnd && !current?.items.length ? { text: t('theEnd') } : { text: `${counter}.`, chapter: chapterStart });
+    setAnnounce(isEnd && !current?.items.length ? { text: endWords } : { text: `${counter}.`, chapter: chapterStart });
     const n = pageNOfView(views, items, view);
     props.onPageChange?.(n);
     // The book's bookmark ("Continue from page N") is the finished book's: reading the plan never moves it (a planned

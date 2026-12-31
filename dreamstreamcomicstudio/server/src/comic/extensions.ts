@@ -58,12 +58,16 @@ export type ToolGroupId =
   // --- comic-studio-v4.md § Change the structure: edit_structure ---
   | 'structure'
   // --- Reshape the book (comic-studio-v4.md § Reshape the book): reshape_book ---
-  | 'reshape';
+  | 'reshape'
+  // --- A book with all its parts (comic-studio-v4.md § A book with all its parts): set_book, set_cover_words ---
+  | 'book';
 
 export interface ToolGroup {
   id: ToolGroupId;
   /** Phase gate (keeps the per-turn tool list ≤ MAX_TOOLS_PER_TURN for the Flash-class director). */
   when?(ctx: StudioContext, turn: DirectorTurn): boolean;
+  /** Its rules and summary lines hold on every turn the group is open, with or without a seat for its tools. */
+  always?: true;
   /** Lower = kept first when trimming. Core is 0 and always kept. */
   priority: number;
   tools(ctx: StudioContext, turn: DirectorTurn): DirectorTool[];

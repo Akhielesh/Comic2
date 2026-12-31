@@ -163,3 +163,27 @@ describe('set_chapter', () => {
     expect(opsOf(ctx.events)).toEqual([]);
   });
 });
+
+describe('the credits of a comic made with all its parts live with its book', () => {
+  const whole = (credits?: string[]): ComicDoc => {
+    const doc = drawnDoc();
+    doc.book = { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [], ...(credits ? { credits } : {}) };
+    return doc;
+  };
+  it('a line given here is the line on the last page and on the End card', async () => {
+    const { tools, session } = setup(whole(['Drawn on a rainy week']));
+    expect(await tools().set_reader_options.execute({ credits: 'For the harbour cats' })).toMatch(/^The credits read “For the harbour cats” on the last page and on the End card\./);
+    expect(session.doc.book?.credits).toEqual(['For the harbour cats']);
+    expect(session.doc.reader?.credits).toBeUndefined();
+    expect(await tools().set_reader_options.execute({ credits: 'For the harbour cats' })).toMatch(/already say that/);
+    expect(await tools().set_reader_options.execute({ credits: '', turn: 'slide' })).toMatch(/The credits are gone/);
+    expect(session.doc.book?.credits).toEqual([]);
+    expect(session.doc.reader?.turn).toBe('slide');
+  });
+  it('an older comic keeps its End card line where it was', async () => {
+    const { tools, session } = setup();
+    await tools().set_reader_options.execute({ credits: 'For the harbour cats' });
+    expect(session.doc.reader?.credits).toBe('For the harbour cats');
+    expect(session.doc.book?.credits).toBeUndefined();
+  });
+});

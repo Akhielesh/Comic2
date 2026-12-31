@@ -4,12 +4,13 @@ import { DEFAULT_FORMAT, createEmptyDoc } from '../../../shared/comic/doc.js';
 import { KIDS_FAMILIES } from '../../../shared/comic/composition/family.js';
 import { designBriefLines, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns.js';
 import { DEFAULT_LETTERING } from '../../../shared/comic/lettering/style.js';
+import { planTotalUsd } from '../../../shared/comic/workPlan.js';
 import { lengthCard } from './bookShapeTurn.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { ADAPT_SOURCE_IDEA, DRAFT_OFFER_IDEA_LIMIT, FROM_SCRATCH_IDEA, acceptsDraftOffer, delegatedIdea, delegatesComic, draftPageCount, runDirectorDraft } from './directorDraft.js';
 import { HIDDEN_MESSAGE_TEXT } from './safety/contentPolicy.js';
 import { comicTextCapacity } from './generationCapacity.js';
-import { pendingUsdOf, runAction } from './jobs.js';
+import { pendingUsdOf, runAction, startAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { writePagePlan } from './writer.js';
 
@@ -46,8 +47,12 @@ describe('the explicitly requested director draft', () => {
     expect(session.doc.brief.title).not.toBe('Untitled comic');
     expect(session.doc.planStatus).toBe('draft');
     expect(session.doc.conversation.some(msg => msg.text.includes('omitted part of the middle'))).toBe(true);
-    expect(session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', includeCover: true, pageIds: session.doc.pages.map(p => p.id) } });
-    expect(session.doc.gate?.estimateUsd).toBeGreaterThan(0);
+    // One card with the price of every page and the cover; no gate of its own beside it.
+    expect(session.doc.gate ?? null).toBeNull();
+    expect(session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(session.doc.workPlan!.steps.map(s => s.kind)).toEqual(['pages', 'cover']);
+    expect(session.doc.workPlan!.steps.find(s => s.kind === 'pages')?.count).toBe(session.doc.pages.length);
+    expect(planTotalUsd(session.doc.workPlan!.steps)).toBeGreaterThan(0);
     expect(ctx.callsFake.rows).toHaveLength(0);
     await expect(runDirectorDraft(ctx, script)).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(writePagePlan).toHaveBeenCalledTimes(1);
@@ -56,14 +61,17 @@ describe('the explicitly requested director draft', () => {
   it('draws the private pages and cover on one approval and refuses a repeat approval', async () => {
     const { ctx, session } = setup();
     await runDirectorDraft(ctx, idea);
-    const id = session.doc.gate!.id;
+    const plan = session.doc.workPlan!;
     expect(ctx.imagesFake.calls).toHaveLength(0);
-    await runAction(ctx, { type: 'approve_gate', gateId: id }, { confirmed: true });
+    await runAction(ctx, { type: 'approve_work_plan', planId: plan.id, quotedUsd: planTotalUsd(plan.steps) }, { confirmed: true });
     expect(session.doc.pages.every(p => p.render.status === 'ready' && p.render.asset)).toBe(true);
     expect(session.doc.cover.render.status).toBe('ready');
     expect(session.doc.publication).toBeFalsy();
     const calls = ctx.imagesFake.calls.length;
-    await expect(runAction(ctx, { type: 'approve_gate', gateId: id }, { confirmed: true })).rejects.toThrow();
+    const again = await startAction(ctx, { type: 'approve_work_plan', planId: plan.id, quotedUsd: planTotalUsd(plan.steps) }, { confirmed: true });
+    await again.done;
+    expect(again.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
+    await ctx.settled();
     expect(ctx.imagesFake.calls).toHaveLength(calls);
   });
 
@@ -96,7 +104,7 @@ describe('the explicitly requested director draft', () => {
     expect(held.every(usd => usd > 0)).toBe(true);
     expect(pendingUsdOf(session)).toBe(0);
     expect(ctx.callsFake.rows).toHaveLength(0);
-    expect(session.doc.gate?.status).toBe('open');
+    expect(session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
   });
 
   it('honors the requested book length in both the saved format and the writer input', async () => {
@@ -117,7 +125,7 @@ describe('the explicitly requested director draft', () => {
     expect(doc.style.spec).toBe(art);
     // The title is the writer's (its plan names the comic), never the idea's first words.
     expect(session.doc.brief.title).toBe('The Last Letter');
-    expect(session.doc.gate?.status).toBe('open');
+    expect(session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
@@ -244,6 +252,7 @@ describe('the explicitly requested director draft', () => {
     expect(writePagePlan).not.toHaveBeenCalled();
     expect(session.doc.pages).toHaveLength(0);
     expect(session.doc.gate).toBeFalsy();
+    expect(session.doc.workPlan ?? null).toBeNull();
     expect(session.doc.directorDraft).toMatchObject({ status: 'interrupted', idea });
     const cards = session.doc.conversation.flatMap((m) => m.cards || []).filter((c) => c.type === 'credit');
     expect(cards).toEqual([expect.objectContaining({ reason: 'short', payer: 'own_key', what: 'the page plan' })]);
@@ -283,6 +292,7 @@ describe('the explicitly requested director draft', () => {
     await expect(runDirectorDraft(ctx, idea)).rejects.toMatchObject({ code: 'CANCELLED' });
     expect(session.doc.pages).toEqual([]);
     expect(session.doc.gate?.status).not.toBe('open');
+    expect(session.doc.workPlan ?? null).toBeNull();
     expect(ctx.callsFake.rows).toHaveLength(0);
   });
 
@@ -301,7 +311,8 @@ describe('the explicitly requested director draft', () => {
     expect(session.doc.style.name).toBe('My ink');
     expect(session.doc.pages).toHaveLength(plannedDoc().pages.length + 1);
     expect(session.doc.pages.at(-1)!.id).toBe('pg_mine');
-    expect(session.doc.gate).toMatchObject({ status: 'open', action: { type: 'render_pages', pageIds: session.doc.pages.map(p => p.id) } });
+    expect(session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(session.doc.workPlan!.steps.find(s => s.kind === 'pages')?.count).toBe(session.doc.pages.length);
     expect(session.doc.conversation.some(m => m.text.includes('You changed the premise while I was writing'))).toBe(true);
     expect(ctx.callsFake.rows).toHaveLength(0);
   });
@@ -488,6 +499,7 @@ describe('a draft led by the person’s drawings', () => {
     expect(writePagePlan).not.toHaveBeenCalled();
     expect(session.doc.pages).toHaveLength(0);
     expect(session.doc.gate).toBeFalsy();
+    expect(session.doc.workPlan ?? null).toBeNull();
     expect(session.doc.directorDraft).toMatchObject({ status: 'interrupted', idea });
     expect(session.doc.spend.totalUsd).toBe(0);
   });

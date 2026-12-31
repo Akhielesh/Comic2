@@ -136,7 +136,7 @@ describe('next-step chips on a Pro-locked comic', () => {
       false
     );
     expect(steps.find((s) => s.label === 'Try the pages again')?.usd).toBe(pro(doc, [{ kind: 'page', count: 2 }]));
-    expect(steps.find((s) => s.label === 'Try the sheets again')?.usd).toBe(pro(doc, [{ kind: 'sheet', count: 1 }]));
+    expect(steps.find((s) => s.label === 'Try the character picture again')?.usd).toBe(pro(doc, [{ kind: 'sheet', count: 1 }]));
     expect(steps.find((s) => s.label === 'Try the cover again')?.usd).toBe(pro(doc, [{ kind: 'cover', count: 1 }]));
     expect(steps.find((s) => s.label === 'Try again')?.usd).toBe(pro(doc, [{ kind: 'style_option', count: 1 }]));
     // BYOK chips are the provider price on Pro.

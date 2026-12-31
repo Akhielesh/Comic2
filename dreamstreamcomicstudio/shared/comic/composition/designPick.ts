@@ -8,9 +8,9 @@
 //     kept. The first design remembers the comic's own lettering look, so Classic puts that back.
 
 import { BASE_LETTERING_PRESET_IDS, type LetteringPresetId } from '../lettering/style.js';
-import { letterStyleOf, type ComicDoc, type DesignType, type LayoutChangeCard, type PageDesign, type PageDesignId } from '../doc.js';
+import { letterStyleOf, type ComicDoc, type DesignFolio, type DesignType, type LayoutChangeCard, type PageDesign, type PageDesignId } from '../doc.js';
 import type { DocOp } from '../ops.js';
-import { designEntry, designOf, designWith, TYPE_PRESET } from './designs.js';
+import { designEntry, designOf, designWith, pageNumbersShown, TYPE_PRESET } from './designs.js';
 import { isLibraryDesign, ORIGINAL_DESIGNS } from './originalDesigns.js';
 
 /** A design's name in a sentence: an Original's is "the pages of <title>" (its card says "As in <title>"), a Studio
@@ -19,6 +19,25 @@ export const designPhrase = (id: PageDesignId): string => (isLibraryDesign(id) ?
 
 /** The design the pages wear now ('classic' when none). */
 export const currentDesignId = (doc: ComicDoc): PageDesignId => designOf(doc)?.id ?? 'classic';
+
+/** Where the page numbers stand now, said in the design's words: "None" too when the book's own switch is off, and the
+ *  outer corner when it is on over a design that prints none (plate.ts draws them there). */
+export const folioShown = (doc: ComicDoc): DesignFolio => {
+  if (!pageNumbersShown(doc)) return 'none';
+  const folio = designOf(doc)?.folio ?? 'none';
+  return folio === 'none' ? 'outer' : folio;
+};
+
+/**
+ * The book's page-number switch (BookSettings.pageNumbers) following a place picked for them: "None" switches them off
+ * and a place switches them on. Nothing in a comic that never had the switch: there the design's own setting is the
+ * only one, as before.
+ */
+export const folioSwitchOps = (doc: ComicDoc, folio: DesignFolio | undefined): DocOp[] => {
+  const now = doc.book?.pageNumbers;
+  const on = folio !== 'none';
+  return folio === undefined || now === undefined || now === on ? [] : [{ op: 'book', patch: { pageNumbers: on } }];
+};
 
 /** The Type the pages are lettered with now (Comic without a design). */
 const typeOf = (doc: ComicDoc): DesignType => designOf(doc)?.type ?? 'comic';

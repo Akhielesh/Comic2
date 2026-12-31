@@ -15,9 +15,8 @@ import { fontByFamily, resolveLetteringFont } from '../../../shared/comic/letter
 import type { FontId } from '../../../shared/comic/lettering/style';
 import { scriptOf } from '../../../shared/comic/languages';
 import { graphemes } from '../../../shared/comic/textLayout';
-import { designOf } from '../../../shared/comic/composition/designs';
-import { platePage } from '../../../shared/comic/composition/plate';
-import { planCoverTitle } from '../lettering/CoverTitleLayer';
+import { platePage, wearsPlate } from '../../../shared/comic/composition/plate';
+import { coverBlocks, coverLettered, planCoverTitle } from '../../../shared/comic/lettering/coverTitle';
 import { ensureFonts } from '../lettering/fontLoader';
 import { createMeasure, parseFont } from '../lettering/measure';
 import { ensureFontsFor } from '../i18n/scriptFonts';
@@ -90,8 +89,8 @@ export function exportFaces(
         }
       }
     }
-    // A page design's plate (LAY-4): its running head, page number and words band letter with the design's faces.
-    if (designOf(doc)) {
+    // The page's plate (LAY-4): a design's running head, page number and words band, or the page number on its own.
+    if (wearsPlate(doc)) {
       for (const page of doc.pages || []) {
         if (!page.render?.asset?.path) continue;
         for (const n of platePage(doc, page, letteringAspect(doc, page), { measure: estimateMeasure })?.nodes ?? []) {
@@ -99,11 +98,11 @@ export function exportFaces(
         }
       }
     }
-    if (doc.cover?.lettering === 'overlay' || doc.cover?.kicker || doc.cover?.badge) {
+    if (coverLettered(doc.cover)) {
       const a = doc.cover.render?.asset;
       const aspect = a?.w && a?.h ? a.w / a.h : letteringAspect(doc, null);
       const plan = planCoverTitle(doc, aspect, estimateMeasure);
-      for (const blk of [plan.title, plan.tagline, plan.kicker, plan.badge]) if (blk) add(blk.font, undefined, blk.text, blk.lang);
+      for (const blk of coverBlocks(plan)) add(blk.font, undefined, blk.text, blk.lang);
     }
   }
   for (const e of extra) {

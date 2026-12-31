@@ -1120,7 +1120,7 @@ describe('v5 §16.5 sets', () => {
     const all: Record<StudioAction['type'], true> = {
       start_director_draft: true, take_over_director_draft: true, decline_draft_offer: true, note_quiet: true,
       render_style_options: true, render_sheets: true, render_pages: true, edit_page: true, render_cover: true, translate: true, recheck_page: true,
-      approve_gate: true, decline_gate: true, pick_style: true, plan_pages: true, approve_plan: true, patch: true, restore_render: true,
+      approve_gate: true, decline_gate: true, pick_style: true, plan_pages: true, restore_plan: true, offer_book: true, approve_plan: true, patch: true, restore_render: true,
       relayout_balloons: true, cancel: true, fit_render: true, show_breakdown: true, use_preset: true, ref_crop: true, publish: true,
       update_publication: true, unpublish: true, regenerate_link: true, decline_publish: true, safety_recheck: true,
       swap_source_language: true, accept_translation_issue: true, library_save: true, library_use: true, import_classic_cast: true,
@@ -2046,7 +2046,9 @@ describe('Ship 2 contract (K2a)', () => {
       // A plan of work (excluded: a forward-only record of approved spending).
       workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 },
       // The Director's turn record (RES-1; excluded: private, forward-only, never restored).
-      lastTurn: { status: 'failed', text: 'Draw pages 2 and 3', msgId: 'm_1', at: 1, done: ['page 2 drawn'] }
+      lastTurn: { status: 'failed', text: 'Draw pages 2 and 3', msgId: 'm_1', at: 1, done: ['page 2 drawn'] },
+      // The plan before this one (excluded: words kept for one free "Bring back").
+      keptPlan: { id: 'kp_1', at: 1, pageCount: 1, castAdded: [], pages: [{ ...historyV5Doc().pages[0], render: { status: 'none', history: [] } }] }
     });
     expect(unassignedKeys(doc)).toEqual([]);
     expect(Object.keys(doc).sort()).toEqual(Object.keys(TOP_LEVEL_SECTIONS).sort());

@@ -17,13 +17,13 @@ import type { ComicStudioController } from '../useStudio';
 /** One invented ask ("Make Mia's cape red and plan page 2"), answered the way each voice answers it. */
 export const ADAPTIVE_REPLIES: Readonly<Record<Voice, string>> = {
   young:
-    'Done! Mia has a red cape now. Page 2 is planned too. It starts with a big chase on the roofs. Then Mia saves the cat.',
+    'Mia has a red cape now. Page 2 is planned too. It starts with a big chase on the roofs. Then Mia jumps over the gap and saves the cat. The moon is big and yellow.',
   simple:
-    'Done — Mia’s cape is red now. Page 2 is planned: the chase, then the rescue. I kept the night colours soft so the red stands out. Say draw when you are ready.',
+    'Mia’s cape is red now. Page 2 is planned: the chase, then the rescue. I kept the night colours soft so the red stands out. The cat gets a small picture of its own just before the jump.',
   balanced:
-    'Got it — Mia’s cape is red now. Page 2 is planned: a wide chase over the rooftops, then a close rescue. I kept the night palette soft so the red reads first. The cat gets one panel of its own before the jump. Say draw when it looks right.',
+    'Mia’s cape is red now. Page 2 is planned: a wide chase over the rooftops, then a close rescue. I kept the night colours soft so the red reads first. The cat gets one panel of its own before the jump. The last panel ends at the edge of the roof, so the reader turns the page to see the rescue.',
   detailed:
-    'Locked the red on Mia’s cape across her sheet and page 1. Page 2 opens on a wide rooftop chase, then cuts close for the rescue. The night palette stays desaturated so the cape carries the eye. The cat gets its own beat panel before the jump, which slows the read. The rescue lands on the page turn, so the reveal hits on the next spread.'
+    'Mia’s cape is red in her picture and on page 1. Page 2 opens on a wide rooftop chase, then cuts close for the rescue. The night palette stays desaturated so the cape carries the eye. The cat gets its own beat panel before the jump, which slows the read. The chase runs left to right and the rescue turns back against it. The rescue lands on the page turn, so the reveal hits on the next spread.'
 };
 
 const STEPS: NextStep[] = [

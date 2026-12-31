@@ -34,7 +34,7 @@ const sameTarget = (a: AttachmentTarget | undefined, b: AttachmentTarget | undef
   return (a as { id?: string }).id === (b as { id?: string }).id;
 };
 
-/** Short words for a target ("MAYA", "New: BRUNO", "Style", "The docks"), or null for none. */
+/** Short words for a target ("MAYA", "New: BRUNO", "Look", "The docks"), or null for none. */
 export const targetLabel = (doc: ComicDoc | null | undefined, target: AttachmentTarget | undefined): string | null => {
   if (!target) return null;
   switch (target.kind) {
@@ -45,7 +45,7 @@ export const targetLabel = (doc: ComicDoc | null | undefined, target: Attachment
     case 'place':
       return doc?.places.find((p) => p.id === target.id)?.name || null;
     case 'style':
-      return 'Style';
+      return 'Look';
     case 'new_character':
       return target.name.trim() ? `New: ${target.name.trim().toUpperCase()}` : null;
     default:
@@ -211,7 +211,7 @@ export const AssignMenu: React.FC<AssignMenuProps> = ({ doc, count, value, onPic
             detail: full(owner) ? `Has ${capFor(owner)} photos — remove one first` : 'A place in the story'
           });
         })}
-        {row('style', <Palette className="h-3.5 w-3.5" />, 'Art style reference', { kind: 'style' }, {
+        {row('style', <Palette className="h-3.5 w-3.5" />, 'A picture for the look', { kind: 'style' }, {
           disabled: full({ kind: 'style' }),
           detail: full({ kind: 'style' }) ? `Holds ${REF_LIMITS.style} photos — remove one first` : 'We borrow the look, never the content'
         })}

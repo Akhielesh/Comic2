@@ -7,7 +7,7 @@
 // it reads "withheld"; a ready target whose picture predates the run (the card's `since`: a stopped redraw put the
 // earlier one back, an earlier take was reused, a failed redraw kept the old one) reads "earlier picture".
 
-import { findPage, getRender, renderTargetKey, type ComicDoc, type RenderState, type RenderTarget } from '../../../../shared/comic/doc';
+import { findPage, getRender, renderTargetKey, type Card, type ComicDoc, type RenderState, type RenderTarget } from '../../../../shared/comic/doc';
 import { progressState, type ProgressState } from '../../../../shared/comic/renderOutcome';
 import { listWords } from '../../../../shared/comic/settle';
 import { failureFacts, failureKind, failureReason } from './failure';
@@ -124,10 +124,10 @@ const shortNames = (items: ProgressItem[]): string => {
     if (i.target.kind === 'page') continue;
     parts.push(i.target.kind === 'cover' ? 'the cover' : i.meta.label);
   }
-  return parts.length > 3 ? `${items.length} images` : listWords(parts);
+  return parts.length > 3 ? `${items.length} pictures` : listWords(parts);
 };
 
-/** One target in a sentence: "page 4", "the cover", "Maya’s sheet", "the harbour", "“Retro”". */
+/** One target in a sentence: "page 4", "the cover", "Maya’s picture", "the harbour", "“Retro”". */
 export const itemName = (item: ProgressItem): string => {
   switch (item.target.kind) {
     case 'page':
@@ -135,7 +135,7 @@ export const itemName = (item: ProgressItem): string => {
     case 'cover':
       return 'the cover';
     case 'sheet':
-      return `${item.meta.label}’s sheet`;
+      return `${item.meta.label}’s picture`;
     case 'style_option':
       return `“${item.meta.label}”`;
     default:
@@ -143,7 +143,7 @@ export const itemName = (item: ProgressItem): string => {
   }
 };
 
-/** What the run draws, in its headline: "pages", "the pages and cover", "character sheets", … */
+/** What the run draws, in its headline: "pages", "the pages and cover", "character pictures", … */
 export const runNoun = (kind: RunKind): string => {
   switch (kind) {
     case 'pages':
@@ -151,31 +151,31 @@ export const runNoun = (kind: RunKind): string => {
     case 'pagesCover':
       return 'the pages and cover';
     case 'sheets':
-      return 'character sheets';
+      return 'character pictures';
     case 'places':
       return 'places';
     case 'cast':
-      return 'sheets';
+      return 'pictures';
     case 'styles':
-      return 'style options';
+      return 'looks';
     case 'cover':
       return 'the cover';
     default:
-      return 'images';
+      return 'pictures';
   }
 };
 
-/** A count of the run's kind: "8 pages", "3 style options", "9 images". */
+/** A count of the run's kind: "8 pages", "3 looks", "9 pictures". */
 const countOf = (n: number, kind: RunKind): string => {
   const word: Record<RunKind, [string, string]> = {
     pages: ['page', 'pages'],
-    pagesCover: ['image', 'images'],
-    sheets: ['character sheet', 'character sheets'],
+    pagesCover: ['picture', 'pictures'],
+    sheets: ['character picture', 'character pictures'],
     places: ['place', 'places'],
-    cast: ['sheet', 'sheets'],
-    styles: ['style option', 'style options'],
-    cover: ['image', 'images'],
-    mixed: ['image', 'images']
+    cast: ['picture', 'pictures'],
+    styles: ['look', 'looks'],
+    cover: ['picture', 'pictures'],
+    mixed: ['picture', 'pictures']
   };
   const [one, many] = word[kind];
   return `${n} ${n === 1 ? one : many}`;
@@ -264,14 +264,14 @@ export const doneLine = (p: RunProgress): DoneLine | null => {
   return { line: `${p.drawn} of ${p.total} ${noun} drawn`, ...(rest.length ? { rest: rest.join(' · ') } : {}) };
 };
 
-/** "Page 5", "Pages 5 and 7", "The cover", "“Retro”", "3 images": who didn't draw. */
+/** "Page 5", "Pages 5 and 7", "The cover", "“Retro”", "3 pictures": who didn't draw. */
 export const failedNames = (failed: ProgressItem[]): string => {
   if (failed.length === 1) return capitalize(itemName(failed[0]));
   if (failed.every((f) => f.target.kind === 'page' && typeof f.n === 'number')) {
     const ns = pageNumbers(failed.map((f) => f.n as number));
     return ns ? `Pages ${ns}` : `${failed.length} pages`;
   }
-  return `${failed.length} images`;
+  return `${failed.length} pictures`;
 };
 
 /** The main reason, when there is a known one: "rate limited", "timed out", … */
@@ -285,6 +285,35 @@ export const failedReason = (failed: ProgressItem[]): string | undefined => {
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 };
+
+// ── Pages to look at (RendersCard.attention) ─────────────────────────────────
+
+type Attention = NonNullable<Extract<Card, { type: 'renders' }>['attention']>[number];
+const WHY: Record<Attention['why'], string> = {
+  layout: 'It came out differently from the plan',
+  failed: 'It could not be drawn',
+  withheld: 'It didn’t pass the content check'
+};
+
+/**
+ * Why this page is marked on the result's picture row, or null. The run wrote the marks (`attention`, at `postedAt`); a
+ * page drawn, fixed or checked again since is not marked any more, so an old result never points at a page that is fine.
+ */
+export const attentionOf = (item: ProgressItem, attention: readonly Attention[] | undefined, postedAt?: number): string | null => {
+  if (item.target.kind !== 'page' || !Array.isArray(attention)) return null;
+  const id = item.target.id;
+  const mark = attention.find((a) => a?.pageId === id);
+  if (!mark || !WHY[mark.why]) return null;
+  if (mark.why === 'failed') return item.state === 'failed' ? WHY.failed : null;
+  if (mark.why === 'withheld') return item.state === 'withheld' ? WHY.withheld : null;
+  if (item.state !== 'drawn') return null;
+  const since = typeof postedAt === 'number' && postedAt > 0 ? postedAt : Infinity;
+  const newer = (t: number | undefined): boolean => typeof t === 'number' && t > since;
+  return newer(item.render?.asset?.at) || newer(item.render?.qc?.checkedAt) ? null : WHY.layout;
+};
+
+/** The run's message says how many were drawn itself ("All 8 pages are drawn.", "Page 2 is drawn again."). */
+export const saysTheResult = (text: string | undefined): boolean => /\b(?:is|are) drawn\b|\bcould not be drawn\b/.test(text ?? '');
 
 /** What the Details row says about one target. */
 export const stateWord = (state: ProgressState): string =>

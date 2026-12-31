@@ -25,6 +25,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { BookOpen, ChevronLeft, ChevronRight, Columns2, Download, Expand, Flag, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Rows3, Share2, Square, X } from 'lucide-react';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { bookOf, readerOf } from '../../../shared/comic/doc';
+import { closingWords } from '../../../shared/comic/book';
 import { fallbackLineIds, localizeDoc } from '../../../shared/comic/i18n';
 import { sameLanguage } from '../../../shared/comic/languages';
 import { PLATFORM_CEILING, canServeToOwner, type ContentRating } from '../../../shared/comic/safety';
@@ -63,7 +64,7 @@ import {
 } from '../../../services/fullscreen';
 import { PaperTurnSurface, type PaperTurnHandle, type PaperTurnDirection } from './PaperTurnSurface';
 import { useReaderSurface } from './readerCommand';
-import { bookPageTotal, chapterStarts, clampIndex, coverAltOf, fieldLanguage, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, type ReaderItem, type ReaderMode } from './readerModel';
+import { bookPageTotal, chapterStarts, clampIndex, coverAltOf, fieldLanguage, keyDelta, readerItems, resolvePageN, swipeDelta, tapDelta, isWithheld, pageNAt, type ReaderItem, type ReaderMode } from './readerModel';
 import { pageProgress, pageVisualStatus } from '../board/boardModel';
 
 import { FOCUS_ITEM, FOCUS_RING, Z } from '../../chat/studioDesign';
@@ -212,14 +213,8 @@ const useViewportZoomed = (): boolean => {
 
 type Pos = { key: string | null; end: boolean };
 
-const pageNOf = (item?: ReaderItem): number => item?.page?.n ?? 0;
-
-/** The settled page number of a view (End card / back endpaper: the last page). */
-const pageNOfView = (views: BookView[], items: ReaderItem[], view: number): number => {
-  const first = views[view]?.items[0];
-  if (first === undefined) return pageNOf(items[items.length - 1]);
-  return pageNOf(items[first]);
-};
+/** The settled page number of a view (End card / back endpaper / back cover: the last page). */
+const pageNOfView = (views: BookView[], items: ReaderItem[], view: number): number => pageNAt(items, views[view]?.items);
 
 /** Scroll mode: one page (or the cover) at full column width, natively lazy. */
 const ScrollPage: React.FC<{
@@ -798,7 +793,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     turnRef.current?.cancel();
     immersivePage.current = null;
     const first = currentView?.items[0];
-    const n = layout === 'scroll' ? pageNOf(items[itemIdx]) : pageNOfView(views, items, viewIdx);
+    const n = layout === 'scroll' ? pageNAt(items, [itemIdx]) : pageNOfView(views, items, viewIdx);
     const onCover = layout === 'scroll' ? items[itemIdx]?.kind === 'cover' : first !== undefined && items[first]?.kind === 'cover';
     setImmersive({ page: onCover || !n ? 'cover' : n, intro: false });
   };
@@ -854,7 +849,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
         const scroll = layout === 'scroll';
         return {
           key: commandKey,
-          page: scroll ? pageNOf(items[itemIdx]) : pageNOfView(views, items, viewIdx),
+          page: scroll ? pageNAt(items, [itemIdx]) : pageNOfView(views, items, viewIdx),
           pages: totalPages,
           lang: lang || localized.format.language || 'en',
           atEnd: scroll ? itemIdx >= items.length - 1 : viewIdx >= views.length - 1
@@ -874,7 +869,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
     if (!p) return null;
     const idx = items.findIndex((i) => i.key === p.key);
     if (idx < 0 || !shouldOfferResume(p, idx, Date.now())) return null;
-    return { key: p.key, n: pageNOf(items[idx]) };
+    return { key: p.key, n: pageNAt(items, [idx]) };
   });
   useEffect(() => {
     if (resume && pos.key === resume.key) setResume(null);
@@ -904,7 +899,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
       const item = items[at];
       if (!item || item.key === pos.key) return;
       setPos({ key: item.key, end: false });
-      reportPage(pageNOf(item), item.key);
+      reportPage(pageNAt(items, [at]), item.key);
     });
   };
   useEffect(
@@ -1069,12 +1064,16 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   // An out-of-date page still reads (it has art) and is counted apart: "6 of 12 pages drawn · 1 out of date".
   const drawn = drawnCount(doc);
   const shown = (currentView?.items ?? []).map((i) => items[i]).filter(Boolean);
+  const endWords = t(closingWords(doc) === 'The End' ? 'theEnd' : 'toBeContinued');
   const shownLabel = atEnd
-    ? withoutFullStop(t('theEnd'))
+    ? withoutFullStop(endWords)
     : shown.length > 1 && shown.every((s) => s.page)
       ? `Pages ${shown[0].page!.n}–${shown[shown.length - 1].page!.n}`
       : shown.map((s) => (s.kind === 'cover' ? t('cover') : s.kind === 'plate' || !s.page ? s.label : `${t('page')} ${s.page.n}`)).join(' + ');
   const counter = layout === 'scroll' ? `${drawnPages} ${drawnPages === 1 ? 'page' : 'pages'}` : `${shownLabel} · ${viewIdx + 1}/${views.length}`;
+  // The phone's counter: the number printed on the page and the book's page count, or the name of a page without one.
+  const shownNs = shown.flatMap((s) => (s.page ? [s.page.n] : []));
+  const shortCounter = atEnd || !shownNs.length ? shownLabel : `${shownNs[0]}${shownNs.length > 1 ? `–${shownNs[shownNs.length - 1]}` : ''}/${totalPages}`;
   const prevLabel = rtl ? t('nextPage') : t('previousPage');
   const nextLabel = rtl ? t('previousPage') : t('nextPage');
   const layoutValue = layout === 'scroll' ? 'scroll' : 'page';
@@ -1087,7 +1086,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
   const fullEntry = immersiveEntry || fullscreenControl;
   const foldShare = tight && !!onShare;
   const foldFull = tight && fullEntry && (toolbarExtra ? 1 : 0) + (language ? 1 : 0) + 2 >= 4;
-  const currentPageN = layout === 'scroll' ? pageNOf(items[itemIdx]) : pageNOfView(views, items, viewIdx);
+  const currentPageN = layout === 'scroll' ? pageNAt(items, [itemIdx]) : pageNOfView(views, items, viewIdx);
   const menuItems = [
     ...(foldFull
       ? [immersiveEntry
@@ -1143,7 +1142,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
         {tight ? (
           <>
             <span className="sr-only">{counter}</span>
-            <span aria-hidden>{`${viewIdx + 1}/${views.length}`}</span>
+            <span aria-hidden className="block truncate" style={{ maxWidth: '6rem' }}>{shortCounter}</span>
           </>
         ) : (
           counter
@@ -1335,7 +1334,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             loadingCoverLabel={t('loadingCover')}
             dedication={creator.dedication}
             dedicationLang={sourceLang}
-            endCard={preview ? <p className="m-auto text-center text-[var(--ds-muted)]">{t('theEnd')}</p> : endNode}
+            endCard={preview ? <p className="m-auto text-center text-[var(--ds-muted)]">{endWords}</p> : endNode}
           />
         </div>
       );
@@ -1525,7 +1524,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
                 {endNode}
               </div>
             ) : (
-              <p className="py-6 text-center text-[12px] text-[var(--ds-muted)]">{t('theEnd')}</p>
+              <p className="py-6 text-center text-[12px] text-[var(--ds-muted)]">{endWords}</p>
             )}
           </div>
         </div>

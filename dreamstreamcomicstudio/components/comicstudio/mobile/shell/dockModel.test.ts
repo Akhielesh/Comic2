@@ -47,6 +47,13 @@ describe('dockViewOf', () => {
     expect(dockViewOf(makeFakeStudio({ doc })).kind).toBe('held');
   });
 
+  it('while the pages are being written nothing waits for an OK: the live line shows, unless a price is open', () => {
+    const doc = makeSampleDoc({ workPlan: { id: 'wp_1', kind: 'book', status: 'proposed', steps: [] } as never });
+    const writing = { busy: true, writingPages: true, activity: [{ id: 'a1', label: 'Writing page 3', phase: 'start' as const, at: 1 }] };
+    expect(dockViewOf(makeFakeStudio({ doc, ...writing }))).toMatchObject({ kind: 'working', line: 'Writing page 3…' });
+    expect(dockViewOf(makeFakeStudio({ doc: { ...doc, gate: openGate() }, ...writing })).kind).toBe('held');
+  });
+
   it('working: the chat’s live line word for word, and a clock key that changes with the line', () => {
     const studio = makeFakeStudio({ busy: true, activity: [{ id: 'a1', label: 'Drawing page 3', phase: 'start', at: 1000 }] });
     const view = dockViewOf(studio);
@@ -59,7 +66,7 @@ describe('dockViewOf', () => {
     // A Director turn with no step yet: "Thinking…".
     expect(dockViewOf(makeFakeStudio({ messageBusy: true, busy: true })).line).toBe('Thinking…');
     // Renders landing with no stream of this tab's own.
-    expect(dockViewOf(makeFakeStudio({ renderingTotal: 2 })).line).toBe('2 images still drawing…');
+    expect(dockViewOf(makeFakeStudio({ renderingTotal: 2 })).line).toBe('2 pictures still drawing…');
   });
 
   it('idle: the last sentence of the Director’s latest reply, else the prompt; a message that did not go says so', () => {

@@ -1,21 +1,22 @@
 // The stage strip in the studio shell (SH-A): from 768 px it sits under the header (the header itself is unchanged); on a
 // phone it is the top of the board's scrolling panel, so it adds no fixed chrome. Every stage opens its board tab and
 // reveals the board; the next step opens the board, brings the approval or the draft into view with focus on it (also on
-// a desktop split where the chat already shows), focuses the composer, or opens the Share sheet. Nothing here spends:
+// a desktop split where the chat already shows), focuses the composer, or opens the Share sheet. An approval stands in the
+// strip only while the chat is hidden; on a phone the next step is the line under the comic's name. Nothing here spends:
 // the fake studio's act and send are never called.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComicStudioController } from './useStudio';
 import { makeFakeStudio, resetUsageStatus, showDollarPrices } from './conversation/testing/fixtures';
-import { createEmptyDoc, type ComicDoc, type Gate } from '../../shared/comic/doc';
+import { createEmptyDoc, type ComicDoc, type Gate, type NextStep } from '../../shared/comic/doc';
 
 vi.mock('./board/BoardPane', async (importOriginal) => ({
   // The approval in the stage row is the real one.
   GateBanner: (await importOriginal<typeof import('./board/BoardPane')>()).GateBanner,
   // The real pane puts `lead` at the top of its scrolling panel (BoardPane.tsx).
-  BoardPane: ({ studio, lead }: { studio: ComicStudioController; lead?: React.ReactNode }) => (
-    <div data-testid="board">
+  BoardPane: ({ studio, lead, gateElsewhere }: { studio: ComicStudioController; lead?: React.ReactNode; gateElsewhere?: boolean }) => (
+    <div data-testid="board" data-gate-elsewhere={String(!!gateElsewhere)}>
       {lead}Board · {studio.tab}
     </div>
   )
@@ -97,6 +98,159 @@ describe('a finished, published book', () => {
   });
 });
 
+describe('a phone’s next step, under the comic’s name', () => {
+  const underName = () => document.querySelector('header[data-header] [data-title-next]') as HTMLElement;
+  /** A story, a look and two planned pages waiting to be drawn. */
+  const planned = (): ComicDoc => {
+    const doc = createEmptyDoc('c1', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    doc.style = { ...doc.style, status: 'drafted', spec: 'Ink' };
+    doc.pages = [1, 2].map((n) => ({ id: `pg_${n}`, n, summary: '', layout: '', panels: [], render: { status: 'none', history: [] }, balloons: [] }));
+    doc.planStatus = 'approved';
+    return doc;
+  };
+
+  it('says what comes next while the chat shows, and a tap goes there', () => {
+    const doc = createEmptyDoc('c1', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    const studio = makeFakeStudio({ doc });
+    mountAt(PHONE, studio);
+    expect(pane('board')).toHaveAttribute('inert');
+    const next = within(screen.getByRole('banner')).getByRole('button', { name: 'Next: choose a look' });
+    expect(next).toBe(underName());
+    expect(next).toHaveAccessibleDescription('Opens the Look tab');
+    fireEvent.click(next);
+    expect(studio.setTab).toHaveBeenLastCalledWith('style');
+    expect(pane('board')).not.toHaveAttribute('inert');
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.send).not.toHaveBeenCalled();
+  });
+
+  it('an approval that waits: "Waiting for your yes", no price, and the tap brings its card into view from the board too', () => {
+    const studio = makeFakeStudio({ doc: awaitingApproval() });
+    mountAt(PHONE, studio);
+    expect(underName()).toHaveTextContent(/^Waiting for your yes$/);
+    expect(underName().textContent).not.toMatch(/\$|\d/);
+    toBoard();
+    fireEvent.click(underName());
+    expect(pane('chat')).not.toHaveAttribute('inert');
+    expect(within(pane('chat')).getByRole('region', { name: 'Spend approval' })).toHaveFocus();
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('already on the tab it names, the tap still does something: the board goes back to its top', async () => {
+    const studio = makeFakeStudio({ doc: planned(), tab: 'pages' });
+    mountAt(PHONE, studio);
+    fireEvent.click(underName());
+    expect(pane('board')).not.toHaveAttribute('inert');
+    const panel = document.createElement('div');
+    panel.id = 'board-panel';
+    panel.tabIndex = -1;
+    screen.getByTestId('board').append(panel);
+    fireEvent.click(underName());
+    await waitFor(() => expect(panel).toHaveFocus());
+  });
+
+  it('a wider screen has the strip for it: no second line under the name', () => {
+    mountAt(DESK, makeFakeStudio({ doc: planned() }));
+    expect(underName()).toBeNull();
+    expect(screen.getByRole('banner').querySelector('[data-title-stage]')).toBeNull();
+  });
+
+  it('a finished book has no next step: its word stands there, and a change to publish brings the line back', () => {
+    const doc = planned();
+    doc.pages = doc.pages.map((p) => ({ ...p, render: { status: 'ready', history: [], asset: { path: `u/p/${p.n}.webp`, source: 'generated', at: 1 } } }));
+    doc.publication = { visibility: 'unlisted', status: 'live', slug: 'night-ferry', publishedRev: 1, publishedAt: 2, languages: ['en'] };
+    mountAt(PHONE, makeFakeStudio({ doc })).unmount();
+    mountAt(PHONE, makeFakeStudio({ doc }));
+    expect(underName()).toBeNull();
+    expect(screen.getByRole('banner').querySelector('[data-title-stage]')).toHaveTextContent('Published');
+  });
+});
+
+describe('a link in the conversation goes where it says', () => {
+  /** A next-step chip in the last reply. */
+  const withChip = (step: NextStep, pages = 0): ComicDoc => {
+    const doc = createEmptyDoc('c1', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    doc.style = { ...doc.style, status: 'drafted', spec: 'Ink' };
+    doc.pages = Array.from({ length: Math.max(1, pages) }, (_, i) => ({
+      id: `pg_${i + 1}`,
+      n: i + 1,
+      summary: 'The deck.',
+      layout: '',
+      panels: [],
+      render: pages ? { status: 'ready' as const, history: [], asset: { path: `u/p/${i}.webp`, source: 'generated' as const, at: 1 } } : { status: 'none' as const, history: [] },
+      balloons: []
+    }));
+    doc.conversation = [
+      { id: 'm1', role: 'user', text: 'What now?', at: 1 },
+      { id: 'm2', role: 'assistant', text: 'Have a look.', at: 2, nextSteps: [step] }
+    ];
+    return doc;
+  };
+  const chip = (name: string) => within(within(pane('chat')).getByRole('group', { name: 'Next steps' })).getByRole('button', { name: new RegExp(`^${name}`) });
+
+  it('on a phone, a tab or a page opens with the board on screen, so the tap is never silent', () => {
+    const studio = makeFakeStudio({ doc: withChip({ label: 'See the look', client: { type: 'open_tab', tab: 'style' } }) });
+    const view = mountAt(PHONE, studio);
+    fireEvent.click(chip('See the look'));
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_tab', tab: 'style' });
+    expect(pane('board')).not.toHaveAttribute('inert');
+    view.unmount();
+
+    const second = makeFakeStudio({ doc: withChip({ label: 'Open page 1', client: { type: 'open_page', pageId: 'pg_1' } }) });
+    mountAt(PHONE, second);
+    fireEvent.click(chip('Open page 1'));
+    expect(second.runClientAction).toHaveBeenCalledWith({ type: 'open_page', pageId: 'pg_1' });
+    expect(pane('board')).not.toHaveAttribute('inert');
+  });
+
+  it('on a desktop showing only the chat, the board comes in beside it', () => {
+    const studio = makeFakeStudio({ doc: withChip({ label: 'See the look', client: { type: 'open_tab', tab: 'style' } }) });
+    mountAt(DESK, studio);
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Panes' })).getByRole('radio', { name: 'Chat only' }));
+    expect(pane('board')).toHaveAttribute('inert');
+    fireEvent.click(chip('See the look'));
+    expect(pane('board')).not.toHaveAttribute('inert');
+    expect(pane('chat')).not.toHaveAttribute('inert');
+  });
+
+  it('on a phone "Read it" is the reader itself; a full-screen request stays over the chat it was tapped in', () => {
+    const studio = makeFakeStudio({ doc: withChip({ label: 'Read it', client: { type: 'open_reader' } }, 1) });
+    const view = mountAt(PHONE, studio);
+    fireEvent.click(chip('Read it'));
+    expect(within(screen.getByRole('navigation', { name: 'Studio views' })).getByRole('button', { name: /^Read/ })).toHaveAttribute('aria-current', 'page');
+    expect(studio.runClientAction).not.toHaveBeenCalled();
+    view.unmount();
+
+    const over = makeFakeStudio({ doc: withChip({ label: 'Watch it open', client: { type: 'open_reader', immersive: true, intro: true } }, 1) });
+    mountAt(PHONE, over);
+    fireEvent.click(chip('Watch it open'));
+    expect(over.runClientAction).toHaveBeenCalledWith({ type: 'open_reader', immersive: true, intro: true });
+    expect(pane('chat')).not.toHaveAttribute('inert');
+  });
+
+  it('"See your book" brings the card that waits into view, with focus on it, and approves nothing', () => {
+    const doc = awaitingApproval();
+    doc.conversation.push({ id: 'm3', role: 'user', text: 'And the title?', at: 3 }, { id: 'm4', role: 'assistant', text: 'It stays.', at: 4, nextSteps: [{ label: 'See your book', client: { type: 'show_book' } }] });
+    const studio = makeFakeStudio({ doc });
+    mountAt(PHONE, studio);
+    fireEvent.click(chip('See your book'));
+    expect(within(pane('chat')).getByRole('region', { name: 'Spend approval' })).toHaveFocus();
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.send).not.toHaveBeenCalled();
+  });
+
+  it('a chip that sends or acts still does exactly that', () => {
+    const studio = makeFakeStudio({ doc: withChip({ label: 'Tell me more', say: 'Tell me more about the ferry' }) });
+    mountAt(PHONE, studio);
+    fireEvent.click(chip('Tell me more'));
+    expect(studio.runNextStep).toHaveBeenCalledTimes(1);
+    expect(pane('board')).toHaveAttribute('inert');
+  });
+});
+
 describe('the studio stage strip', () => {
   it('sits right under the header and its banners, outside the header, before the workspace', () => {
     mountAt(DESK, makeFakeStudio());
@@ -139,19 +293,46 @@ describe('the studio stage strip', () => {
     mountAt(PHONE, studio);
     toBoard();
     expect(pane('chat')).toHaveAttribute('inert');
-    fireEvent.click(within(strip()).getByRole('button', { name: 'Style · Not chosen yet · Next: review the estimate' }));
+    fireEvent.click(within(strip()).getByRole('button', { name: 'Look · Not chosen yet · Next: check the price' }));
     expect(pane('chat')).not.toHaveAttribute('inert');
     const card = within(pane('chat')).getByRole('region', { name: 'Spend approval' });
     expect(card).toHaveFocus();
     expect(studio.act).not.toHaveBeenCalled();
   });
 
-  it('on a desktop split the open approval stands in the stage row itself, in place of the next step, and spends nothing by showing', () => {
+  it('beside the chat the open approval is only pointed at: one place to say yes, and the tap brings its card into view', () => {
     const studio = makeFakeStudio({ doc: awaitingApproval() });
     mountAt(DESK, studio);
-    expect(within(strip()).getAllByRole('button', { name: /^Approve/ })).toHaveLength(1);
-    expect(within(strip()).queryByRole('button', { name: /^Next:/ })).toBeNull();
+    expect(within(strip()).queryByRole('button', { name: /^Approve/ })).toBeNull();
+    expect(strip().textContent).not.toMatch(/\$/);
+    expect(document.querySelector('[data-stage-gate]')).toBeNull();
+    // The board beside it does not repeat it either.
+    expect(screen.getByTestId('board')).toHaveAttribute('data-gate-elsewhere', 'true');
+    fireEvent.click(within(strip()).getByRole('button', { name: 'Waiting for your yes in the chat' }));
+    expect(within(pane('chat')).getByRole('region', { name: 'Spend approval' })).toHaveFocus();
     expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('with the chat hidden the open approval stands in the stage row itself, in place of the next step, and spends nothing by showing', () => {
+    const studio = makeFakeStudio({ doc: awaitingApproval() });
+    mountAt(DESK, studio);
+    const panes = screen.getByRole('radiogroup', { name: 'Panes' });
+    fireEvent.click(within(panes).getByRole('radio', { name: 'Board only' }));
+    expect(pane('chat')).toHaveAttribute('inert');
+    expect(within(strip()).getAllByRole('button', { name: /^Approve/ })).toHaveLength(1);
+    expect(within(strip()).queryByRole('button', { name: /^(Next:|Waiting)/ })).toBeNull();
+    expect(screen.getByTestId('board')).toHaveAttribute('data-gate-elsewhere', 'true');
+    expect(studio.act).not.toHaveBeenCalled();
+    // The chat is back: so is the one line that points at it.
+    fireEvent.click(within(panes).getByRole('radio', { name: 'Chat and board' }));
+    expect(within(strip()).queryByRole('button', { name: /^Approve/ })).toBeNull();
+    expect(within(strip()).getByRole('button', { name: 'Waiting for your yes in the chat' })).toBeInTheDocument();
+  });
+
+  it('on a phone’s board the board’s own line holds the approval, as before', () => {
+    mountAt(PHONE, makeFakeStudio({ doc: awaitingApproval() }));
+    toBoard();
+    expect(screen.getByTestId('board')).toHaveAttribute('data-gate-elsewhere', 'false');
   });
 
   it('on a desktop split, "follow the Director" and "resume the draft" move focus to the draft’s own control', () => {
@@ -214,13 +395,14 @@ describe('the studio stage strip', () => {
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
     expect(within(nav).getByRole('group', { name: 'This comic' })).toBeInTheDocument();
     expect(nav).not.toHaveTextContent(/Night ferry|Next:|Not chosen yet/);
-    // One way back on the screen and one current page, both the breadcrumb's; the approval that waits is the strip's.
+    // One way back on the screen and one current page, both the breadcrumb's; the approval that waits is the chat's, and the strip points at it.
     expect(screen.getAllByRole('button', { name: /My comics/ })).toHaveLength(1);
     const crumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumb).getByRole('button', { name: /My comics/ })).toBeInTheDocument();
     expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(within(crumb).getByRole('button', { name: 'Story' })).toHaveAttribute('aria-current', 'page');
-    expect(within(strip()).getAllByRole('button', { name: /^Approve/ })).toHaveLength(1);
+    expect(within(strip()).getByRole('button', { name: 'Waiting for your yes in the chat' })).toBeInTheDocument();
+    expect(within(strip()).queryByRole('button', { name: /^Approve/ })).toBeNull();
     expect(within(nav).queryByRole('button', { name: /^Approve/ })).toBeNull();
   });
 
@@ -237,5 +419,28 @@ describe('the studio stage strip', () => {
     expect(within(nav).queryByText('Board')).toBeNull();
     // The board's tabs grew into the comic's parts (SH-C2): the tree keeps the board's name.
     expect(within(nav).getByRole('tree', { name: 'Board' })).toBeInTheDocument();
+  });
+});
+
+describe('while the pages are being written', () => {
+  const onOffer = (): ComicDoc => {
+    const doc = createEmptyDoc('c1', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    doc.workPlan = { id: 'wp', kind: 'book', status: 'proposed', createdAt: 1, steps: [{ id: 'a', kind: 'pages', label: 'Draw 4 pages', usd: 0.32, count: 4, status: 'todo' }] };
+    doc.conversation = [
+      { id: 'm1', role: 'user', text: 'A ferry comic', at: 1 },
+      { id: 'm2', role: 'assistant', text: 'Here is your book.', at: 2, cards: [{ type: 'work_plan', id: 'cb', planId: 'wp', kind: 'book', steps: doc.workPlan.steps }] }
+    ];
+    return doc;
+  };
+  const line = () => document.querySelector('[data-title-next]') ?? document.querySelector('[data-stage-next]');
+
+  it.each([['phone', PHONE], ['desktop', DESK]] as const)('on a %s nothing says it waits for a yes, and it does again once they are written', (_name, ff) => {
+    const writing = mountAt(ff, makeFakeStudio({ doc: onOffer(), writingPages: true, busy: true }));
+    expect(line()).toHaveTextContent('Writing your pages');
+    expect(document.body).not.toHaveTextContent(/Waiting for your yes/);
+    writing.unmount();
+    mountAt(ff, makeFakeStudio({ doc: onOffer() }));
+    expect(line()).toHaveTextContent(/^Waiting for your yes/);
   });
 });
