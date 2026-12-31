@@ -491,7 +491,13 @@ person can always tell what happened, what to do next and what it costs without 
   note give none, and then the sentence says the page came out differently from the plan. Never on cards of their own. A
   run with one such page keeps that page's own card with its fixes, and the sentence leaves that fault to the card.
 - **A page its check could not read** is never told as a fault (`checkReadNothing`, `shared/comic/reviewNotes.ts`): "I
-  couldn't check page 2, so have a look at it yourself.", with the check again as the one paid offer.
+  couldn't check page 2, so have a look at it yourself.", with the check again as the one paid offer. The same goes for one
+  panel drawn again whose own check could not run or was cut short; what is known about the other panels is still said.
+- **What a page check says** (`recheck_page`; `startRecheck` in `jobs.ts`). A paid look answers in one message: a note it
+  found is said in the reply ("Have a look at page 1: the boat has nobody steering it."), unless a card of its own says it;
+  "My check noted nothing to fix." only when no note of any kind stands. A look that read nothing keeps what the check
+  before it noted. A picture that breaks the rules is held back, or marked as above the comic's rating, exactly as after a
+  drawing, with the same priced ways on; a verdict a person or a second look gave stands.
 - **Every drawn page shows its own next step** (`shared/comic/pageStep.ts`; `cards/PageStepRow.tsx`). Under a finished
   drawing one page is always picked, with one line of its own ("Page 7: the map is missing.") and one step:
   - something its check found: **Fix something** opens the fixes for that very panel. When the panel's edges are not

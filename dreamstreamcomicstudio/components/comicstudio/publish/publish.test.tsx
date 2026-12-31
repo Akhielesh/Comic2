@@ -176,6 +176,29 @@ describe('designers', () => {
     await waitFor(() => expect(acts[1]).toMatchObject({ type: 'render_cover', quotedUsd: expect.any(Number) }));
   });
 
+  it('"Back to the cover you had" only while the cover shows the cut that took its place', () => {
+    const doc = releaseDoc();
+    const asset = doc.cover.render.asset!;
+    const cut = { ...asset, path: asset.path.replace(/[^/]+$/, 'cut.webp') };
+    const source = { kind: 'page' as const, pageId: doc.pages[0].id, box: { x: 0, y: 0, w: 1, h: 1 }, prev: { path: asset.path } };
+    const shown = { ...doc, cover: { ...doc.cover, source, render: { ...doc.cover.render, asset: cut, origin: 'derived' as const, parentPath: doc.pages[0].render.asset!.path, history: [asset] } } } as ComicDoc;
+    const view = render(<CoverDesigner studio={localStudio(shown).studio} doc={shown} />);
+    expect(screen.getByRole('button', { name: 'Back to the cover you had' })).toBeEnabled();
+    // Another cover was painted since: there is nothing to go back from.
+    const painted = { ...shown, cover: { ...shown.cover, render: { ...shown.cover.render, asset: { ...asset, path: asset.path.replace(/[^/]+$/, 'new.webp') }, origin: 'render' as const, parentPath: undefined, history: [cut, asset] } } } as ComicDoc;
+    view.rerender(<CoverDesigner studio={localStudio(painted).studio} doc={painted} />);
+    expect(screen.queryByRole('button', { name: 'Back to the cover you had' })).toBeNull();
+  });
+
+  it('waits to paint a cover while its people are being drawn, and says why', () => {
+    const doc = releaseDoc();
+    const drawing = { ...doc, cast: doc.cast.map((c) => ({ ...c, sheet: { ...c.sheet, status: 'rendering' as const } })) };
+    render(<CoverDesigner studio={localStudio(drawing).studio} doc={drawing} />);
+    expect(screen.getByRole('button', { name: /Paint another cover/ })).toBeDisabled();
+    expect(screen.getByText(/New character pictures are being drawn/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /From a picture in the book · Free/ })).toBeEnabled();
+  });
+
   it('on the allowance the painted cover reads as a share of the usage, never dollars', () => {
     const doc = releaseDoc();
     const { studio } = localStudio(doc, { ...DEFAULT_CAPS, usage: { governed: true, pctLeft: 60, exhausted: false, pctPerStandardPage: 2 } });

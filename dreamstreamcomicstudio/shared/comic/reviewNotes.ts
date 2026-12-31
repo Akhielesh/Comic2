@@ -36,8 +36,11 @@ export function currentDrawingCheck(page: Page): DrawingCheck | undefined {
 
 /** What a check that read nothing stores in place of a finding (server vision.ts). It says nothing about the page. */
 export const UNREAD_CHECK = 'Automatic page check returned no usable result';
-/** The line such a check stores. The other notes on the page still count. */
-export const isUnreadLine = (text: unknown): boolean => typeof text === 'string' && text.trimStart().toLowerCase().startsWith(UNREAD_CHECK.toLowerCase());
+/** The lines a one-panel redraw stores until its check has read it (panelFix.ts panelCheckMissedLine, panelCheckPendingLine). */
+const PANEL_UNREAD = /^\s*Panel \d{1,3} was redrawn(?:; its check could not run| and hasn't been checked yet)\./i;
+/** A line that says the drawing was not read. The other notes on the page still count. */
+export const isUnreadLine = (text: unknown): boolean =>
+  typeof text === 'string' && (text.trimStart().toLowerCase().startsWith(UNREAD_CHECK.toLowerCase()) || PANEL_UNREAD.test(text));
 /** The page's check ran and could not read the drawing: no check of it at all, never a fault. */
 export const checkReadNothing = (qc: Pick<QcReport, 'issues'> | undefined): boolean => !!qc && Array.isArray(qc.issues) && qc.issues.some(isUnreadLine);
 
@@ -52,7 +55,7 @@ export function legacyIssueDismissed(qc: QcReport, path: string | undefined, ind
     typeof qc.issues?.[index] === 'string' && Array.isArray(review.notes) && review.notes.some(n => n?.index === index && n.text === qc.issues[index]);
 }
 
-const protectedNote = /\b(?:quarantin\w*|safety (?:check|verdict|policy)|content (?:moderation|policy|rating)|blocked by|restricted content)\b/i;
+const protectedNote = /\b(?:quarantin\w*|safety (?:check|verdict|policy)|content (?:moderation|policy|rating)|blocked by (?:the |our |its |an? )?(?:safety|content|moderation|platform|provider|policy|filter)\w*|restricted content)\b/i;
 
 /** The UI and the patch validator use the same bounded, readable original notes. */
 export function savedReviewNotes(doc: ComicDoc, page: Page): ReviewNote[] {

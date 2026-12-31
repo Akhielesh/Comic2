@@ -338,7 +338,7 @@ describe('the Book card’s offer', () => {
     info.mockRestore();
   });
 
-  it('never re-quotes a plan that is not an offered book', async () => {
+  it('re-quotes nothing when no plan is offered or its price is still right', async () => {
     const ctx = testContext(newSession(plannedDoc()));
     await proposeWorkPlan(ctx, 'run', { origin: 'job' });
     expect(await refreshOfferedBook(ctx)).toEqual({ changed: false, closed: false });

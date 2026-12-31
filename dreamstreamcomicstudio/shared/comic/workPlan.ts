@@ -73,13 +73,14 @@ export const remainingSteps = (plan: Pick<WorkPlan, 'steps'>): WorkStep[] => pla
 export const offerOpen = (doc: Pick<ComicDoc, 'pages' | 'workPlan'>): boolean =>
   bookOfferStands(doc) && doc.workPlan!.steps.some((s) => s.status !== 'done' && isPaidStep(s));
 
-/** What the Book card waits for, so it shows one line instead of its Approve. */
-export type OfferWait = 'writing' | 'looks' | 'question';
+/** What the offered card waits for, so it shows one line instead of its Approve. */
+export type OfferWait = 'writing' | 'looks' | 'question' | 'sheets';
 
 export const OFFER_WAIT_WORDS: Readonly<Record<OfferWait, string>> = {
   writing: 'I’m writing the pages now. The card comes back with the price.',
   looks: 'Your book waits for your look.',
-  question: 'Your book waits for your answer.'
+  question: 'Your book waits for your answer.',
+  sheets: 'New character pictures are being drawn, and the rest is drawn from them. You can approve as soon as they are done.'
 };
 
 const listOf = <T>(v: readonly T[] | undefined | null): readonly T[] => (Array.isArray(v) ? v : []);
@@ -96,7 +97,8 @@ const cardAsksToRewrite = (card: Card): boolean => {
 
 /**
  * What the offered book waits for, or null when its Approve is ready: the writer is at work on the pages (`live.planning`,
- * StudioSession.planning), a price or a choice of looks is open, or another paid question is. Never stored: answer it, pick
+ * StudioSession.planning), character pictures are being drawn (a page or a cover approved now would be painted from the
+ * old ones), a price or a choice of looks is open, or another paid question is. Never stored: answer it, pick
  * a look, or send another message, and the card is back by itself. The server asks the same function before an Approve
  * spends, so a stale tab cannot approve a book that is changing.
  *
@@ -107,6 +109,7 @@ export const offerWaits = (doc: ComicDoc, live: { planning?: boolean } = {}): Of
   const plan = doc?.workPlan;
   if (!plan || plan.status !== 'proposed') return null;
   if (live.planning) return 'writing';
+  if (listOf(doc.cast).some((c) => c?.sheet?.status === 'queued' || c?.sheet?.status === 'rendering')) return 'sheets';
   if (plan.kind !== 'book') return null;
   if (doc.gate?.status === 'open') return doc.gate.action?.type === 'render_style_options' ? 'looks' : 'question';
   const looks = looksWaiting(doc);

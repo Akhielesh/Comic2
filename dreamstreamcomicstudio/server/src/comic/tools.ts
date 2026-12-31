@@ -719,6 +719,18 @@ const BOOK_COMES = 'The Book card comes with your reply: what will be made, its 
 /** The approved run has the comic: it draws its own steps, and nothing is offered beside it. */
 const isPlanBusy = (doc: ComicDoc): boolean => doc.workPlan?.status === 'running' || doc.workPlan?.status === 'paused';
 
+/** The rest of a run is offered (its card is up): a bare "draw the cover" or "redraw the pages" that would wait for an
+ *  Approve is that card's own work, so the card comes with the reply, never a second Approve beside it. */
+const asksRestOfRun = async (ctx: StudioContext, turn: DirectorTurn, action: { type: string }, forceGate?: Gate['reason']): Promise<boolean> => {
+  const doc = ctx.session.doc;
+  if (doc.handmade || doc.workPlan?.kind !== 'run' || !offerOpen(doc) || (action.type !== 'render_pages' && action.type !== 'render_cover')) return false;
+  const draw = action as Extract<SpendAction, { type: 'render_pages' | 'render_cover' }>;
+  if (draw.safe || (draw.type === 'render_cover' ? draw.textless : draw.pageIds?.length || draw.force || draw.drawOverfull?.length)) return false;
+  // Read from the comic as it is now: this turn may have changed what is left.
+  if (!planNeedsFor('run', doc).some((n) => n.kind === (draw.type === 'render_cover' ? 'cover' : 'pages'))) return false;
+  return !!gateDecision(doc, await quoteSpendFor(ctx, draw), false, { pendingUsd: pendingUsdOf(ctx.session), priorUsd: turn.spentUsd, forceGate, action: draw, governed: neverAskOffFor(ctx, { caps: ctx.caps }) });
+};
+
 /**
  * Drawing the whole comic is the Book card's work, never an approval of its own (simple-creation.md § One offer): a draw
  * of every page left that would wait for an Approve anyway. Pages named one by one, a new take, a tamer one, overfull
@@ -729,6 +741,7 @@ async function drawsWholeBook(ctx: StudioContext, turn: DirectorTurn, action: { 
   const doc = ctx.session.doc;
   // Pages were written in this turn: their Book card is on its way with the reply, so nothing at all is drawn before it.
   if (turn.plannedThisTurn && !planReviewOf(turn).skipReview && !doc.handmade && doc.planStatus === 'draft' && offerKindOf(doc) === 'book' && !isPlanBusy(doc)) return true;
+  if (await asksRestOfRun(ctx, turn, action, forceGate)) return true;
   if (action.type !== 'render_pages' || doc.handmade || offerKindOf(doc) !== 'book' || doc.workPlan?.status === 'paused') return false;
   const draw = action as Extract<SpendAction, { type: 'render_pages' }>;
   if (draw.pageIds?.length || draw.force || draw.safe || draw.drawOverfull?.length) return false;

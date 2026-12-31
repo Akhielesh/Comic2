@@ -787,6 +787,7 @@ What happens to the card (`server/src/comic/workPlan.ts`):
 | Looks, layouts or findings the person asked for, in a reply beside the card | Both stay (`shapeCards`); while looks are out the Book card is its one waiting line |
 | A paused book, and "draw everything" or "take it from here" typed | A fresh card for what is left, priced now. While the book is being made the answer says so |
 | Drawing started another way (an older card, one page from the board) | The card covers only what is left; every page drawn, or nothing paid left, closes it |
+| A run stopped (at a checkpoint, or because the comic changed) and its card offers the rest (kind `run`) | The same rules: priced again in place, closed when nothing paid is left of it, for instance once the cover is drawn with its own button. "Draw the cover" typed brings that card into the reply, never a second Approve; a page named by its number is its own question |
 | "Not now" | The card folds to "Your book · not now" with one free button, **Show my book** (`offer_book`), which brings a new card, priced now. No reply brings it back by itself until the person asks or pages are written |
 
 With no card up, words that ask for the drawing do what the person set: where it would start without asking ("Never ask", or
@@ -800,7 +801,8 @@ Rules the code keeps:
   message (pages written outside a turn), a restart puts the card up again (`recoveryOps`).
 - **An answer wins.** The plan is read again after every wait for a price or a balance: an Approve or Not now meanwhile
   means nothing is committed over it. Approve on a card that was replaced starts nothing and says so.
-- **It waits, by itself.** `offerWaits(doc, {planning})` says what the book waits for: the pages being written, looks out
+- **It waits, by itself.** `offerWaits(doc, {planning})` says what the book waits for: the pages being written, new
+  character pictures being drawn (what is approved now would be drawn from the old ones), looks out
   to pick, or another paid question. The card then is one line ("Your book waits for your look.") with no Approve, and it
   is back as soon as the choice is made, wherever it was made: a look set on the Look tab, from the Library or by the
   person's own drawings answers the looks in the chat in the same change (`withLookAnswered`). Nothing about the wait is stored, and the server asks the same function before an

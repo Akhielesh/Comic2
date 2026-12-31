@@ -13,7 +13,7 @@ import { panelEditBounds } from './panelEdit.js';
 import { coverOutOfDate } from './pictureFreshness.js';
 import { COVER_REF, REVIEW_CARD_LIMITS, type ReviewCard } from './review/card.js';
 import { plainSheetWords } from './pageStep.js';
-import { checkReadNothing, currentDrawingCheck, UNREAD_CHECK } from './reviewNotes.js';
+import { checkReadNothing, currentDrawingCheck, isUnreadLine } from './reviewNotes.js';
 import { canServeToOwner } from './safety.js';
 
 /** Where a line is. */
@@ -97,7 +97,7 @@ const plainWords = (note: DirectorNote): string => {
 
 /** Plan notes that change nothing a reader can see: they stay in the whole review. So does a landscape book's shape. */
 const PLAN_ONLY_RE = /^cont:[^:]+:(?:repeats|clears_nothing):/;
-const isReviewLine = (note: DirectorNote): boolean => !PLAN_ONLY_RE.test(note.key) && !note.key.startsWith('proof:landscape_book') && !(note.source === 'page_check' && note.text.includes(UNREAD_CHECK));
+const isReviewLine = (note: DirectorNote): boolean => !PLAN_ONLY_RE.test(note.key) && !note.key.startsWith('proof:landscape_book') && !(note.source === 'page_check' && isUnreadLine(note.text.replace(/^Page \d+: /, '')));
 
 const openPage = (page: Pick<Page, 'id' | 'n'>): { label: string; client: ClientAction } => ({ label: `Open page ${page.n}`, client: { type: 'open_page', pageId: page.id } });
 

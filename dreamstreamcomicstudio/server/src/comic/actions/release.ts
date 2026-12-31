@@ -14,8 +14,9 @@
 // that is an outside image is refused, so nothing is laundered past the publish boundary).
 
 import { coverSpecHash, getRender, type AssetRef, type Box, type RenderState } from '../../../../shared/comic/doc.js';
-import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
-import { normalizeCoverSource, normalizeCropBox, type CoverSource } from '../../../../shared/comic/release/card.js';
+import { coverBefore, coverShownNow, isCoverCut } from '../../../../shared/comic/coverPicture.js';
+import { applyOps, metaOf, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
+import { normalizeCropBox, type CoverSource } from '../../../../shared/comic/release/card.js';
 import { CROP_MIN_SHORT_PX, innerAspectBox } from '../../../../shared/comic/release/cropPick.js';
 import { logger } from '../../lib/logger.js';
 import type { ActionHandler } from '../extensions.js';
@@ -80,7 +81,8 @@ const runFromPage = async (ctx: StudioContext, action: FromPage, opts: RunAction
     prev: {
       ...(now.cover.render?.asset?.path ? { path: now.cover.render.asset.path } : { none: true as const }),
       ...(now.cover.lettering ? { lettering: now.cover.lettering } : {}),
-      ...(now.cover.readerAlt ? { readerAlt: now.cover.readerAlt } : {})
+      ...(now.cover.readerAlt ? { readerAlt: now.cover.readerAlt } : {}),
+      ...(now.cover.render?.asset?.path && now.cover.render.kept ? { kept: true as const } : {})
     }
   };
   // The picture carries no title: the title is software lettering now. The old reader description described the painted
@@ -101,7 +103,8 @@ const runFromPage = async (ctx: StudioContext, action: FromPage, opts: RunAction
     // Fresh for the cover as it will be (overlay lettering): nothing plans to redraw it.
     specHash: coverSpecHash(applyOps(now, [coverPatch]))
   };
-  ctx.session.commit([coverPatch, { op: 'render', target: { kind: 'cover' }, patch }], { origin: opts?.origin ?? 'user', label: `Cover from page ${page.n}` });
+  // The picture first, so the painted cover keeps its own title setting in the versions.
+  ctx.session.commit([{ op: 'render', target: { kind: 'cover' }, patch }, coverPatch], { origin: opts?.origin ?? 'user', label: `Cover from page ${page.n}` });
   void ctx.publishUrls([cut.path, ...(cut.variants || []).map((v) => v.path)]).catch(() => undefined);
   logger.info('comic_cover_from_page', { projectId: ctx.projectId, page: page.n });
   return done(`Page ${page.n}’s picture is your cover now, free. The cover you had is kept in its versions.`);
@@ -110,27 +113,29 @@ const runFromPage = async (ctx: StudioContext, action: FromPage, opts: RunAction
 const runFromPageUndo = async (ctx: StudioContext, action: FromPageUndo, opts: RunActionOptions): Promise<StartedAction> => {
   const doc = ctx.session.doc;
   const render = getRender(doc, { kind: 'cover' });
-  const source = normalizeCoverSource(doc.cover.source);
-  if (!render || render.asset?.path !== action.path || !source || isBusy(render)) return blocked('The cover changed since, so I left it as it is.', 'CONFLICT');
-  // The cover it replaced, exactly (a cut made before this field existed falls back to the newest other version).
-  const wanted = source.prev?.path;
-  const none = !wanted && (source.prev?.none === true || !render.history.some((v) => v.path !== action.path));
-  const prev = none ? undefined : wanted ? render.history.find((v) => v.path === wanted) : render.history.find((v) => v.path !== action.path);
-  if (!none && !prev) return blocked('The cover you had isn’t in the cover’s versions any more, so I left this one. Pick it in the cover’s versions if it was kept.', 'CONFLICT');
-  // The lettering first: the cover that comes back is read against the comic as it was with it.
-  const ops: DocOp[] = [{ op: 'cover', patch: { lettering: source.prev?.lettering, readerAlt: source.prev?.readerAlt, source: undefined } }];
-  if (prev) ops.push({ op: 'render_use', target: { kind: 'cover' }, path: prev.path, at: Date.now() });
+  const back = coverBefore(doc);
+  if (!render || render.asset?.path !== action.path || isBusy(render)) return blocked('The cover changed since, so I left it as it is.', 'CONFLICT');
+  if (!back) return blocked(isCoverCut(doc) ? 'The cover you had isn’t in the cover’s versions any more, so I left this one. Pick it in the cover’s versions if it was kept.' : 'The cover changed since, so I left it as it is.', 'CONFLICT');
+  if ('held' in back) return blocked('The cover you had is held back by the safety check, so I left this one.', 'CONFLICT');
+  const ops: DocOp[] = [];
+  // Its title and its description come back with it (shared/comic/coverPicture.ts).
+  if ('version' in back) ops.push({ op: 'render_use', target: { kind: 'cover' }, path: back.version.path, at: Date.now(), kept: back.kept });
   else {
     // The comic had no cover before: back to none, with the cut kept in the cover's versions (it can be picked again).
-    const kept = [{ ...render.asset! }, ...render.history.filter((v) => v.path !== action.path)] as RenderState['history'];
-    ops.push({
-      op: 'render',
-      target: { kind: 'cover' },
-      patch: { status: 'none', asset: undefined, history: kept, origin: undefined, parentPath: undefined, specHash: undefined, note: undefined, costUsd: undefined, updatedAt: Date.now() }
-    });
+    const cut = { ...render.asset!, ...metaOf(render), shown: coverShownNow(doc) };
+    const { prev } = doc.cover.source ?? {};
+    ops.push(
+      {
+        op: 'render',
+        target: { kind: 'cover' },
+        patch: { status: 'none', asset: undefined, history: [cut, ...render.history.filter((v) => v.path !== action.path)], origin: undefined, parentPath: undefined, specHash: undefined, note: undefined, costUsd: undefined, updatedAt: Date.now() }
+      },
+      { op: 'cover', patch: { lettering: prev?.lettering, readerAlt: prev?.readerAlt } }
+    );
   }
+  ops.push({ op: 'cover', patch: { source: undefined } });
   ctx.session.commit(ops, { origin: opts?.origin ?? 'user', label: 'Undo cover from page' });
-  return done(prev ? 'Your earlier cover is back.' : 'The cover is empty again.');
+  return done('version' in back ? 'Your earlier cover is back.' : 'The cover is empty again.');
 };
 
 const coverFromPageHandler: ActionHandler<FromPage> = { type: 'cover_from_page', spend: false, run: runFromPage };

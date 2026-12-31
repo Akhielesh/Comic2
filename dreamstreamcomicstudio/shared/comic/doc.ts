@@ -484,6 +484,14 @@ export interface RenderVersion extends AssetRef, VersionMeta {
   balloons?: Balloon[];
   /** Starred versions are never evicted from the archive. */
   starred?: boolean;
+  /** COVER ONLY: how the comic showed this picture when another took its place (coverPicture.ts). */
+  shown?: CoverShown;
+}
+
+/** What goes with a cover's picture: whether its title is painted in, and its reader description. */
+export interface CoverShown {
+  lettering: 'in_art' | 'overlay';
+  alt?: string;
 }
 
 /**
@@ -555,6 +563,8 @@ export interface ArchivedVersion extends AssetRef {
   parentPath?: string;
   /** Handmade Books: its drawing without the paper (kept so a restored version still edits from it). */
   paperless?: string;
+  /** COVER ONLY: as RenderVersion.shown. */
+  shown?: CoverShown;
 }
 
 /** A deleted page, restorable (Undo / Media → Deleted). */

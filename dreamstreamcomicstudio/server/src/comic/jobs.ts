@@ -38,6 +38,7 @@ import {
   LAYOUT_VARIETIES,
   archiveOf,
   collectAssetPaths,
+  coverCastOf,
   cutFor,
   emptyRender,
   lineSrcOf,
@@ -282,6 +283,7 @@ import { finishingCardsOf } from './finishing.js';
 import { plainCopy, VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
 import { checkReadNothing } from '../../../shared/comic/reviewNotes.js';
+import { pageReason } from '../../../shared/comic/pageStep.js';
 import { comicDone, DRAW_COVER_AGAIN, pageFault, PICK_A_LOOK, REDRAW_CHANGED, SHARE_IT, UNREAD_CHECK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import { SEE_YOUR_BOOK } from '../../../shared/comic/replyShape.js';
 import type { LineKey } from './voice/lines/index.js';
@@ -2987,10 +2989,20 @@ const beingRewritten = (ctx: StudioContext, action: GatedSpend, opts: RunActionO
   return planning.pageIds === 'all' || drawTargets(ctx.session.doc, action).some((p) => (planning.pageIds as string[]).includes(p.id));
 };
 
+/** A cover whose people are being drawn right now: started, it would show their old pictures and be paid for again. */
+const coverTooEarly = (ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): boolean =>
+  action.type === 'render_cover' && !opts.planStep && coverCastOf(ctx.session.doc).some((c) => isBusy(c.sheet));
+const COVER_TOO_EARLY = 'New character pictures are being drawn, and the cover is drawn from them. Draw it when they are done. Nothing was started.';
+
 async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): Promise<StartedAction> {
   // The page re-check is TEXT-priced (one vision call, no image): its own runner, same gate.
   if (action.type === 'recheck_page') return startRecheck(ctx, action, opts);
-  const rewriting = () => (beingRewritten(ctx, action, opts) ? blocked(ctx, opts, `${OFFER_WAIT_WORDS.writing} Nothing was started.`, 'info') : null);
+  const rewriting = () =>
+    beingRewritten(ctx, action, opts)
+      ? blocked(ctx, opts, `${OFFER_WAIT_WORDS.writing} Nothing was started.`, 'info')
+      : coverTooEarly(ctx, action, opts)
+        ? blocked(ctx, opts, COVER_TOO_EARLY, 'info')
+        : null;
   const early = rewriting();
   if (early) return early;
   const prices = await priceBookFor(ctx);
@@ -3137,6 +3149,17 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
   } finally {
     addPending(ctx.session, -estimate.usd);
   }
+  // A stricter verdict than the picture has counts as it does after a drawing run; one a person or a second look gave stands.
+  const had = findAsset(ctx.session.doc, asset.path)?.safety;
+  const judged = safetyStatusOf(out.safety, ctx.rating ?? effectiveRating(ctx.session.doc, ctx.caps?.ratingCeiling).rating);
+  let safety: ReturnType<typeof takeRenderSafetyFollowups> = { notices: [], steps: [] };
+  if ((judged === 'blocked' || judged === 'over_rating') && had?.by !== 'admin' && had?.by !== 'second_opinion' && findPage(ctx.session.doc, page.id)?.render.asset?.path === asset.path) {
+    await onRenderVerdict(ctx, { kind: 'page', id: page.id }, asset, mergeRenderVerdicts(out.safety, had));
+    safety = takeRenderSafetyFollowups(ctx.session);
+    notices.push(...safety.notices);
+    const back = findPage(ctx.session.doc, page.id)?.render.asset;
+    if (back && back.path !== asset.path && canServeToOwner(back)) await ctx.publishUrls([back.path]);
+  }
   const spent = round4(
     ctx.session.doc.spend.entries.reduce((sum, e) => (!entriesBefore.has(e.id) && e.kind === 'qc' && e.label === `Check page ${page.n}` ? sum + (e.usd || 0) : sum), 0)
   );
@@ -3145,17 +3168,31 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
   const overlay = ctx.session.doc.format.lettering !== 'in_art';
   const paid = `(${cost(spent || estimate.usd)})`;
   const current = findPage(ctx.session.doc, page.id);
+  // What the check found is said here when no card of its own says it; "nothing to fix" only when no note stands at all.
+  const quiet = current && !checks.length && !notices.length ? current : undefined;
+  const fault = quiet ? pageFault(ctx.session.doc, quiet) : null;
+  const found = fault ? lookSentence([page.n], () => fault) : quiet && handmadePasses(qc?.handmade) === false ? handmadeCheckWords(qc?.handmade).text : '';
+  const said = found || (quiet && !pageReason(ctx.session.doc, quiet) ? 'My check noted nothing to fix.' : '');
+  const held = judged === 'blocked' && notices.length > 0;
   const message = !out.visionRan
     ? out.visionError?.code === 'BILLING_DENIED'
       ? // Usage left / a spending limit said no: say THAT (its message is already in the user's terms), not "try later".
         `${out.visionError.userMessage.replace(/[.!]?\s*$/, '.')} ${overlay ? `Page ${page.n}'s balloons are in their planned places instead` : `Page ${page.n} is unchanged`}. Nothing was spent.`
       : `I couldn't check page ${page.n} just now${overlay ? ', so its balloons are in their planned places' : ''}. ${spent ? `The try cost ${cost(spent)}.` : 'Nothing was spent.'}`
-    : checkReadNothing(qc)
-      ? // No second card that offers the same check again: it was just made.
-        `I checked page ${page.n} again ${paid} and couldn't read the drawing. Have a look at it yourself.`
-      : `I checked page ${page.n} again ${paid}${overlay ? ` and placed its balloons around the drawing${faces ? ', clear of the faces' : ''}` : ''}.${!checks.length && !notices.length && current && !pageFault(ctx.session.doc, current) ? ' My check noted nothing to fix.' : ''}`;
-  const cards = checkReadNothing(qc) ? notices : [...notices, ...checks];
-  deliver(ctx, opts, message, cards.length ? cards : [noticeCard(!out.visionRan ? 'warn' : checkReadNothing(qc) ? 'info' : 'success', message)]);
+    : held
+      ? `I checked page ${page.n} again ${paid}. ${current?.render.asset && current.render.asset.path !== asset.path ? 'The drawing before this one is back.' : 'The drawing is hidden now.'}`
+      : out.unread
+        ? // No second card that offers the same check again: it was just made.
+          `I checked page ${page.n} again ${paid} and couldn't read the drawing. Have a look at it yourself.`
+        : [`I checked page ${page.n} again ${paid}${overlay ? ` and placed its balloons around the drawing${faces ? ', clear of the faces' : ''}` : ''}.`, said].filter(Boolean).join(' ');
+  const cards = out.unread || held ? notices : [...notices, ...checks];
+  const steps = safety.steps.map((s) => {
+    const { action } = s;
+    if (!action || !isSpendAction(action) || typeof action.quotedUsd === 'number') return s;
+    const { usd } = estimateSpendAction(ctx.session.doc, action, spendActionIsByok(ctx.session.doc, action, ctx.keys));
+    return { ...s, action: { ...action, quotedUsd: usd }, usd };
+  });
+  deliver(ctx, opts, message, cards.length ? cards : [noticeCard(!out.visionRan ? 'warn' : out.unread || found ? 'info' : 'success', message)], steps);
   return finished({ status: 'done', message });
 }
 
@@ -6523,6 +6560,8 @@ export interface LetterResult {
   safety?: SafetyVerdict;
   /** A (billed) vision call ran. */
   visionRan: boolean;
+  /** It ran and could not read the drawing. */
+  unread?: boolean;
   /** Why the vision call didn't run or failed (not on cancel): the paid re-check says so honestly. */
   visionError?: StudioError;
 }
@@ -6591,6 +6630,7 @@ export async function letterPage(
   let balloons: Balloon[] | undefined;
   let safety: SafetyVerdict | undefined;
   let visionRan = false;
+  let unread = false;
   let visionError: StudioError | undefined;
   // A directed redraw (owner decision 15): the panel's redraw drew the person's picks.
   const directed = !!opts.panel?.picks?.length;
@@ -6649,6 +6689,9 @@ export async function letterPage(
       balloons = analysis.balloons;
       // The safety block rides the QC answer (verdictFromVision); absent ⇒ unchecked, never a pass.
       safety = analysis.safety;
+      unread = checkReadNothing(qc);
+      // The same drawing was checked before: what that check noted still holds, and the panels it measured place the balloons.
+      if (unread && stored) qc = balloons = undefined;
       end(true);
     } catch (err) {
       end(false);
@@ -6734,7 +6777,7 @@ export async function letterPage(
   // direct ask). Never automatic, never a spend here. Inspired: the words only.
   const styleDrift = qc?.style && opts.styleFit && !opts.handmadeFit ? styleDriftNotice(ctx, latest, qc, await priceBookFor(ctx)) : null;
   if (styleDrift) onNotice(styleDrift);
-  return { ...(safety ? { safety } : {}), visionRan, ...(visionError ? { visionError } : {}) };
+  return { ...(safety ? { safety } : {}), visionRan, ...(unread ? { unread } : {}), ...(visionError ? { visionError } : {}) };
 }
 
 /** The style board and the cast for a handmade book's page check (the board small: one more image). Never throws. */

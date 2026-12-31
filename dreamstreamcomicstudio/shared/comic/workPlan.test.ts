@@ -559,6 +559,14 @@ describe('the one offer (Book card)', () => {
     expect(offerWaits({ ...offered(), workPlan: offer({ kind: 'run' }) }, { planning: true })).toBe('writing');
   });
 
+  it('waits while character pictures are being drawn, for the rest of a run too', () => {
+    const drawing = (status: 'queued' | 'rendering' | 'ready' | 'failed') => plannedDoc().cast.map((c, i) => (i ? c : { ...c, sheet: { ...emptyRender(), status } }));
+    for (const kind of ['book', 'run'] as const) {
+      for (const status of ['queued', 'rendering'] as const) expect(offerWaits({ ...offered(undefined, { cast: drawing(status) }), workPlan: offer({ kind }) })).toBe('sheets');
+      for (const status of ['ready', 'failed'] as const) expect(offerWaits({ ...offered(undefined, { cast: drawing(status) }), workPlan: offer({ kind }) })).toBeNull();
+    }
+  });
+
   it('waits for the look: its price, its drawing, then the pick; a pick or a message brings the card back', () => {
     expect(offerWaits(offered(undefined, { gate: gate({ type: 'render_style_options', count: 2 }) }))).toBe('looks');
     const base = plannedDoc().style;

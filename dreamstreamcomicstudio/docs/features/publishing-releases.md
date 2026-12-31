@@ -53,7 +53,12 @@ price on its own button and starts at once when tapped (the balance check still 
 - **Cover picture**: "From a picture in the book · Free" (six suggested parts of drawn pages, then nudge: arrow keys
   move, Shift moves further, plus and minus zoom, a drag on the big view moves and is saved once when it ends) →
   `cover_from_page`; "Back to the cover you had" after a cut (`cover_from_page_undo`); "Draw a cover · price" (no cover)
-  or "Paint another cover · price".
+  or "Paint another cover · price", which waits while the people on it are being drawn (the server refuses it too).
+- **A cover's picture remembers how it was shown** (`shared/comic/coverPicture.ts`, `RenderVersion.shown`): whether its
+  title is painted in or laid over it, and its reader description. Picked again in the versions, or brought back by an
+  Undo, it brings both along: never two titles, never none. "Back to the cover you had" is there only while the cover
+  still shows the cut, and never for a cover the safety check holds back. A cover the person picked on purpose is not
+  offered to be drawn again (`RenderState.kept`); one the studio put back, or an Undo, keeps what it was before.
   The price is the usual quote (`useCostFormat`): dollars on an own key, a share of the usage on the allowance.
 - **Title look** (a cover whose title is software lettering, `cover.lettering === 'overlay'`): eight masthead tiles
   drawn on the person's own cover (Classic, Storybook, Poster, Manga, Kicker + title, Handwritten, Magazine, Minimal;

@@ -279,9 +279,9 @@ describe('ReviewCard', () => {
     const changed = { ...doc, cover: { ...doc.cover, title: 'Another title' } } as ComicDoc;
     setup(changed, cardOf(changed));
     const groups = screen.getAllByTestId('review-group');
-    expect(groups.map((g) => g.querySelector('p')!.textContent)).toEqual(['The cover', 'Page 4']);
-    expect(within(groups[0]).getByRole('button').textContent).toBe('Open the cover');
-    expect(lineTexts()[1]).toMatch(/^Changed since it was drawn: panel 1/);
+    expect(groups.map((g) => g.querySelector('p')!.textContent)).toEqual(['Page 4', 'The cover']); // the cover shows the pages, so it comes last
+    expect(within(groups[1]).getByRole('button').textContent).toBe('Open the cover');
+    expect(lineTexts()[0]).toMatch(/^Changed since it was drawn: panel 1/);
   });
 
   it('"See the whole review" opens the full review over the studio, not inside the chat column', async () => {

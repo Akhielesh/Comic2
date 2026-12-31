@@ -550,22 +550,23 @@ export interface BookRefresh {
 }
 
 /**
- * Price the offered book again IN PLACE, under the same plan id and card, after a free change (a Look, Length or
- * Characters pick, a page moved, an Undo): no message, no new card, and what was ticked stays ticked. An offer with
- * nothing paid left closes. Nothing when no book is offered or nothing changed. Never throws: a failed re-quote leaves the
- * offer as it was, and Approve re-checks it anyway.
+ * Price the offered book (or the rest of one that stopped, kind 'run') again IN PLACE, under the same plan id and card,
+ * after a free change (a Look, Length or Characters pick, a page moved, an Undo): no message, no new card, and what was
+ * ticked stays ticked. An offer with nothing paid left closes. Nothing when no plan is offered or nothing changed. Never
+ * throws: a failed re-quote leaves the offer as it was, and Approve re-checks it anyway.
  */
 export async function refreshOfferedBook(ctx: StudioContext): Promise<BookRefresh> {
   const same: BookRefresh = { changed: false, closed: false };
   try {
     const plan = ctx.session.doc.workPlan;
-    if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return same;
+    if (!plan || plan.status !== 'proposed') return same;
     const wasUsd = planTotalUsd(plan.steps);
-    if (bookComplete(ctx.session.doc)) {
+    // Every page of a book is drawn: only a cover may be left, and it has its own button. The rest of a run is offered for it.
+    if (plan.kind === 'book' && bookComplete(ctx.session.doc)) {
       closeOfferedBook(ctx, 'nothing_left');
       return { changed: true, closed: true, wasUsd };
     }
-    const offer = await prepareOffer(ctx, 'book', { prior: plan.steps });
+    const offer = await prepareOffer(ctx, plan.kind, { prior: plan.steps, minSteps: 1 });
     if (offer.ok === false) {
       if (!offer.over || !offeredPlan(ctx, plan.id)) return same;
       closeOfferedBook(ctx, 'nothing_left');
@@ -585,12 +586,12 @@ export async function refreshOfferedBook(ctx: StudioContext): Promise<BookRefres
 const closeOps = (doc: ComicDoc, plan: WorkPlan): DocOp[] => planOps(doc, { ...plan, status: 'replaced' }, 'replaced');
 
 /**
- * The offered book is over without an answer: its pages started drawing another way (an older card's Approve, a button on
+ * The offered plan is over without an answer: its pages started drawing another way (an older card's Approve, a button on
  * the board), or nothing paid is left of it. Nothing happens to a plan that is running, paused or answered.
  */
 export function closeOfferedBook(ctx: StudioContext, why: 'drawing_started' | 'nothing_left'): void {
   const plan = ctx.session.doc.workPlan;
-  if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return;
+  if (!plan || plan.status !== 'proposed') return;
   ctx.session.commit(closeOps(ctx.session.doc, plan), { origin: 'job' });
   logger.info('comic_book_offer_closed', { projectId: ctx.projectId, why });
 }
@@ -601,8 +602,8 @@ export function closeOfferedBook(ctx: StudioContext, why: 'drawing_started' | 'n
  */
 export async function bookDrawingStarted(ctx: StudioContext): Promise<void> {
   const doc = ctx.session.doc;
-  if (doc.workPlan?.kind !== 'book' || doc.workPlan.status !== 'proposed') return;
-  if (doc.pages.length && !pageTargets(doc).length) closeOfferedBook(ctx, 'drawing_started');
+  if (doc.workPlan?.status !== 'proposed') return;
+  if (doc.workPlan.kind === 'book' && doc.pages.length && !pageTargets(doc).length) closeOfferedBook(ctx, 'drawing_started');
   else await refreshOfferedBook(ctx);
 }
 

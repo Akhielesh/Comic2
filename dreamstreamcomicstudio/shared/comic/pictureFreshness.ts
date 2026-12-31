@@ -85,7 +85,7 @@ const orders = <T>(list: readonly T[]): T[][] => (list.length < 2 ? [[...list]] 
  * in or out of a panel can turn that list round while nothing on the cover changed: any order of the same people is the
  * same cover, and it is never offered again at their cost.
  */
-const coverMatches = (doc: ComicDoc): boolean => {
+export const coverMatches = (doc: ComicDoc): boolean => {
   const { specHash } = doc.cover.render;
   if (specHash === coverSpecHash(doc)) return true;
   const people = coverCastOf(doc);
@@ -111,7 +111,8 @@ const drawnAt = (at: number, parentPath: string | undefined, versions: readonly 
  * words, another look or other people, and a later cover, drawn from something else, waits behind it. Not when it shows
  * the comic as it is, not between two takes of the same words, not for the newest cover (an Undo of a look at an older
  * one), and not when the later one is held back (the studio put this one back itself) or was only cut from a page.
- * Recorded at that moment (RenderState.kept), so a change made afterwards still counts.
+ * Recorded at that moment (RenderState.kept), so a change made afterwards still counts. Read here only for a pick out of
+ * the versions: an Undo puts back what stood, and the studio's own way back is never a choice (`kept` on the op).
  */
 export const keptOnPurpose = (doc: ComicDoc): boolean => {
   const { render } = doc.cover;
