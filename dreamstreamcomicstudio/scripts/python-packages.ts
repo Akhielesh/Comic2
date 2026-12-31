@@ -3,7 +3,7 @@
 // (.github/workflows/ci.yml) and on a new checkout. The server fetches the same files by itself when a script asks.
 import { fetchPackages, missingPackageFiles } from '../server/src/services/python/packages';
 
-const NEEDED_BY_THE_TESTS = ['pillow', 'lxml', 'charset-normalizer', 'matplotlib', 'pandas'];
+const NEEDED_BY_THE_TESTS = ['pillow', 'lxml', 'charset-normalizer', 'typing-extensions', 'matplotlib', 'pandas'];
 
 let missing = await missingPackageFiles(NEEDED_BY_THE_TESTS);
 for (let tries = 0; missing.length && tries < 3; tries += 1) {

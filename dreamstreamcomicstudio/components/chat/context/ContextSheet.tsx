@@ -199,7 +199,7 @@ const MakeRoom: React.FC<{ view: ContextViewValue }> = ({ view }) => {
         <Button variant="outline" loading={state === 'busy'} disabled={!job || busy || state === 'busy'} onClick={() => void controls.compact(chatId)}>
           <FoldVertical aria-hidden className={cn('size-4', state === 'busy' && 'hidden')} />Compact now
         </Button>
-        <p aria-live="polite" className={cn(SMALL, MUTED)}>
+        <p aria-live="polite" className={cn(SMALL, MUTED, WRAP_TEXT)}>
           {state === 'busy' ? 'Summing up the older messages.'
             : state === 'failed' ? 'That did not go through. Nothing changed. Try again in a moment.'
               : !job ? 'Nothing to sum up yet. The newest messages always stay whole.'

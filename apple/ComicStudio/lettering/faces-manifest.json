@@ -8,7 +8,7 @@
   "inputs": {
     "dreamstreamcomicstudio/components/comicstudio/lettering/fontFiles.ts": "fef31c1c5565b870a41c91ef7c00eb117b5b2d7f0711237349f4c30749de350e",
     "dreamstreamcomicstudio/components/comicstudio/lettering/fontTables/pro.ts": "857d81f38ee808b5ccc2d1db677f482d66ff853ef556026242df55b262f82f26",
-    "dreamstreamcomicstudio/shared/comic/lettering/fonts.ts": "a535988b07b2196cee7262ebc188ed7aaeb43a1249df0ce45788850270f572fd"
+    "dreamstreamcomicstudio/shared/comic/lettering/fonts.ts": "c86e1806f5ff7a192185bff89d73f64cf6240a1021a56c49cd84af85aa272889"
   },
   "packages": {
     "@fontsource/comic-neue": "5.3.0",

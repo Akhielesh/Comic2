@@ -65,7 +65,7 @@ function SourceLinksScene() {
           <ChatMessageView turn={turn('qa-links-1', { content: ANSWER, citations: CITATIONS, toolEvents: [{ tool: 'web_search', ok: true, query: 'machu picchu train and tickets', summary: '6 results' }] as ChatTurn['toolEvents'] })} isLast />
         </Block>
         <Block name="Marks after a fact">
-          <dl className="m-0 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-6 gap-y-3">
+          <dl className="m-0 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-6 gap-y-3 coarse:gap-y-7">
             <dt className={WIDGET_LABEL}>Entrance</dt>
             <dd className={cn('m-0', WIDGET_VALUE)}>152 soles, circuit 2 <SourceMarks src={['s2']} sources={BOARD} /></dd>
             <dt className={WIDGET_LABEL}>Train</dt>
