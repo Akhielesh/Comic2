@@ -24,9 +24,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ChevronDown, TriangleAlert } from 'lucide-react';
 import { getImageModel } from '../../../shared/comic/models';
 import type { ComicDoc } from '../../../shared/comic/doc';
+import { stageFacts } from '../../../shared/comic/stage';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { BoardTab, StudioController } from '../types';
 import { boardTabsFor, CHANGED_WORD, ChangedDot } from './boardNavigation';
+import { pagesDrawnBadge } from '../stage/stageMarks';
 import { ACCENT_SOFT_BG, CLIP_TEXT, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_PANEL, STATUS_SURFACE, TWO_LINE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
 import { Skeleton } from '../../studio/kit/Shimmer';
 import { CastTab } from './CastTab';
@@ -35,9 +37,6 @@ import { PagesTab } from './PagesTab';
 import { ReaderTab } from './ReaderTab';
 import { StoryTab } from './StoryTab';
 import { StyleTab } from './StyleTab';
-import { pageProgress } from './boardModel';
-import { CountUp } from '../../ds/CountUp';
-import { saveDataOn } from '../mobile/feedback';
 import { useCostFormat } from './costFormat';
 import { GhostButton, PrimaryButton, cx, edgeFadeMask, useClickGuard, useEdgeClip, useElementSize } from './ui';
 import { useFormFactor } from '../mobile/useFormFactor';
@@ -365,16 +364,10 @@ export const BoardPane: React.FC<{
     );
   }
 
-  const progress = pageProgress(doc);
+  const pagesDrawn = pagesDrawnBadge(stageFacts(doc));
   const badge = (id: BoardTab): React.ReactNode => {
     if (id === 'cast') return doc.cast.length ? doc.cast.length : null;
-    // Pages drawn count up as they land (fn-feel: CountUp from the number shown; plain under Save-Data).
-    if (id === 'pages')
-      return progress.total ? (
-        <>
-          {saveDataOn() ? progress.ready : <CountUp value={progress.ready} mode="change" />}/{progress.total}
-        </>
-      ) : null;
+    if (id === 'pages') return pagesDrawn ? `${pagesDrawn.drawn}/${pagesDrawn.pages}` : null;
     if (id === 'style') return doc.style.status === 'locked' ? '✓' : null;
     return null;
   };

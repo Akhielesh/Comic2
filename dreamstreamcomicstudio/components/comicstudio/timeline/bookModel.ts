@@ -7,7 +7,7 @@
 // cost/model/QC from what the render recorded, prices from the model registry. Unknown stays unknown
 // ("not recorded"), never estimated into a fact.
 
-import { castPlateMembers } from '../../../shared/comic/finish';
+import { castPlateMembers, finishInProgress } from '../../../shared/comic/finish';
 import { previouslyText, seriesOf } from '../../../shared/comic/release/set';
 import { aspectMismatch, bookHasCover, bookSequence, closingWords, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
 import {
@@ -321,10 +321,11 @@ export const STATUS_TEXT: Record<BookSlot['status'], string> = {
 
 /**
  * The closed strip's one line: what the book still lacks, else nothing. How far it is drawn is said by the Pages tab, how
- * many versions there are by each page, and what was spent by Cost.
+ * many versions there are by each page, and what was spent by Cost. It says nothing before there are pages, nor while an
+ * offer stands, a plan of work runs or something is drawing: the cover may be in it, and the card in the chat says so.
  */
 export function dockSummary(doc: ComicDoc): string {
-  if (!doc.pages.length) return 'No pages yet';
+  if (!doc.pages.length || finishInProgress(doc)) return '';
   return !bookHasCover(doc) || bookClips(doc).find((c) => c.kind === 'cover')?.drawn ? '' : 'No cover yet';
 }
 

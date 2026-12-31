@@ -9,8 +9,10 @@ import {
   STAGE_PLACE,
   STAGE_UNKNOWN,
   comicStage,
+  coverNext,
   creditStepLabel,
   pageStanding,
+  pagesChanged,
   pictureStanding,
   publicationBehind,
   readStageFacts,
@@ -222,37 +224,111 @@ describe('stage boundaries', () => {
     // Redrawing page 2: it still has its picture, so Draw stays done, but the step is the run, not publishing.
     doc.pages[1].render = render('rendering', picture());
     expect(comicStage(doc).stage).toBe('publish');
-    expect(comicStage(doc).line).toBe('Ready to publish · 2 of 3 pages drawn · 1 redrawing · Next: watch the pages draw');
-    // A first draw of a new page: drawing, not drawn. The redraw in flight is not counted current (the Board badge's 2 of 4).
+    expect(comicStage(doc).line).toBe('Drawing · 3 pages drawn · 1 redrawing · Next: watch the pages draw');
+    // A first draw of a new page: drawing, not drawn. The redraw in flight keeps its picture, so it is one of the drawn ones.
     doc.pages.push(page(4, render('queued')));
     const view = comicStage(doc);
     expect(view.stage).toBe('draw');
     expect(stageFacts(doc)).toMatchObject({ drawn: 3, current: 2, drawing: 1, redrawing: 1 });
-    expect(view.line).toBe('Drawing · 2 of 4 pages drawn · 1 redrawing · Next: watch the pages draw');
+    expect(view.line).toBe('Drawing · 3 of 4 pages drawn · 1 redrawing · Next: watch the pages draw');
   });
 
-  it('a reused or out-of-date picture is a picture: Draw is done, and the words say which page is out of date', () => {
+  it('a reused or changed picture is a picture: Draw is done, and the words say how many pages changed', () => {
     const doc = planned(2);
     doc.pages[0].render = { ...render('ready', picture()), origin: 'reused' };
     doc.pages[1].render = render('stale', picture());
     doc.cover.render = render('ready', picture());
     expect(comicStage(doc).stage).toBe('publish');
-    // The board's count (1 of 2 ready) and the reader's words ("1 of 2 pages drawn · 1 out of date"), never "All 2".
-    expect(comicStage(doc).line).toBe('Ready to publish · 1 of 2 pages drawn · 1 out of date · Next: read and publish');
+    // Both pages have a picture and one changed: never "All 2", never "1 of 2", never "Ready to publish".
+    expect(comicStage(doc).line).toBe('Pages changed · 2 pages drawn · 1 changed · Next: redraw the changed pages');
     expect(stageFacts(doc)).toMatchObject({ drawn: 2, current: 1, outOfDate: 1 });
     // A ready picture whose script changed since it was drawn is out of date too (boardModel pageVisualStatus).
     doc.pages[1].render = { ...render('ready', picture()), specHash: 'an-older-script' };
     expect(stageFacts(doc)).toMatchObject({ drawn: 2, current: 1, outOfDate: 1 });
   });
 
-  it('a redraw in flight keeps its picture for the stage but is not counted current, like the Board badge', () => {
+  it('twelve drawn pages, all changed: drawn and changed, never "0 of 12", and the step is to redraw them on the Pages tab', () => {
+    const doc = planned(12);
+    drawnPages(doc, 12);
+    for (const p of doc.pages) p.render = { ...p.render, specHash: 'before-the-change' };
+    const facts = stageFacts(doc);
+    expect(facts).toMatchObject({ stage: 'publish', drawn: 12, current: 0, outOfDate: 12, next: 'publish' });
+    const view = comicStage(doc);
+    expect(view).toMatchObject({ word: 'Pages changed', progress: '12 pages drawn · 12 changed', complete: false });
+    // The key is the one every app knows; only its words and its place change.
+    expect(view.next).toEqual({ key: 'publish', label: 'Redraw the changed pages', place: 'pages' });
+    expect(view.line).not.toMatch(/0 of 12|Ready to publish|read and publish/i);
+    expect(roundTrip(facts)).toEqual(facts);
+    // Redrawn, one after the other: a run, then ready.
+    for (const p of doc.pages) p.render = render('queued', picture());
+    expect(comicStage(doc).line).toBe('Drawing · 12 pages drawn · 12 redrawing · Next: watch the pages draw');
+    for (const p of doc.pages) p.render = render('ready', picture());
+    expect(comicStage(doc).line).toBe('Ready to publish · All 12 pages drawn · Next: read and publish');
+  });
+
+  it('changed pages come before the cover, the cover before publishing', () => {
+    const doc = planned(3);
+    drawnPages(doc, 3);
+    doc.pages[1].render = render('stale', picture());
+    doc.cover.render = render('none');
+    const facts = stageFacts(doc);
+    expect(facts).toMatchObject({ next: 'publish', cover: 'todo', outOfDate: 1 });
+    expect([pagesChanged(facts), coverNext(facts)]).toEqual([true, false]);
+    expect(comicStage(doc)).toMatchObject({ word: 'Pages changed', next: { key: 'publish', label: 'Redraw the changed pages', place: 'pages' } });
+    expect(roundTrip(facts)).toEqual(facts);
+    // Redrawn: the cover is what is left.
+    doc.pages[1].render = render('ready', picture());
+    expect([pagesChanged(stageFacts(doc)), coverNext(stageFacts(doc))]).toEqual([false, true]);
+    expect(comicStage(doc).line).toBe('Cover left · All 3 pages drawn · Next: make the cover');
+    doc.cover.render = render('ready', picture());
+    expect(comicStage(doc).next).toEqual({ key: 'publish', label: 'Read and publish', place: 'read' });
+  });
+
+  it('a changed book whose next step is something else still never says it is ready to publish', () => {
+    const doc = planned(3);
+    drawnPages(doc, 3);
+    doc.pages[0].render = render('stale', picture());
+    doc.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw', summary: '', estimateUsd: 0.4, imageCount: 1, model: 'm', createdAt: NOW, status: 'open', reason: 'policy' };
+    expect(comicStage(doc).line).toBe('Pages changed · 3 pages drawn · 1 changed · Next: check the price');
+  });
+
+  it('a published comic with changed pages stays published, and its step is its own', () => {
+    const doc = planned(3);
+    drawnPages(doc, 3);
+    live(doc);
+    doc.pages[0].render = render('stale', picture());
+    const view = comicStage(doc);
+    expect(view).toMatchObject({ complete: true, word: 'Published', next: { key: 'read', label: 'Read your comic', place: 'read' } });
+    expect(view.progress).toBe('3 pages drawn · 1 changed');
+    // Another page drawn since it went out: publish the changes, as before.
+    doc.pages[2].render = { ...render('ready', picture()), updatedAt: NOW + 100 };
+    expect(comicStage(doc).next).toEqual({ key: 'update_published', label: 'Publish your changes', place: 'share' });
+  });
+
+  it('pages still to draw and a changed one: every page with a picture counts, and drawing the rest leads', () => {
+    const doc = planned(12);
+    drawnPages(doc, 7);
+    doc.pages[2].render = render('stale', picture());
+    expect(comicStage(doc).line).toBe('Drawing · 7 of 12 pages drawn · 1 changed · Next: draw the rest');
+  });
+
+  it('a summary stored before these words reads the same facts, in the new words', () => {
+    // As written by an earlier version: a drawn book with every page changed, and no redraw counts.
+    const stored = { v: 1, stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 12, planned: 12, drawn: 12, current: 0, outOfDate: 12, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'publish', cover: 'todo' };
+    const facts = readStageFacts(JSON.parse(JSON.stringify(stored)));
+    expect(facts).toEqual({ ...stored, redrawing: 0, redrawFailed: 0 });
+    expect(stageSummaryOf(stored)).toBe('Pages changed · 12 pages drawn · 12 changed');
+    expect(stageView(facts!).next).toMatchObject({ key: 'publish', place: 'pages' });
+  });
+
+  it('a redraw in flight keeps its picture: the page is drawn, and being drawn again', () => {
     const doc = planned(3);
     drawnPages(doc, 3);
     doc.pages[2].render = render('rendering', picture());
     const view = comicStage(doc);
     expect(view.stage).toBe('publish');
-    // The words say why one drawn page is not counted: it is being drawn again.
-    expect(view.progress).toBe('2 of 3 pages drawn · 1 redrawing');
+    expect(view.word).toBe('Drawing');
+    expect(view.progress).toBe('3 pages drawn · 1 redrawing');
     expect(view.next.key).toBe('watch_drawing');
   });
 
@@ -264,12 +340,19 @@ describe('stage boundaries', () => {
     doc.pages[8].render = render('failed', picture());
     const facts = stageFacts(doc);
     expect(facts).toMatchObject({ stage: 'publish', drawn: 12, current: 8, redrawing: 3, redrawFailed: 1, drawing: 0, failed: 0 });
-    expect(comicStage(doc).line).toBe('Ready to publish · 8 of 12 pages drawn · 3 redrawing · 1 redraw failed · Next: watch the pages draw');
+    expect(comicStage(doc).line).toBe('Drawing · 12 pages drawn · 3 redrawing · 1 redraw failed · Next: watch the pages draw');
     expect(roundTrip(facts)).toEqual(facts);
+    // A price or a question waits meanwhile: it is the step, and the word still says they draw, never "Ready to publish"
+    // (nor "Cover left" or "Pages changed", which come after the run).
+    for (const next of ['review_estimate', 'answer_director', 'resume_work_plan'] as const) {
+      expect(stageView({ ...facts, next }).word).toBe('Drawing');
+      expect(stageView({ ...facts, next, cover: 'todo' }).word).toBe('Drawing');
+      expect(stageView({ ...facts, next, current: 7, outOfDate: 1 }).word).toBe('Drawing');
+    }
     // The runs settle: the failed redraw is the step, by its own name.
     for (const i of [3, 4, 5]) doc.pages[i].render = render('ready', picture());
     const settled = comicStage(doc);
-    expect(settled.line).toBe('Ready to publish · 11 of 12 pages drawn · 1 redraw failed · Next: review 1 failed redraw');
+    expect(settled.line).toBe('Ready to publish · 12 pages drawn · 1 redraw failed · Next: review 1 failed redraw');
     expect(settled.next.place).toBe('pages');
     expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
     // A failed first draw beside it: both are failed pages.
@@ -538,7 +621,7 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     expect(comicStage(moved).stage).toBe('plan');
   });
 
-  it('once a page is drawn the look it was drawn in stands, and the open choice still leads the step', () => {
+  it('once a page is drawn the look it was drawn in stands in the facts, and the words say the choice is open', () => {
     const doc = comparing((d) => {
       d.pages = [page(1), page(2)];
       d.planStatus = 'approved';
@@ -546,8 +629,18 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     });
     const facts = stageFacts(doc);
     expect(facts).toMatchObject({ stage: 'draw', next: 'pick_look', looks: 2 });
-    expect(comicStage(doc).line).toBe('Drawing · 1 of 2 pages drawn · Next: pick a look');
+    const view = comicStage(doc);
+    expect(view.line).toBe('Look · 2 looks to compare · Next: pick a look');
     expect(roundTrip(facts)).toEqual(facts);
+    // Read, never stored: the facts keep Look done, the view does not tick it while the step asks for the pick.
+    expect(facts.done).toContain('style');
+    expect(view.stage).toBe('style');
+    expect(view.steps.filter((s) => s.done).map((s) => s.stage)).toEqual(['story', 'plan']);
+    expect(view.steps.filter((s) => s.current).map((s) => s.stage)).toEqual(['style']);
+    // Moved past: the tick is back, and the comic is drawing again.
+    doc.conversation.push(msg('u2', 'user'));
+    expect(comicStage(doc).line).toBe('Drawing · 1 of 2 pages drawn · Next: draw the rest');
+    expect(comicStage(doc).steps.find((s) => s.stage === 'style')).toMatchObject({ done: true, current: false });
   });
 
   it('a look suggested to pick (free presets) is the step; nothing drawn, so the drafted spec keeps Style done', () => {
@@ -642,6 +735,9 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     });
     expect(stageFacts(doc)).toMatchObject({ next: 'pick_look', looks: 2 });
     expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
+    // Every surface says the look is open: no tick on it, no other word, and the number waiting.
+    expect(comicStage(doc)).toMatchObject({ stage: 'style', word: 'Look', progress: '2 looks to compare' });
+    expect(comicStage(doc).steps.find((s) => s.stage === 'style')).toMatchObject({ done: false, current: true });
     // Chosen, or the chat moved on: the book waits for its yes.
     expect(stageFacts(comparing((d) => {
       d.workPlan = book;

@@ -73,7 +73,7 @@ export function embedSnippet(url: string, title: string, aspect: AspectRatio | s
 }
 
 /**
- * "Private" / "Published · Link only" / "Published · In the Library + link" / "Paused".
+ * "Private. Only you can see it." / "Published · Link only" / "Published · In the Library + link" / "Paused".
  * The owner view decides. Until it arrives (or when it could not be fetched) the doc's own `publication` mirror
  * does, as the header's Share button already reads it: a published comic never reads "Private" while it loads.
  * No view and no mirror is private (the server writes the mirror; absent = private).
@@ -85,7 +85,7 @@ export function statusLine(
   tz: string = deviceZone()
 ): { label: string; tone: 'muted' | 'public' | 'unlisted' | 'warn' } {
   const known = view ? (view.visibility === 'private' || !view.slug ? null : { visibility: view.visibility, status: view.status, releaseAt: view.releaseAt }) : mirror || null;
-  if (!known) return { label: 'Private — only you can see it', tone: 'muted' };
+  if (!known) return { label: 'Private. Only you can see it.', tone: 'muted' };
   if (known.status === 'suspended') return { label: 'Paused by review — readers see “This link isn’t active”', tone: 'warn' };
   // PUB-5: a link scheduled for later says when (in this device's zone) until then.
   if (isUnreleased(known.releaseAt, now)) {

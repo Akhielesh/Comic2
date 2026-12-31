@@ -30,7 +30,7 @@ describe('StudioGuideBody', () => {
     render(<StudioGuideBody facts={planFacts} voice="young" onGo={vi.fn()} />);
     const tips = screen.getByRole('heading', { name: 'Tips' }).parentElement!;
     expect(within(tips).getAllByRole('listitem')).toHaveLength(4);
-    expect(tips).toHaveTextContent('Fixing a picture draws only that picture again.');
+    expect(tips).toHaveTextContent('Fixing a picture draws only that picture again, not the page.');
   });
 
   it('a first comic that skipped the coach can turn it back on; one that saw tips can see them again', () => {

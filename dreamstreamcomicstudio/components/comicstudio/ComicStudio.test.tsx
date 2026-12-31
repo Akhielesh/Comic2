@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComicStudioController } from './useStudio';
+import type { ComicDoc } from '../../shared/comic/doc';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices, type FakeStudio } from './conversation/testing/fixtures';
 
 const state = vi.hoisted(() => ({ studio: null as unknown as ComicStudioController, wide: true }));
@@ -559,16 +560,36 @@ describe('ComicStudio on phones (single)', () => {
     expect(screen.getByLabelText('Message the Comic Director')).toBeInTheDocument();
   });
 
-  it('the Board tab announces page progress; the activity line’s View opens the board (one status row, no extra pill)', () => {
+  it('the Board tab counts the pages with a picture while some are missing and none is drawing; whole or changed, it has no number', () => {
+    const boardTab = () => within(screen.getByRole('navigation', { name: 'Studio views' })).getByRole('button', { name: /^Board/ });
+    const pageOf = (status: 'ready' | 'stale' | 'none') => (p: ComicDoc['pages'][number]): ComicDoc['pages'][number] => ({
+      ...p,
+      render: status === 'none' ? { status, history: [] } : { status, history: [], asset: { path: `u/p/${p.n}.webp`, source: 'generated', at: 1 } }
+    });
+    const doc = makeSampleDoc();
+    // One current, one changed since it was drawn, one never drawn: two pages have a picture.
+    doc.pages = doc.pages.map((p, i) => pageOf(i === 0 ? 'ready' : i === 1 ? 'stale' : 'none')(p));
+    const view = mountAt(PHONE, makeFakeStudio({ doc }));
+    expect(boardTab()).toHaveAccessibleName('Board, 2 of 3 pages drawn');
+    expect(boardTab()).toHaveTextContent('2 of 3');
+    view.unmount();
+    // Every page has a picture and every one changed: never "0 of 3".
+    mountAt(PHONE, makeFakeStudio({ doc: { ...doc, pages: doc.pages.map(pageOf('stale')) } }));
+    expect(boardTab()).toHaveAccessibleName('Board');
+    expect(boardTab().textContent?.trim()).toBe('Board');
+  });
+
+  it('while pages draw the Board tab only pulses; the activity line’s View opens the board (one status row, no extra pill)', () => {
     const doc = makeSampleDoc();
     doc.pages = doc.pages.map((p) => ({ ...p, render: { ...p.render, status: 'rendering' as const } }));
     const studio = makeFakeStudio({ doc, renderingTotal: 3 });
     mountAt(PHONE, studio);
     const nav = screen.getByRole('navigation', { name: 'Studio views' });
-    expect(within(nav).getByRole('button', { name: /^Board, 0 of 3 pages ready, drawing/ })).toBeInTheDocument();
-    // On the board its own strip counts them: the tab doesn't say it again.
-    fireEvent.click(within(nav).getByRole('button', { name: /^Board/ }));
-    expect(within(nav).getByRole('button', { name: /^Board/ })).not.toHaveTextContent('of 3');
+    // The line above the message box counts them, beside Stop: the tab has its dot, and no second number.
+    const tab = within(nav).getByRole('button', { name: /^Board, drawing/ });
+    expect(tab.textContent).not.toMatch(/\d/);
+    expect(tab.querySelector('[data-nav-dot="pulse"]')).not.toBeNull();
+    fireEvent.click(tab);
     fireEvent.click(within(nav).getByRole('button', { name: /^Chat/ }));
     // The status line above the composer is the only one (the old "3 pages rendering · View" pill is gone).
     expect(screen.queryByRole('button', { name: /pages rendering/ })).toBeNull();
@@ -1077,22 +1098,37 @@ describe('declutter: one home per action in the studio header', () => {
     }
   });
 
-  it('phones: the wallet joins the flat icon family, never a filled pill between two flat icons (F4)', () => {
+  it('a phone on the allowance shows no bare percentage: what the comic used is the Spending row in ⋯; a tablet keeps its pill', () => {
     showUsagePrices(1);
     const doc = makeSampleDoc();
-    doc.spend = { ...doc.spend, totalUsd: 0, entries: [], byKind: {} };
-    const view = mountAt(PHONE, makeFakeStudio({ doc }));
-    const header = screen.getByRole('banner');
-    const wallet = within(header).getByRole('button', { name: /^Spent / });
-    const more = within(header).getByRole('button', { name: 'More' });
-    expect(wallet).toHaveAttribute('data-wallet', 'flat');
-    // Icon only: exactly the ⋯ button's family.
-    expect(wallet.className).toContain(more.className);
-    view.unmount();
-    // With a figure ("≈4%" / "$0.42") it keeps the family: no border, no fill.
+    doc.spend = { ...doc.spend, totalUsd: 0.28 };
+    for (const width of [320, 390, 430]) {
+      const view = mountAt(formFactorFor({ w: width, h: 844, coarse: true }), makeFakeStudio({ doc }));
+      const header = screen.getByRole('banner');
+      expect(within(header).queryByRole('button', { name: /^Spent / })).toBeNull();
+      // No figure of its own (the usage meter beside it says what its number is: how much is left).
+      expect(headerWords(header)).not.toContain('≈');
+      fireEvent.click(within(header).getByRole('button', { name: 'More' }));
+      const row = within(screen.getByRole('menu', { name: 'More' })).getByRole('menuitem', { name: /^Spending/ });
+      expect(row).toHaveTextContent(/% of your usage/);
+      expect(row.textContent).not.toContain('$');
+      fireEvent.click(row);
+      expect(screen.getByRole('dialog', { name: 'Spending' })).toBeInTheDocument();
+      view.unmount();
+    }
+    // 768 px is a tablet's header: the pill stays, with its figure.
+    mountAt(formFactorFor({ w: 768, h: 1024, coarse: true }), makeFakeStudio({ doc }));
+    const pill = within(screen.getByRole('banner')).getByRole('button', { name: /^Spent / });
+    expect(pill).toHaveAttribute('data-wallet', 'pill');
+    expect(pill).toHaveTextContent(/%/);
+  });
+
+  it('phones: an own key’s wallet joins the flat icon family, never a filled pill between two flat icons (F4)', () => {
+    // Its figure ("$0.42") in the family: no border, no fill.
     showDollarPrices();
     const pricedView = mountAt(PHONE, makeFakeStudio());
     const priced = within(screen.getByRole('banner')).getByRole('button', { name: /^Spent / });
+    expect(priced).toHaveAttribute('data-wallet', 'flat');
     expect(priced.className).not.toMatch(/(^|\s)border(\s|$)/);
     expect(priced.className).not.toContain('bg-[var(--ds-surface-soft)]');
     pricedView.unmount();

@@ -1,6 +1,5 @@
-// The `first-comic-coach` QA scene (fn-coach): one <main>; the trail line at every step; a phone frame whose tip docks
-// in the coach's row and moves on with Got it; the Read tip pointing at its control from 768 px (`?tip=` picks Share);
-// the Studio guide. Nothing reaches the network.
+// The `first-comic-coach` QA scene (fn-coach): one <main>; the line at every step; a phone frame whose tips take that line
+// and move on with Got it; one tip at 320 px (`?tip=` picks it); the Studio guide. Nothing reaches the network.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -13,11 +12,10 @@ const frame = (id: string) => document.querySelector(`[data-coach-frame="${id}"]
 afterEach(() => {
   cleanup();
   at('');
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
 });
 
 describe('first-comic-coach QA scene', () => {
-  it('one <main>, every step’s sentence with Skip, the docked tip on a phone and the guide; nothing reaches the network', () => {
+  it('one <main>, every step’s sentence with Skip, a phone’s tips and the guide; nothing reaches the network', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     at('');
     render(<scene.Scene />);
@@ -28,25 +26,23 @@ describe('first-comic-coach QA scene', () => {
     expect(within(steps).getAllByRole('button', { name: 'Skip the first-comic coach' })).toHaveLength(Object.keys(COACH_SENTENCES).length);
     const phone = frame('phone');
     const tip = within(phone).getByRole('group', { name: 'Tip' });
-    expect(tip).toHaveAttribute('data-coach-placement', 'inline');
-    expect(tip).toHaveAttribute('data-coach-tip', 'first_page');
+    // The balloon and panel tips are the page editor's (they show in its own hint slot): the row starts at Read.
+    expect(tip).toHaveAttribute('data-coach-tip', 'first_read');
+    expect(within(phone).queryByRole('button', { name: 'Skip the first-comic coach' })).toBeNull();
     fireEvent.click(within(phone).getByRole('button', { name: 'Got it' }));
-    // The balloon tip is the page editor's (it shows in the editor's own hint slot), so the row moves on to Read.
-    expect(within(phone).getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-tip', 'first_read');
+    expect(within(phone).getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-tip', 'first_publish');
     expect(within(frame('guide')).getAllByRole('button').filter((b) => b.hasAttribute('data-guide-stage'))).toHaveLength(5);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 
-  it('the Read tip points at its control from 768 px; ?tip=first_publish picks Share', () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
-    at('&tip=first_publish');
+  it('at 320 px one tip takes the line (`?tip=` picks it), and Got it brings the sentence back', () => {
+    at('&tip=first_read');
     render(<scene.Scene />);
-    const tips = Array.from(document.querySelectorAll('[data-coach-tip="first_publish"]'));
-    expect(tips).toHaveLength(1);
-    // jsdom lays nothing out (every box is 0 × 0), so the control reads as hidden and the tip docks; the layout smoke
-    // measures the real placement in a browser.
-    expect(tips[0]).toHaveAttribute('data-coach-placement', 'inline');
-    expect(frame('anchored')).toContainElement(tips[0] as HTMLElement);
+    const narrow = frame('narrow');
+    expect(within(narrow).getByRole('group', { name: 'Tip' })).toHaveAttribute('data-coach-tip', 'first_read');
+    fireEvent.click(within(narrow).getByRole('button', { name: 'Got it' }));
+    expect(within(narrow).queryByRole('group', { name: 'Tip' })).toBeNull();
+    expect(within(narrow).getByText(COACH_SENTENCES.publish)).toBeInTheDocument();
   });
 });

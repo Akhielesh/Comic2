@@ -71,7 +71,7 @@ import { headerShowsQualityChip } from './qualityHome';
 import { BoardPane, GateBanner } from './board/BoardPane';
 import { registerStudioRefresh } from './board/ui';
 import { hasReadablePage } from './reader/readerModel';
-import { SPEND_KIND_LABEL, pageProgress } from './board/boardModel';
+import { SPEND_KIND_LABEL } from './board/boardModel';
 import { ConversationPane, type ConversationRevealHandle, type ConversationRevealTarget } from './conversation/ConversationPane';
 import type { ComposerSeed, StudioComposerHandle } from './conversation/StudioComposer';
 import { COMPOSE_EVENT } from './conversation/composerBus';
@@ -88,8 +88,7 @@ import { headerVariantFor, isPhoneLayout, showsPaneSwitcher, type FormFactor, ty
 import { useFormFactor } from './mobile/useFormFactor';
 import { useKeyboardInset } from './mobile/useKeyboardInset';
 import { useThemeColor } from './mobile/useThemeColor';
-import { feel, saveDataOn } from './mobile/feedback';
-import { CountUp as DsCountUp } from '../ds/CountUp';
+import { feel } from './mobile/feedback';
 import { useBackLayer } from './mobile/backStack';
 import { HEADER_BANNER_MIN_ORDER } from './mobile/headerSlots';
 import { ModeToggle } from './mobile/ModeToggle';
@@ -137,7 +136,7 @@ import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
 import { StageStrip, stageStripOneRow } from './stage/StageStrip';
-import { bookAtRest, phoneStep, PLACE_HINT } from './stage/stageMarks';
+import { bookAtRest, isDrawing, pagesDrawnBadge, phoneStep, PLACE_HINT } from './stage/stageMarks';
 import { RemovePhotos } from './handmade/RemovePhotos';
 import { stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
@@ -365,8 +364,6 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
   // while the board — whose Read tab is the reader — is out of sight, and only once there is a page (F1, F5).
   const showQualityChip = headerShowsQualityChip(phone, ff.width);
   const showRead = !phone && !boardVisible && !readHint;
-  // The phone wallet joins the flat icon family (F4); icon-only when it shows no figure.
-  const walletIconOnly = cost.governed && !(pillShare && doc.spend.totalUsd > 0);
   const showBack = ff.layout !== 'single-rail'; // the rail carries Back in phone landscape
   // The phone header's fit (mobile/shell/headerFit.ts): the comic's name keeps 96 px; the wallet, then Share, move into ⋯
   // (Spending and Share rows) as the width needs.
@@ -375,7 +372,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
     ? phoneHeaderFit({
         width: ff.width,
         share: rowSlots.some((s) => s.id === 'share'),
-        wallet: walletWidth(walletIconOnly ? null : cost.governed ? pillShare : `$${doc.spend.totalUsd.toFixed(2)}`, cost.governed),
+        wallet: cost.governed ? 'allowance' : walletWidth(`$${doc.spend.totalUsd.toFixed(2)}`),
         usage: !studio.caps?.byok && showsUsageMeter(allowance),
         history: historyEnabled(studio.caps) && ff.width >= HISTORY_HEADER_ICON_MIN_WIDTH,
         handmade: !!doc.handmade && ff.width >= HANDMADE_HEADER_ICON_MIN_WIDTH,
@@ -606,7 +603,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
               aria-expanded={open === 'spend'}
               aria-label={spentLabel(cost, doc.spend.totalUsd)}
               title={cost.governed ? 'What this comic has used of your usage' : undefined}
-              className={cx(phone ? (walletIconOnly ? headerIconBtn : headerIconTextBtn) : headerBtn, 'tabular-nums')}
+              // On a phone the wallet joins the flat icon family (F4).
+              className={cx(phone ? headerIconTextBtn : headerBtn, 'tabular-nums')}
               data-wallet={phone ? 'flat' : 'pill'}
             >
               {cost.governed ? (
@@ -1444,7 +1442,10 @@ export const ComicStudioShell: React.FC<
     if (before && before.id === comicId && !before.open && approvalWaiting) feel('needs-you', chatDot.current);
   }, [comicId, approvalWaiting]);
 
-  // The first-comic coach (fn-coach, first-comic-coach.md): the trail line, the tip due now and the guide inside the comic.
+  // The chat is on screen, alone or beside the board: it says the next step, so the strip and the coach say less.
+  const chatShown = phone ? view === 'chat' : paneMode !== 'board';
+  const boardShown = phone ? view === 'board' : paneMode !== 'chat';
+  // The first-comic coach (fn-coach, first-comic-coach.md): its one line, the tip due now and the guide inside the comic.
   const { voice: coachVoice } = useVoice({ caps: studio.caps, doc });
   const coach = useCoach({
     caps: studio.caps,
@@ -1455,8 +1456,8 @@ export const ComicStudioShell: React.FC<
     young: youngReader,
     editorPageId: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
     readerOpen,
-    pagesHidden: (phone ? view !== 'board' : paneMode === 'chat') || studio.tab !== 'pages',
-    phoneChat: phone && view === 'chat'
+    chatShown,
+    reading: readerOpen || (boardShown && studio.tab === 'read')
   });
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -1515,7 +1516,6 @@ export const ComicStudioShell: React.FC<
   // The strip is the studio's one status row where it is one row: the Pages tab's tools stand in it on a desktop, so the
   // pages start right under it, and so does the open approval while the chat is hidden. With the chat on screen its card
   // there is the one place to say yes, so neither the strip nor the board beside it repeats the price.
-  const chatShown = phone ? view === 'chat' : paneMode !== 'board';
   const gateInStrip = !phone && !chatShown && stageStripOneRow(ff) && doc.gate?.status === 'open';
   const stageStrip = (
     <StageStrip
@@ -1600,11 +1600,9 @@ export const ComicStudioShell: React.FC<
   };
 
   const pagesRendering = renderingPageCount(doc);
-  const progress = pageProgress(doc);
-  const pagesLeft = progress.ready < progress.total;
   const gateOpen = doc.gate?.status === 'open';
   const tabBar = ff.layout === 'single';
-  const boardHiddenFromChat = phone ? view !== 'board' : paneMode === 'chat';
+  const boardHiddenFromChat = !boardShown;
 
   // The breadcrumb past the comic's name (SH-C2): the board's area while the board is on screen, and the part you are on
   // in it (the page in the editor, else the card you are on, which the breadcrumb reads from the store itself).
@@ -1643,8 +1641,9 @@ export const ComicStudioShell: React.FC<
   };
   const trail: StudioTrailSource = { partStore, build: buildTrail };
 
-  // A book with every page drawn has nothing to count, and on the board itself its own strip says it.
-  const boardCount = pagesLeft && (view !== 'board' || readerOpen);
+  // Pages still missing, and nothing drawing them: a run is counted beside Stop, a whole book has nothing to count, and on
+  // the board itself its own strip says it.
+  const boardCount = facts && (view !== 'board' || readerOpen) ? pagesDrawnBadge(facts) : null;
   const navItems: StudioNavItem[] = [
     {
       id: 'chat',
@@ -1660,15 +1659,9 @@ export const ComicStudioShell: React.FC<
       label: 'Board',
       icon: <LayoutGrid className="h-5 w-5" aria-hidden />,
       // Shown as words ("6 of 12"), so the spoken name starts with exactly what the tab shows.
-      badge: boardCount ? `${progress.ready} of ${progress.total}` : undefined,
-      // The count rises as pages land (fn-feel: CountUp from the number shown; plain under Save-Data).
-      badgeNode: boardCount ? (
-        <>
-          {saveDataOn() ? progress.ready : <DsCountUp value={progress.ready} mode="change" />} of {progress.total}
-        </>
-      ) : undefined,
-      badgeLabel: boardCount ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
-      dot: pagesRendering > 0 ? 'pulse' : undefined,
+      badge: boardCount ? `${boardCount.drawn} of ${boardCount.pages}` : undefined,
+      badgeLabel: boardCount ? `${boardCount.drawn} of ${plural(boardCount.pages, 'page')} drawn` : undefined,
+      dot: facts && isDrawing(facts) ? 'pulse' : undefined,
       current: view === 'board' && !readerOpen,
       onSelect: () => setView('board')
     },
@@ -1766,8 +1759,6 @@ export const ComicStudioShell: React.FC<
         sentence={coach.sentence}
         tip={coach.rowTip}
         voice={coach.voice}
-        phone={phone}
-        short={ff.heightClass === 'compact'}
         reducedMotion={ff.reducedMotion}
         onSkip={coach.skip}
         onDismissTip={coach.dismissTip}

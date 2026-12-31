@@ -20,31 +20,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Nothing on its way: two pages have a picture (one changed since it was drawn), four are still to draw. */
+const atRest = () =>
+  makeSampleDoc((d) => {
+    for (const p of d.pages) if (p.render.status !== 'ready') p.render = { status: 'none', history: [] };
+  });
+
 describe('BoardPane', () => {
   it('shows the five tabs with live counts', () => {
-    render(<BoardPane studio={makeStudio()} />);
+    render(<BoardPane studio={makeStudio(atRest())} />);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Story', 'Cast3', 'Look✓', 'Pages1/6', 'Read']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Story', 'Cast3', 'Look✓', 'Pages2/6', 'Read']);
     expect(screen.getByRole('tab', { name: /Pages/ })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('the Pages badge counts pages drawn through CountUp (change mode); under Save-Data it is the plain number (fn-feel)', () => {
+  it('the Pages badge counts pages with a picture only while some are missing and none is on its way', () => {
+    // The sample has pages queued and drawing: the run is counted elsewhere.
     const { unmount } = render(<BoardPane studio={makeStudio()} />);
-    const count = screen.getByRole('tab', { name: /Pages/ }).querySelector('[data-slot="count-up"]');
-    expect(count).not.toBeNull();
-    expect(count).toHaveTextContent('1');
+    expect(screen.getByRole('tab', { name: /Pages/ }).textContent).toBe('Pages');
     unmount();
-    const real = Object.getOwnPropertyDescriptor(navigator, 'connection');
-    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-    try {
-      render(<BoardPane studio={makeStudio()} />);
-      const pages = screen.getByRole('tab', { name: /Pages/ });
-      expect(pages.querySelector('[data-slot="count-up"]')).toBeNull();
-      expect(pages).toHaveTextContent('1/6');
-    } finally {
-      if (real) Object.defineProperty(navigator, 'connection', real);
-      else delete (navigator as unknown as { connection?: unknown }).connection;
-    }
+    // Every page has a picture, and every one changed since: no number, and never "0/6".
+    const changed = makeSampleDoc((d) => {
+      const drawn = d.pages[0].render;
+      for (const p of d.pages) p.render = { ...drawn, status: 'stale' };
+    });
+    render(<BoardPane studio={makeStudio(changed)} />);
+    expect(screen.getByRole('tab', { name: /Pages/ }).textContent).toBe('Pages');
   });
 
   it('switches tabs by click and with the arrow keys (wrapping, Home/End)', () => {
@@ -240,16 +241,16 @@ describe('BoardPane on a phone (visualqa P1-6, P1-7; mobile.md §3.1)', () => {
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = spy;
     try {
-      const studio = makeStudio(makeSampleDoc(), { tab: 'pages' });
+      const studio = makeStudio(atRest(), { tab: 'pages' });
       const { rerender } = atPhone(studio);
       const strip = screen.getByRole('tablist', { name: 'Board' });
       expect(strip).toHaveAttribute('data-tab-strip');
       expect(strip.className).toContain('overflow-x-auto');
       expect(strip.className).toContain('snap-x');
       expect(strip.className).toContain('min-w-0');
-      // Inactive Cast loses its badge at 360; the active Pages tab keeps "1/6".
+      // Inactive Cast loses its badge at 360; the active Pages tab keeps "2/6".
       expect(screen.getByRole('tab', { name: 'Cast' })).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: /Pages/ })).toHaveTextContent('1/6');
+      expect(screen.getByRole('tab', { name: /Pages/ })).toHaveTextContent('2/6');
       for (const t of screen.getAllByRole('tab')) expect(t.className).toContain('coarse:min-h-[44px]');
       expect(spy).toHaveBeenCalled();
       spy.mockClear();
