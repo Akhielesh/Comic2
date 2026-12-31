@@ -87,6 +87,17 @@ describe('shapeCards', () => {
     expect(types(out.main)).toEqual(['notice', 'credit', 'conflict', 'options', 'work_plan', 'renders']);
   });
 
+  it('a review of the comic is always shown, after an open Approve, and is the only view of its reply', () => {
+    const review = card({ type: 'review', lines: ['changed:cover'] });
+    const gate = card({ type: 'gate', gateId: 'g1' });
+    expect(types(shapeCards([review, gate], view()).main)).toEqual(['gate', 'review']);
+    expect(types(shapeCards([card({ type: 'versions' }), review, card({ type: 'breakdown' })], view()).main)).toEqual(['review']);
+    expect(types(shapeCards([review, renders('r', ['p1'])], view()).main)).toEqual(['renders', 'review']);
+    // An empty one still says what the checks have: it answers a complaint.
+    expect(types(shapeCards([card({ type: 'review', lines: [] })], view()).main)).toEqual(['review']);
+    expect(hidesOnScreen(review, { text: '', waiting: true })).toBe(false);
+  });
+
   it('an approval that closed in the same turn no longer holds the reply', () => {
     const out = shapeCards([card({ type: 'gate', gateId: 'old' }), card({ type: 'cast', characterIds: [] })], view({ live: (c) => c.type !== 'gate' }));
     expect(types(out.main)).toEqual(['cast']);

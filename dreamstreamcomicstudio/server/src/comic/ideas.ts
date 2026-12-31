@@ -29,8 +29,8 @@ const line = (i: Idea): string => `"${i.title}": ${i.why}`;
 /** For the model on a turn that asked for its view. */
 export const askedIdeasNote = (ideas: readonly Idea[]): string =>
   ideas.length
-    ? `YOUR VIEW OF THE PAGES (you read them; best first): ${ideas.map(line).join(' ')} A card under your reply shows ${ideas.length === 1 ? 'it' : 'them'} with Apply and Not now. Answer in two or three sentences: one thing on these pages that works, then the first idea and why, in your own words. Don't list the others, and don't make the change yourself.`
-    : 'YOUR VIEW OF THE PAGES: you read them and nothing needs changing. Say so plainly, name one thing that works and why, and don’t invent a problem.';
+    ? `YOUR VIEW OF THE PLAN (you read the pages' plan and words, not the drawings; best first): ${ideas.map(line).join(' ')} A card under your reply shows ${ideas.length === 1 ? 'it' : 'them'} with Apply and Not now. Answer in two or three sentences: one thing on these pages that works, then the first idea and why, in your own words. Don't list the others, don't make the change yourself, and never say you looked at the pictures.`
+    : 'YOUR VIEW OF THE PLAN: you read the pages’ plan and words, not the drawings, and nothing there needs changing. Say so plainly, name one thing that works and why, don’t invent a problem, and never say you looked at the pictures.';
 
 /** For the model right after a plan landed, on the tool's own result: what works is its to say, the change waits behind
  *  one chip ("What would you change?"), so the reply never says it too. */
