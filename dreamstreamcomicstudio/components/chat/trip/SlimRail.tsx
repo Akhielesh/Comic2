@@ -47,7 +47,7 @@ export const SlimRail: React.FC<{ board: TripBoardData; view: TripView; then?: T
   const [unit] = useTempUnit();
   const since = useMemo(() => (then ? sinceThen(board, then, view, unit) : {}), [board, then, view, unit]);
   const { brief } = board;
-  const { when, budget, flight } = view;
+  const { when, budget, fare: flight } = view;
   const climate = view.climate[0];
   const place = climate ? brief.stops.find((s) => s.key === climate.placeKey)?.name : undefined;
   // The last one is what the trip costs, or else the fare, and it is there at every width.

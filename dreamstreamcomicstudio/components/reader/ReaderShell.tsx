@@ -87,6 +87,9 @@ interface Note {
   action?: { label: string; run: () => void };
 }
 
+/** The words of that line stand beside what can be done, or above it where they do not fit: a long name, or text set very large. */
+const NOTE_WORDS = 'flex-auto';
+
 /** Where the drawn pieces of a mark stand together. */
 const markBox = (area: Element | null, id: string): DOMRect | null => {
   const boxes = [...(area?.querySelectorAll(`[data-mark="${CSS.escape(id)}"]`) ?? [])].flatMap((el) => [...el.getClientRects()]).filter((r) => r.width && r.height);
@@ -202,7 +205,12 @@ export const ReaderShell: React.FC<ReaderShellProps> = ({ file, request, cover, 
     return asked ?? (request.show ? undefined : (atToPlace(notes.left?.at) ?? undefined));
   });
 
-  const goTo = useCallback((place: ReaderPlace, smooth = false) => handle?.goTo(place, { smooth: smooth && !still }), [handle, still]);
+  /** The page is being moved by hand. What the reader scrolls itself, to a place that was asked for, is not reading on. */
+  const byHand = useRef(false);
+  const goTo = useCallback((place: ReaderPlace, smooth = false) => {
+    byHand.current = false;
+    handle?.goTo(place, { smooth: smooth && !still });
+  }, [handle, still]);
   /** A jump somebody may want back from: contents, a link, a page typed in. */
   const jump = useCallback(
     (place: ReaderPlace) => {
@@ -572,18 +580,25 @@ export const ReaderShell: React.FC<ReaderShellProps> = ({ file, request, cover, 
     const area = stage.current;
     let last = -1;
     let moved = 0;
+    const hand = (): void => void (byHand.current = true);
     const onScroll = (e: Event) => {
       const el = e.target as HTMLElement;
       if (!el.matches?.('[data-reader-scroll]')) return;
       const by = last < 0 ? 0 : el.scrollTop - last;
       last = el.scrollTop;
       if (el.scrollTop <= 4) return phone && !quiet ? setReading(false) : undefined;
+      if (!byHand.current) return;
       moved = Math.sign(by) === Math.sign(moved) ? moved + by : by;
       if (moved > 24) setReading(true);
       else if (moved < -48 && !quiet) setReading(false);
     };
+    const hands = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
+    for (const kind of hands) area?.addEventListener(kind, hand, { capture: true, passive: true });
     area?.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    return () => area?.removeEventListener('scroll', onScroll, { capture: true });
+    return () => {
+      for (const kind of hands) area?.removeEventListener(kind, hand, { capture: true });
+      area?.removeEventListener('scroll', onScroll, { capture: true });
+    };
   }, [over, phone, quiet]);
 
   /** A press on the page that only closed something does not also bring the bar. */
@@ -1044,16 +1059,16 @@ export const ReaderShell: React.FC<ReaderShellProps> = ({ file, request, cover, 
 
           {foot && !answer && !asking && !picked && !marked ? (
             <div data-reader-note="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-3 pb-[calc(1rem+var(--sa-bottom,0px))]', still ? '' : RISE_IN)}>
-              <div role="status" className={cn('pointer-events-auto flex max-w-full items-center gap-1 py-1 pe-1 ps-3', OVERLAY, HAIRLINE)}>
+              <div role="status" className={cn('pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 py-1 pe-1 ps-3', OVERLAY, HAIRLINE)}>
                 {foot === 'offer' ? (
                   <>
-                    <span className={cn('text-[length:var(--ds-text-sm)] leading-5', WRAP_TEXT)}>Keep this file and your highlights in your library?</span>
+                    <span className={cn('min-w-0 text-[length:var(--ds-text-sm)] leading-5', NOTE_WORDS, WRAP_TEXT)}>Keep this file and your highlights in your library?</span>
                     <Button size="sm" variant="ghost" disabled={notes.keeping} onClick={() => void keep()}>Keep it</Button>
                     <IconButton label="Not now" size="sm" onClick={notes.declineOffer}><Icon name="close" className="size-4" /></IconButton>
                   </>
                 ) : note ? (
                   <>
-                    {note.say ? <span className={cn('text-[length:var(--ds-text-sm)] leading-5', !note.action && 'pe-2', WRAP_TEXT)}>{note.say}</span> : null}
+                    {note.say ? <span className={cn('text-[length:var(--ds-text-sm)] leading-5', !note.action && 'pe-2', NOTE_WORDS, WRAP_TEXT)}>{note.say}</span> : null}
                     {note.action ? <Button size="sm" variant="ghost" className={note.say ? '' : '-ms-2'} onClick={() => { setNote(null); note.action?.run(); }}>{note.say ? null : <Icon name="arrow-left" className={cn('size-4 rtl:-scale-x-100', MUTED)} />}{note.action.label}</Button> : null}
                     <IconButton label="Close" title={null} size="sm" onClick={() => setNote(null)}><Icon name="close" className="size-4" /></IconButton>
                   </>

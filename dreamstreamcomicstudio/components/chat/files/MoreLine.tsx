@@ -37,7 +37,7 @@ export const LibraryMoreLine: React.FC<{ item: LibraryRef; chatId?: string }> = 
   const [open, viewer] = useOpenItem();
   return (
     <>
-      <Line name={item.title} {...(item.label ? { place: item.label } : {})} onOpen={() => open({ id: item.itemId, ...(item.at ? { at: item.at } : {}), ...(chatId ? { chatId } : {}) })} />
+      <Line name={item.title} {...(item.label ? { place: item.label } : {})} onOpen={() => open({ id: item.itemId, title: item.title, ...(item.at ? { at: item.at } : {}), ...(chatId ? { chatId } : {}) })} />
       {viewer}
     </>
   );

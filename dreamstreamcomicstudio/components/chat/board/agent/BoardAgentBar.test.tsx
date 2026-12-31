@@ -139,6 +139,12 @@ describe('BoardAgentBar', () => {
     expect(getDashboard(b.id)!.tiles.map((t) => t.tool)).toContain('embed');
   });
 
+  it('stays in reach while the board moves, but not on a phone held sideways, where it would take a third of the screen', () => {
+    setup();
+    const bar = box().closest('[data-board-bar]')!.className.split(' ');
+    expect(bar).toEqual(expect.arrayContaining(['fixed', 'sm:sticky', 'sm:compact-h:relative']));
+  });
+
   it('"/" goes to the box, but not from another field', () => {
     setup();
     const bar = box();

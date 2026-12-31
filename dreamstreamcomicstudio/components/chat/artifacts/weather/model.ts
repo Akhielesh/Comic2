@@ -55,7 +55,8 @@ const placeStamp = (time: string, tz: string | undefined): string => {
 
 export const readForecast = (data: WeatherPlace, nowMs: number): Forecast => {
   const { tz, coords } = data;
-  const daily = data.daily ?? [];
+  // Cards kept from before hold a day as a full time ("2026-05-01T00:00:00Z"): only its date counts here.
+  const daily = (data.daily ?? []).map((d) => (d.date?.length > 10 ? { ...d, date: dayOf(d.date) } : d));
   let before = -Infinity;
   const all = (data.hourly ?? []).flatMap((h): Hour[] => {
     if (!Number.isFinite(h?.tempC)) return [];

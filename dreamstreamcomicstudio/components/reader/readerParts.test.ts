@@ -129,6 +129,11 @@ describe('the lists beside the page', () => {
     const at = (page: number) => headingAt(items, { place: { in: 'page', page }, percent: 0, label: '' });
     expect([1, 3, 4, 20].map(at)).toEqual([0, 0, 1, 2]);
     expect(headingAt(items, null)).toBe(-1);
+    const parts = [0.1, 0.45, 0.8].map((down, i) => ({ title: `5.${i + 1}`, depth: 1, place: { in: 'page', page: 9, down } as const }));
+    const down = (d: number, percent = 50) => headingAt(parts, { place: { in: 'page', page: 9, ...(d ? { down: d } : {}) }, percent, label: '' });
+    expect([down(0), down(0.4), down(0.8), down(0.3, 100)]).toEqual([0, 1, 2, 2]);
+    const sheets = ['Costs', 'Notes', 'Empty'].map((sheet) => ({ title: sheet, depth: 0, place: { in: 'cells', sheet, range: 'A1' } as const }));
+    expect(headingAt(sheets, { place: { in: 'cells', sheet: 'Costs', range: 'A29' }, percent: 40, label: 'Costs, row 29 of 62' })).toBe(0);
     const blocks = ['Opening', 'Keels'].map((title, i) => ({ title, depth: 0, place: { in: 'block', block: `b${i}` } as const }));
     expect(headingAt(blocks, { place: { in: 'block', block: 'zz' }, percent: 0, label: 'Keels' })).toBe(1);
   });

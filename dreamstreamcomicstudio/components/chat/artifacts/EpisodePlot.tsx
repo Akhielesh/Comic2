@@ -96,7 +96,7 @@ export const EpisodePlot: React.FC<{
       </svg>
       <div aria-hidden="true" className="relative h-4">
         {spans.map(({ season: s, from, to }, i) => (i % step === 0 || s.number === season ? (
-          <span key={s.number} className={cn('absolute top-0 -translate-x-1/2', WIDGET_CAPTION_SIZE, s.number === season ? INK : MUTED, s.number === season && 'font-semibold')} style={{ left: (from + to) / 2 }}>{word || (seasons.length === 1) ? `Season\u00A0${s.number}` : s.number}</span>
+          <span key={s.number} className={cn('absolute top-0 w-max -translate-x-1/2', WIDGET_CAPTION_SIZE, s.number === season ? INK : MUTED, s.number === season && 'font-semibold')} style={{ left: (from + to) / 2 }}>{word || (seasons.length === 1) ? `Season\u00A0${s.number}` : s.number}</span>
         ) : null))}
       </div>
     </div>

@@ -22,6 +22,9 @@ describe('what the head of the board says', () => {
     expect(countFacts(b)).toEqual({ facts: 3, sources: 1 });
     expect(factWords(b)).toBe('3 facts from 1 source');
     expect(factWords(start)).toBeNull();
+    // Two passages of one page are one source, as in the row under the answer.
+    const twice = { ...b, sources: [...b.sources, { key: 'a2', url: 'https://www.a.example/#part', title: 'A' }] as TripBoardData['sources'], notes: [...b.notes, { key: 'n4', topic: 'power' as const, text: 'w', src: ['a2'] }] };
+    expect(factWords(twice)).toBe('4 facts from 1 source');
   });
 
   it('tells the whole trip to a chat that has never seen it', () => {

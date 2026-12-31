@@ -75,7 +75,10 @@ export const buildWall = (input: { sessions: ChatSession[]; boards?: readonly Cu
     find: findText(doc),
     doc
   }));
-  const files: WallEntry[] = collectLibraryItems(input.sessions).map((item) => ({
+  // A file of a chat that was kept is on a shelf already: it stands on the wall once.
+  const kept = new Set((input.shelf ?? []).flatMap((d) => (d.chatId && d.originalBytes ? [`${d.chatId}:${d.originalBytes}`] : [])));
+  const loose = collectLibraryItems(input.sessions).filter((item) => item.kind !== 'file' || !kept.has(`${item.sessionId}:${item.bytes}`));
+  const files: WallEntry[] = loose.map((item) => ({
     id: item.id,
     kind: item.kind,
     name: item.name,

@@ -215,6 +215,50 @@ describe('a book', () => {
     expect(container.querySelector('mark[data-mark="hit"]')?.textContent).toBe('Line 7 of 24');
     expect(container.textContent).not.toContain('Line 7 of 1.');
   });
+  it('keeps the line that is read where it is when it goes to full screen and back', async () => {
+    // Lines are half as tall in twice the width; the room above the drawn stretches and the room for a phone's bar count.
+    const now = { width: 560 };
+    const scroller = (): HTMLElement => document.querySelector('[data-reader-scroll]') as HTMLElement;
+    const rect = function (this: Element): DOMRect {
+      const lines = [...document.querySelectorAll('.flow [data-b]')];
+      const own = lines.filter((l) => l === this || (this.hasAttribute('data-chunk') && this.contains(l)));
+      if (!own.length) return new DOMRect(0, 0, now.width, 600);
+      const tall = now.width < 700 ? 60 : 30;
+      const above = parseFloat(scroller().style.paddingTop) || 0;
+      const room = parseFloat((document.querySelector('.flow')?.firstElementChild as HTMLElement).style.height) || 0;
+      return new DOMRect(0, above + room + lines.indexOf(own[0]) * tall - scroller().scrollTop, now.width, own.length * tall);
+    };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(rect);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => now.width);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const watched: [Element, () => void][] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly tell: (e: { target: Element }[]) => void) {}
+      observe(el: Element): void { watched.push([el, () => this.tell([{ target: el }])]); }
+      unobserve(): void {}
+      disconnect(): void {}
+    });
+    const { handle, container } = await open(novel(), 'book');
+    const hits = [];
+    for await (const hit of handle.find('Line 7 of 9', { signal: new AbortController().signal })) hits.push(hit);
+    act(() => handle.goTo(hits[0].place));
+    const line = (): number => Math.round(([...container.querySelectorAll('.flow [data-b]')].find((el) => el.textContent?.includes('Line 7 of 9.')) as Element).getBoundingClientRect().top);
+    const become = (width: number, bar: string): void => {
+      now.width = width;
+      scroller().style.paddingTop = bar;
+      act(() => watched.filter(([el]) => el === scroller()).forEach(([, tell]) => tell()));
+    };
+    const opened = line();
+    expect(opened).toBeGreaterThan(0);
+    // For one moment it stands under the bar of a phone, which then goes.
+    become(1200, '48px');
+    expect(line()).toBe(opened + 48);
+    scroller().style.paddingTop = '';
+    act(() => void fireEvent.scroll(scroller()));
+    expect(line()).toBe(opened);
+    become(560, '');
+    expect(line()).toBe(opened);
+  });
   it('reads on from chapter to chapter', async () => {
     const { handle } = await open(novel(), 'book');
     const [first, second] = await handle.outline();

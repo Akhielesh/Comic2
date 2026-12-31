@@ -24,6 +24,7 @@ import { alignByDay, correlation, percentFrom, placeOf, plainName, stretches, to
 import { groupMoves, layOut, mapSentence, reachOf, towards } from './mapWords';
 import { byWeekday, daysOf, monthsOf, recordSentence, runOf, runningOf, weeksOf } from './days';
 import { figures, lastTime, salesWords } from './reportWords';
+import { TrailChart } from './TrailChart';
 import { meaningOf, numberIn, releaseDue, resultWords, standsWords, valueParts } from './economyWords';
 import { banksSentence, fromPeak, ratesTogether } from './bankWords';
 import { debtNow, grewInYear, halfOf, perYear } from './debt';
@@ -198,6 +199,15 @@ describe('the comparison', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Best stretch/ }));
     expect(shaded()).toBe(1);
   });
+  it('has no empty line at its foot when nothing is known of where the prices came from, as in a card from before', () => {
+    const endsWithItsBody = (data: React.ComponentProps<typeof ComparisonChart>['data']) => {
+      const last = full(<ComparisonChart data={data} />).querySelector('[data-surface]')!.lastElementChild!;
+      cleanup();
+      return last.hasAttribute('data-surface-body');
+    };
+    expect(endsWithItsBody({ ...demo.comparison(), stamp: undefined, missing: undefined })).toBe(true);
+    expect(endsWithItsBody({ ...demo.comparison(), stamp: undefined, missing: ['NOPE'] })).toBe(false);
+  });
   it('has words for a set with nothing in common', () => {
     const at = (date: string) => ({ symbol: date, series: [{ date, close: 1 }] });
     expect(textOf(compact(<ComparisonChart data={{ series: [at('2026-01-02'), at('2026-02-02')], missing: ['NOPE'] }} />))).toContain('nothing to compare yet');
@@ -371,6 +381,28 @@ describe('the curve over time', () => {
     expect(gapSentence(g([-0.2, -0.1]))).toBe('Below zero on every day since Jan 1.');
     expect(gapSentence(g([0.2]))).toBe('');
   });
+  it('writes no figure over the lengths at the foot of the chart, where a month ago the curve ran a little higher', () => {
+    const texts = [...compact(<YieldCurveCard data={demo.treasuryCurve()} />).querySelectorAll('svg text')];
+    const foot = Number(texts.find((t) => t.textContent === '1M')!.getAttribute('y'));
+    const figures = texts.filter((t) => t.hasAttribute('data-strong')).map((t) => Number(t.getAttribute('y')));
+    expect(figures.length).toBeGreaterThanOrEqual(3);
+    expect(foot - Math.max(...figures)).toBeGreaterThanOrEqual(12);
+  });
+  it('names the line to stand against where the chart leaves it room, not across the line itself', () => {
+    // High on the left, and on the right it goes up and down through the space just under the middle.
+    const values = [...Array.from({ length: 30 }, (_, i) => 92 - i), ...Array.from({ length: 30 }, (_, i) => (i % 2 ? 49 : 38))];
+    const dates = values.map((_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+    const { container } = render(<TrailChart name="Mood" dates={dates} lines={[{ id: 'mood', name: 'Mood', color: 'currentColor', values }]} baseline={50} baselineName="50, in the middle" format={String} />);
+    const label = container.querySelector('text[data-baseline]')!;
+    const [x, y, room] = [Number(label.getAttribute('x')), Number(label.getAttribute('y')), 110];
+    const [from, to] = label.getAttribute('text-anchor') === 'end' ? [x - room, x] : [x, x + room];
+    const points = [...container.querySelector('.mk-lines path:not([fill^="url"])')!.getAttribute('d')!.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    const near = points.filter(([px]) => px >= from && px <= to).map(([, py]) => py);
+    expect(near.length).toBeGreaterThan(3);
+    expect(Math.max(...near) < y - 11 || Math.min(...near) > y + 2).toBe(true);
+    // Drawn after the lines, so the ground around its letters covers what passes behind them.
+    expect(label.compareDocumentPosition(container.querySelector('.mk-lines')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
   it('writes the quoted figures on the line and every length in the full card', () => {
     const glance = compact(<YieldCurveCard data={demo.bentCurve()} />);
     expect(textOf(glance)).toContain('the curve is inverted');
@@ -459,6 +491,14 @@ describe('a record of days', () => {
     expect(textOf(compact(<PnlCalendar data={demo.fewDays()} />))).toContain('Up on 1 of 3 days');
     cleanup();
     expect(compact(<PnlCalendar data={{ days: [] }} />).textContent).toBe('');
+  });
+  it('tints a day no deeper than the figure on it can be read against, in the dark theme too', () => {
+    const cells = [...full(<PnlCalendar data={demo.tradingDays()} />).querySelectorAll<HTMLElement>('[data-day]')];
+    const depths = cells.map((c) => parseFloat(c.style.getPropertyValue('--much')));
+    expect(depths.length).toBeGreaterThan(10);
+    // At 28% the green figure stood at 4.4 to 1 on its own green.
+    expect(Math.max(...depths)).toBeLessThanOrEqual(22);
+    expect(new Set(depths).size).toBeGreaterThan(4);
   });
   it('goes to the month of a large day and reads the day out', () => {
     const root = full(<PnlCalendar data={demo.tradingDays()} />);

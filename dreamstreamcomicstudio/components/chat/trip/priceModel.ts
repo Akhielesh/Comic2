@@ -2,8 +2,8 @@
 // are known, the links that open on the chosen dates, and how a total stands against what the person wants to spend.
 import { childrenInWords } from '../../../shared/trip/ages';
 import type { TripBasis, TripBoardData, TripLink, TripMonthPrice, TripPlace, TripWhen } from '../../../shared/trip/types';
-import { convert, monthsBetween, priceForMonth, type BudgetView } from '../../../shared/trip/when';
-import { BASIS_WORDS, formatMoney, formatMonth, isQuoted } from './format';
+import { bedWhen, convert, monthsBetween, priceForMonth, type BudgetView } from '../../../shared/trip/when';
+import { BASIS_WORDS, formatMoney, formatMonth, inWords, isQuoted } from './format';
 import { datedLinks, daysAt, gapLinks, type DatedLink } from './listModel';
 
 export interface MonthFare {
@@ -55,8 +55,10 @@ export const againstCheapest = (year: FareYear, month: string): { month: string;
   return { month: least.month, more: here.low - least.low!, least: same, of: others.length };
 };
 
-/** "April, May and June". */
-export const inWords = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+export { inWords };
+
+/** A part of the cost inside a sentence. "Lisbon to Porto: the fare is not kept" begins with a name, which keeps its capital. */
+export const partInLine = (part: string): string => (/: the fare is not kept$/.test(part) ? part : part.charAt(0).toLowerCase() + part.slice(1));
 
 const QUOTED = { live: 'live prices', seen: 'prices when checked' };
 /** How the figures are known: one sentence when they all are in the same way, else which months are which. */
@@ -83,7 +85,7 @@ export const fareLinks = (board: Pick<TripBoardData, 'legs' | 'gaps' | 'stays' |
     what === 'flight'
       ? [...datedLinks(own(board.legs.filter((l) => l.kind === 'main').flatMap((l) => l.options.filter((o) => o.mode === 'flight').flatMap((o) => o.links))), when, board.brief), ...gaps('flights')]
       // A room is for the nights at its own stop.
-      : [...board.stays.flatMap((s) => datedLinks(own(s.links), daysAt(board.brief, s.placeKey, when), board.brief, when)), ...gaps('stays')];
+      : [...board.stays.flatMap((s) => datedLinks(own(s.links), daysAt(board.brief, s.placeKey, bedWhen(when)), board.brief, bedWhen(when))), ...gaps('stays')];
   // One way in for each service: five fares of one site are one page there.
   const seen = new Set<string>();
   return links.filter((l) => !seen.has(l.provider) && !!seen.add(l.provider)).slice(0, 4);

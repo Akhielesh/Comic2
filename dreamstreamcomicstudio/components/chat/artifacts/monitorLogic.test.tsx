@@ -24,6 +24,8 @@ describe('what changed', () => {
     const w = watchedOf(quote(110))!;
     expect(changeSince(w, { at: 1, v: 100 })).toEqual({ same: false, text: 'Up from $100.00 (+10%)' });
     expect(changeSince(w, { at: 1, v: 110.001 })).toEqual({ same: true, text: 'Still $110.00' });
+    // A cent on a large price: no share that rounds to nothing.
+    expect(changeSince(w, { at: 1, v: 109.99 })).toEqual({ same: false, text: 'Up from $109.99' });
     expect(changeSince(w, undefined)).toBeNull();
   });
   it('counts what is new in a list', () => {

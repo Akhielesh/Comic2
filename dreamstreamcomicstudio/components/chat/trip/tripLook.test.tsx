@@ -40,7 +40,7 @@ describe('what is not there yet, not finished, or not found', () => {
     expect([seekOf(b, ['flights']), noFare(b)]).toEqual(['looking', 'checking fares']);
     const over = settleBoard(b, false);
     expect([seekOf(over, ['flights']), noFare(over)]).toEqual(['cut', 'not checked']);
-    expect([seekOf(make(), ['flights']), noFare(make()), noWeather(make())]).toEqual(['done', 'no fare known', 'no records found']);
+    expect([seekOf(make(), ['flights']), noFare(make()), noWeather(make())]).toEqual(['done', 'no fare known', 'not known']);
   });
 
   it('leaves a board alone while its answer is running, and when all of it is done', () => {
@@ -73,6 +73,26 @@ describe('what is not there yet, not finished, or not found', () => {
     page.unmount();
     const card = render(<TripDigest board={over} when={MAY} onWhen={() => {}} edits={NO_EDITS} />);
     expect(card.container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+});
+
+describe('flights are in and the trains are not', () => {
+  const half = (open: TripSectionKey[]) => make((x) => { x.legs = x.legs.filter((l) => l.kind === 'main'); state(x, open, 'working'); });
+  const both = (board: TripBoardData, says: (text: string) => void) => {
+    const card = render(<TripDigest board={board} when={MAY} onWhen={() => {}} edits={NO_EDITS} />);
+    says(words(card.container.querySelector('[data-trip-row="legs"]')!));
+    card.unmount();
+    const page = render(<TripBoardView board={board} when={MAY} onWhen={() => {}} mode="page" edits={NO_EDITS} />);
+    says(words(page.container.querySelector('[data-trip-part="legs"]')!));
+    page.unmount();
+  };
+  it('says so while they are looked for, and when the answer ended before', () => {
+    both(half(['ground']), (text) => expect(text).toContain('Comparing trains, buses and cars.'));
+    both(settleBoard(half(['ground']), false), (text) => {
+      expect(text).toContain('Not finished: trains and roads.');
+      expect(text).toContain('Look again');
+    });
+    both(half([]), (text) => expect(text).not.toMatch(/Comparing trains|Not finished/));
   });
 });
 

@@ -95,6 +95,12 @@ describe('a text whose lines were broken by hand', () => {
     expect(table.outline).toEqual([]);
   });
 
+  it('leaves the lines of a log as they are: each one ends its own sentence', () => {
+    const log = text('Harbour log, week 12\n\nMonday: low water at 6:10. Two boats aground on the bar.\nTuesday: wind from the south west, no landings at all.\nWednesday: the lamp on the east pier was changed.\nThursday: fog until noon. The bell was rung.\n');
+    expect(log.broken).toBe(0);
+    expect(log.rows('flowing').count).toBe(log.rows('lines').count);
+  });
+
   it('does not take a sentence for a chapter', () => {
     expect(text('Chapter 3 was the hardest to write.\n\nMore words here.\n').outline).toEqual([]);
   });

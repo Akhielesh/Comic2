@@ -24,10 +24,11 @@ const D = 24 * H;
 export const mailDemo = (box: 'inbox' | 'unread' = 'inbox'): EmailInboxArtifact => {
   const cover = mail('d1', 3 * D + 2 * H, 'Marcus Hale', 'marcus@example.org', 'Cover of the winter issue', 'Hi Sam,\n\nThe printer needs the cover by Friday. Which of the two photos do you want on it, the pier or the greenhouse? Both files are here at full size.\n\nMarcus', {
     hasAttachments: true,
+    // Made-up names: there is no file behind them to open.
     attachments: [
-      { attachmentId: 'f1', filename: 'Cover, the pier.jpg', mimeType: 'image/jpeg', size: 4_310_000 },
-      { attachmentId: 'f2', filename: 'Cover, the greenhouse.jpg', mimeType: 'image/jpeg', size: 3_870_000 },
-      { attachmentId: 'f3', filename: 'Winter issue, pages 1 to 24.pdf', mimeType: 'application/pdf', size: 9_120_000 }
+      { attachmentId: '', filename: 'Cover, the pier.jpg', mimeType: 'image/jpeg', size: 4_310_000 },
+      { attachmentId: '', filename: 'Cover, the greenhouse.jpg', mimeType: 'image/jpeg', size: 3_870_000 },
+      { attachmentId: '', filename: 'Winter issue, pages 1 to 24.pdf', mimeType: 'application/pdf', size: 9_120_000 }
     ]
   });
   cover.conversation = [
@@ -40,7 +41,7 @@ export const mailDemo = (box: 'inbox' | 'unread' = 'inbox'): EmailInboxArtifact 
     cover,
     mail('m3', 27 * H, 'Ines Carvalho', 'ines@example.org', 'Your talk in March', 'We would love to have you at the reading in March. Please let me know by the end of the week, then your name goes on the poster.', { unread: true, starred: true }),
     mail('m4', 9 * H, 'Harbour Power', 'service@power.example.org', 'Your bill is ready', `Amount due: €48.20 by ${day(4)}. It covers one month at the studio. Nothing is collected by itself.`, { category: 'updates' }),
-    mail('m5', 5 * H, 'Lee Ortiz', 'lee@example.org', 'Notes from the shop visit', 'The new shelves are in and the window looks good. I wrote down what is still missing, no hurry.', { unread: true, hasAttachments: true, attachments: [{ attachmentId: 'f4', filename: 'Shop visit.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 48_200 }] }),
+    mail('m5', 5 * H, 'Lee Ortiz', 'lee@example.org', 'Notes from the shop visit', 'The new shelves are in and the window looks good. I wrote down what is still missing, no hurry.', { unread: true, hasAttachments: true, attachments: [{ attachmentId: '', filename: 'Shop visit.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 48_200 }] }),
     mail('m6', 11 * H, 'Quayside Library', 'desk@library.example.org', 'Two books are ready for you', 'They are held at the front desk for ten days.', { bulk: true, unread: true }),
     mail('m7', 30 * H, 'Harbour Weekly', 'newsletter@weekly.example.org', 'Five walks for a clear winter day', 'Would you rather start by the lighthouse or in the old town? Both are flat and take two hours.', { bulk: true }),
     mail('m8', 2 * D + 4 * H, 'Paper and Ink', 'orders@paper.example.org', 'Your order is on its way', 'Six boxes of drawing paper left our shop this morning.', { bulk: true, category: 'updates' }),

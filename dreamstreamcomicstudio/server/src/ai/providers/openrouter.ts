@@ -631,8 +631,8 @@ const streamOnce = async (
       finishReason = 'cut';
       throw withPartialResult(err, buildResult());
     }
-    // The model's own safety stop with nothing written: a refusal, not an empty answer.
-    if (filtered && !text.trim() && !toolAcc.size) {
+    // The model's own safety stop: a refusal, not an empty answer, and words before it are not a whole one.
+    if (filtered && !toolAcc.size) {
       throw withPartialResult(openRouterError(400, 'OpenRouter stream failed: 400 content_filter', ctx), buildResult());
     }
     if (watch.expired()) throw watch.error();

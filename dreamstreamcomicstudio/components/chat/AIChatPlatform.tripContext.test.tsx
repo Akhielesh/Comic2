@@ -12,6 +12,15 @@ const U = '55555555-5555-4555-8555-555555555555';
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: U, email: 'tester@example.com' } }) }));
 vi.mock('../usage/useUsageAllowance', () => ({ useUsageAllowance: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null, buildMessages: () => [] }));
+vi.mock('./DashboardsView', () => ({
+  default: undefined,
+  DashboardsView: ({ onAsk }: { onAsk: (text: string, tripIds: string[]) => void }) => (
+    <>
+      <button onClick={() => onAsk('go in October', [sampleTripBoard().tripId])}>ask on the trip</button>
+      <button onClick={() => onAsk('what is new', [])}>ask on another board</button>
+    </>
+  )
+}));
 vi.mock('./DictationButton', () => ({ DictationButton: () => null }));
 vi.mock('../../services/billing', () => ({ getAdminAccess: async () => ({ isAdmin: false }) }));
 vi.mock('../../services/clientContext', () => ({ gatherClientContext: async () => undefined }));
@@ -100,5 +109,36 @@ describe('the trip on the board goes with the next message', () => {
 
   it('nothing in a chat without one', async () => {
     expect(await send([])).not.toHaveProperty('trip');
+  }, 30_000);
+});
+
+describe('a question asked on a board', () => {
+  const chats = () => {
+    const chat = (id: string, turns: unknown[]) => ({ ...createEmptySession({ id, title: id, modelId: smartModel.id, modelName: smartModel.name, source: 'openrouter', autoMode: false, ownerUserId: U }), turns }) as ChatSession;
+    store.sessions = [
+      chat('Something else', [{ id: 'q1', role: 'user', content: 'Hello', createdAt: 1 }, { id: 'a1', role: 'assistant', content: 'Hi there.', createdAt: 2 }]),
+      chat('My trip', [
+        { id: 'q2', role: 'user', content: 'Plan a trip to Lisbon', createdAt: 1 },
+        { id: 'a2', role: 'assistant', content: 'Here is Lisbon.', createdAt: 2, artifacts: [{ type: 'trip_board', data: sampleTripBoard() }] }
+      ])
+    ];
+    window.history.replaceState(null, '', '/?cview=dashboards');
+    render(<AIChatPlatform onBack={() => undefined} projects={[]} />);
+  };
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('goes to the chat that planned the trip, which can change it', async () => {
+    chats();
+    fireEvent.click(await screen.findByRole('button', { name: 'ask on the trip' }, { timeout: 10_000 }));
+    expect(await screen.findByRole('textbox', { name: 'Message the model' }, { timeout: 10_000 })).toHaveValue('go in October');
+    expect(screen.getByText('Here is Lisbon.')).toBeTruthy();
+  }, 30_000);
+
+  it('starts a new chat from a board without one', async () => {
+    chats();
+    fireEvent.click(await screen.findByRole('button', { name: 'ask on another board' }, { timeout: 10_000 }));
+    expect(await screen.findByRole('textbox', { name: 'Message the model' }, { timeout: 10_000 })).toHaveValue('what is new');
+    expect(screen.queryByText('Here is Lisbon.')).toBeNull();
+    expect(screen.queryByText('Hi there.')).toBeNull();
   }, 30_000);
 });

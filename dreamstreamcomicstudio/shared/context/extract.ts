@@ -6,6 +6,7 @@
 // The keyword lists are English. In any other language a sentence is still kept for what is in it (numbers, dates,
 // links, names), and the first words of every question are kept too.
 
+import { CUT_LINE } from './cut.js';
 import { MAX_SUMMARY_CHARS, SUMMARY_TARGET_CHARS } from './limits.js';
 
 export interface SaidMessage {
@@ -105,14 +106,22 @@ const tableRow = (cells: string[], head: string[] | null): string =>
     ? cells.map((cell, i) => (i === 0 ? cell : head[i] ? `${head[i]} ${cell}` : cell)).filter(Boolean).join(', ')
     : cells.filter(Boolean).join(', ');
 
-/** Lines longer than this are read in pieces: they are data, not sentences. */
+/** Lines longer than this are read in pieces, each up to the end of a sentence where there is one: a half says something else. */
 const PIECE = 1_500;
+const ENDS = /[.!?…。！？]["'”’)\]]{0,3}$/;
+/** Where a piece that starts at `at` and may be PIECE long ends: after its last whole sentence, else at a space, else there. */
+const pieceEnd = (line: string, at: number): number => {
+  const max = at + PIECE;
+  if (max >= line.length) return line.length;
+  for (let i = max; i > at + PIECE / 2; i -= 1) if (line[i] === ' ' && ENDS.test(line.slice(Math.max(at, i - 5), i))) return i;
+  const space = line.lastIndexOf(' ', max);
+  return space > at + PIECE / 2 ? space : max;
+};
 const pieces = (line: string): string[] => {
   if (line.length <= PIECE) return [line];
   const out: string[] = [];
   for (let at = 0; at < line.length; ) {
-    const space = at + PIECE < line.length ? line.lastIndexOf(' ', at + PIECE) : line.length;
-    const end = space > at + PIECE / 2 ? space : Math.min(line.length, at + PIECE);
+    const end = pieceEnd(line, at);
     out.push(line.slice(at, end));
     at = end;
   }
@@ -125,6 +134,7 @@ export const sentencesOf = (text: string): string[] => {
   let code: { lang: string; lines: number; first: string } | null = null;
   let head: string[] | null = null;
   let table = 0;
+  let afterCut = false;
   for (const raw of text.split('\n')) {
     const fence = /^\s*(?:```|~~~)(.*)$/.exec(raw);
     if (fence) {
@@ -149,6 +159,12 @@ export const sentencesOf = (text: string): string[] => {
       out.push(line);
       continue;
     }
+    if (CUT_LINE.test(line)) {
+      // A message cut in the middle: the words at both sides of the cut are halves, and so are their figures.
+      if (out.length && !ENDS.test(out[out.length - 1]) && !SHOWN_LINE.test(out[out.length - 1])) out.pop();
+      afterCut = true;
+      continue;
+    }
     if (line.startsWith('|')) {
       const cells = line.replace(/^\||\|$/g, '').split('|').map(plain);
       if (cells.every((c) => /^:?-+:?$/.test(c) || !c)) continue;
@@ -163,7 +179,8 @@ export const sentencesOf = (text: string): string[] => {
     for (const piece of pieces(line)) {
       for (const part of plain(piece).split(/(?<=[.!?…])\s+(?=[\p{Lu}\p{N}"“'‘(¿¡])|(?<=[。！？])/u)) {
         const sentence = part.trim();
-        if (sentence) out.push(sentence);
+        if (sentence && !afterCut) out.push(sentence);
+        afterCut = false;
       }
     }
   }

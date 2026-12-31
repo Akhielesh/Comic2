@@ -62,7 +62,7 @@ export const ToolRail: React.FC<ToolRailProps> = ({ tool, working, build, consol
           // The tool in hand goes back to Pick when it is pressed again.
           onClick={() => onTool(on ? 'pick' : t.id)}
           className={`${cn(
-            'relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] font-medium leading-3 transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none [@container(min-width:34rem)]:flex-none',
+            'relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-xs font-medium leading-4 transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none [@container(min-width:34rem)]:flex-none',
             RADIUS_CONTROL,
             PRESS,
             on ? SEGMENTED_ACTIVE : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'

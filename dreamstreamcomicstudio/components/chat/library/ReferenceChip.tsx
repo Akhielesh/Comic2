@@ -32,7 +32,7 @@ export const SentReference: React.FC<{ item: LibraryRef; chatId?: string }> = ({
       <button
         type="button"
         aria-label={`Open ${item.title}. ${referenceHint(item)}`}
-        onClick={() => open({ id: item.itemId, ...(item.at ? { at: item.at } : {}), ...(item.highlightId ? { highlightId: item.highlightId } : {}), ...(chatId ? { chatId } : {}) })}
+        onClick={() => open({ id: item.itemId, title: item.title, ...(item.at ? { at: item.at } : {}), ...(item.highlightId ? { highlightId: item.highlightId } : {}), ...(chatId ? { chatId } : {}) })}
         className={cn(BOX, 'cursor-pointer hover:bg-[var(--ds-raised)]', TRANSITION, FOCUS_RING)}
       >
         <BookOpen aria-hidden className={cn('size-5 shrink-0', MUTED)} />

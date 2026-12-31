@@ -5,7 +5,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeBook, relations, rowsOf } from '../../../packages/platform-read/src/sheets.testkit';
-import type { OpenFile, ReaderAdapter, ReaderHandle, ReaderPosition } from '../../../services/reader/types';
+import type { OpenFile, ReaderAdapter, ReaderHandle, ReaderPlace, ReaderPosition } from '../../../services/reader/types';
 import jsonAdapter from '../adapters/json';
 import sheetAdapter from '../adapters/sheet';
 import { fakeFile } from '../reader.testkit';
@@ -15,7 +15,7 @@ const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
 const TYPE = { size: 0, face: 'serif', width: 'normal', spacing: 'normal' } as const;
 
 let docs: (() => void)[] = [];
-const show = async (bytes: Uint8Array, name: string) => {
+const show = async (bytes: Uint8Array, name: string, start?: ReaderPlace) => {
   const json = name.endsWith('.json');
   const file: OpenFile = fakeFile({ name, kind: json ? 'json' : 'sheet', format: name.endsWith('.csv') ? 'csv' : json ? 'txt' : 'xlsx', blob: blobOf(bytes) });
   const adapter = (json ? jsonAdapter : sheetAdapter) as ReaderAdapter<unknown>;
@@ -23,7 +23,7 @@ const show = async (bytes: Uint8Array, name: string) => {
   docs.push(() => adapter.dispose?.(doc));
   const told = { handle: null as ReaderHandle | null, at: null as ReaderPosition | null, onLink: vi.fn(), onMark: vi.fn(), onSelect: vi.fn() };
   const View = adapter.View;
-  const out = render(<View file={file} doc={doc} zoom={1} night={false} type={TYPE} onReady={(h) => (told.handle = h)} onMove={(at) => (told.at = at)} onSelect={told.onSelect} onMark={told.onMark} onLink={told.onLink} onZoom={() => undefined} onOpen={() => undefined} />);
+  const out = render(<View file={file} doc={doc} {...(start ? { start } : {})} zoom={1} night={false} type={TYPE} onReady={(h) => (told.handle = h)} onMove={(at) => (told.at = at)} onSelect={told.onSelect} onMark={told.onMark} onLink={told.onLink} onZoom={() => undefined} onOpen={() => undefined} />);
   await act(async () => undefined);
   return { ...out, told, handle: () => told.handle as ReaderHandle };
 };
@@ -120,6 +120,49 @@ describe('a workbook on the page', () => {
     expect(told.at?.label).toContain('Notes');
     act(() => handle().setMarks([{ id: 'h1', as: 'highlight', hue: 2, passage: { text: 'Only a note', from: { in: 'cells', sheet: 'Notes', range: 'A1' }, label: 'Notes, A1' } }]));
     expect(container.querySelector('[data-mark="h1"]')).toHaveAttribute('data-hue', '2');
+  });
+
+  it('opens at a cell of a far column with that column in view, in a narrow pane too', async () => {
+    const [width, height] = [vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420), vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)];
+    const row = Array.from({ length: 9 }, (_, i) => `Column ${i + 1}`);
+    const { container, handle } = await show(makeBook({ sheets: [{ name: 'Wide', xml: `<sheetData>${rowsOf([row, row])}</sheetData>` }] }), 'wide.xlsx', { in: 'cells', sheet: 'Wide', range: 'I2' });
+    const scroller = container.querySelector('.sheet-scroll') as HTMLElement;
+    expect(scroller.scrollLeft).toBeGreaterThan(200);
+    const opened = scroller.scrollLeft;
+    act(() => handle().goTo({ in: 'cells', sheet: 'Wide', range: 'I2' }));
+    expect(scroller.scrollLeft).toBe(opened);
+    width.mockRestore();
+    height.mockRestore();
+  });
+
+  it('keeps the cell it was asked for in view when a line comes up under the sheet, until somebody looks elsewhere', async () => {
+    let tall = 600;
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => tall);
+    const sizes: (() => void)[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(tell: () => void) { sizes.push(tell); }
+      observe(): void {}
+      disconnect(): void {}
+    });
+    const { container, handle } = await show(makeBook({ sheets: [{ name: 'Long', xml: `<sheetData>${rowsOf(Array.from({ length: 200 }, (_, i) => [`Row ${i + 1}`]))}</sheetData>` }] }), 'long.xlsx');
+    act(() => handle().goTo({ in: 'cells', sheet: 'Long', range: 'A120' }));
+    const scroller = container.querySelector('.sheet-scroll') as HTMLElement;
+    const opened = scroller.scrollTop;
+    const become = (height: number): void => {
+      tall = height;
+      act(() => sizes.forEach((tell) => tell()));
+    };
+    expect(opened).toBeGreaterThan(600);
+    become(120);
+    const after = scroller.scrollTop;
+    expect(after).toBeGreaterThan(opened);
+    become(600);
+    fireEvent.wheel(scroller);
+    scroller.scrollTop = 0;
+    become(120);
+    expect(scroller.scrollTop).toBe(0);
+    vi.restoreAllMocks();
   });
 
   it('finds in every sheet, hidden ones last', async () => {

@@ -4,6 +4,7 @@
 //
 // Pure: the board, the server and the tests agree here on whose hour it is.
 import type { TripBoardData, TripLeg, TripMode, TripOption, TripWhen } from './types.js';
+import { wayTaken } from './way.js';
 import { daysBetween, legWhen } from './when.js';
 
 /** Said by the research while nothing it read tells how late the way into town runs. */
@@ -14,7 +15,7 @@ export interface LandingHour {
   at: string;
   /** The flight whose hour it is. */
   flight: string;
-  /** They picked it. Otherwise it is the first one on the board, and there are `others`. */
+  /** They picked it. Otherwise it is the one the plan goes by, and there are `others`. */
   picked: boolean;
   others: number;
 }
@@ -44,7 +45,8 @@ export const landingHour = (board: Pick<TripBoardData, 'brief' | 'legs'>, leg: P
     return days >= -1 && days <= 3 ? o.arrives.slice(0, 16) : null;
   };
   const chosen = flights.find((f) => picks.has(f.o.key));
-  const known = chosen ?? flights.find((f) => hourOf(f));
+  const plan = legs.filter((l) => l.kind !== 'local' && l.to === leg.to).map((l) => wayTaken(board, l, picks, hidden)?.key);
+  const known = chosen ?? flights.find((f) => plan.includes(f.o.key) && hourOf(f)) ?? flights.find((f) => hourOf(f));
   const at = known && hourOf(known);
   return at ? { at, flight: known.o.name, picked: !!chosen, others: flights.length - 1 } : null;
 };

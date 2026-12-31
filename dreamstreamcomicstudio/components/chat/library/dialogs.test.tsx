@@ -10,6 +10,7 @@ import { GUEST } from '../../../services/library/owner';
 import { library } from '../../../services/library/store';
 import { registerTextExtractor } from '../../../services/library/text';
 import { AddDialog } from './AddDialog';
+import { ItemCover } from './ItemCover';
 import { ItemViewer } from './ItemViewer';
 import { StorageDialog } from './StorageDialog';
 
@@ -45,6 +46,16 @@ describe('adding from an address', () => {
     fireEvent.change(screen.getByPlaceholderText('https://'), { target: { value: 'https://shop.example.org/sale/save-50%.pdf' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The link to "save 50%" is saved.')).toBeInTheDocument();
+  });
+});
+
+describe('a cover set in type', () => {
+  it('says what it is under its author, in a line that may run on: on the narrow covers nothing is cut at the edge', () => {
+    const doc = { id: 'x', shelf: 'document', kind: 'docx', title: 'Mooring agreement', author: 'The boat club', kept: 'device', compression: 'none', addedBy: 'upload', highlights: [], tags: [], createdAt: 1, updatedAt: 1 } satisfies LibraryDoc;
+    render(<ItemCover doc={doc} />);
+    const kind = screen.getByText('Word document');
+    expect(kind.previousElementSibling).toHaveTextContent('The boat club');
+    for (let el: Element | null = kind; el; el = el.parentElement) expect(el.className).not.toMatch(/shrink-0|whitespace-nowrap|truncate|items-end/);
   });
 });
 

@@ -68,6 +68,9 @@ interface ChatConversationProps {
   /** This chat was opened by "Talk by voice": the composer opens on its "Tap to talk" sheet. */
   voiceEntry?: boolean;
   onVoiceEntryDone?: () => void;
+  /** Passed to the composer: "New chat" opened this chat. */
+  typeHere?: boolean;
+  onTypeHereDone?: () => void;
   /** Turn reading answers aloud on or off for this chat (its switch shows once the chat has the setting). */
   onSpokenRepliesChange?: (on: boolean) => void;
   onBranch: (turnId: string, chooseNewModel: boolean) => void;
@@ -214,6 +217,10 @@ const finishedAnswer = (t: ChatTurn): boolean =>
   t.role === 'assistant' && !t.error && !t.notice && !t.failure && !t.interrupted &&
   typeof t.durationMs === 'number' && Boolean(t.content.trim() || t.artifacts?.length || t.images?.length);
 
+/** What is left is said once: in the message box where that has the room, else in the header. */
+const LEFT_IN_BOX = 'hidden md:flex [@container(max-width:15.5rem)]:hidden';
+const LEFT_IN_HEADER = 'md:[@container(min-width:27rem)]:hidden';
+
 export const ChatConversation: React.FC<ChatConversationProps> = ({
   session,
   features,
@@ -232,6 +239,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onStop,
   voiceEntry,
   onVoiceEntryDone,
+  typeHere,
+  onTypeHereDone,
   onSpokenRepliesChange,
   onBranch,
   onRegenerate,
@@ -258,9 +267,14 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   // Whether a picture from the web that an answer names waits for a press: what was read before that answer decides.
   const pictures = useMemo(() => pictureRules(session.turns), [session.turns]);
   const online = useOnline();
+  // The answer this chat is writing now: the assistant turn the running generation started last (a new answer at the
+  // end, or an earlier one being regenerated in place), while it has no response time yet. Only that answer hides
+  // Listen; every other answer keeps it (and a reading of it) while this one streams.
+  const generatingTurnId = useMemo(() => (busy ? generatingTurnOf(session.turns) : null), [busy, session.turns]);
   const { scrollerRef, contentRef, atBottom, missed, pin, jump } = useStickToBottom(
     session.id,
-    `${session.turns.length}:${lastTurn?.id ?? ''}:${lastTurn?.durationMs ?? ''}`
+    `${session.turns.length}:${lastTurn?.id ?? ''}:${lastTurn?.durationMs ?? ''}`,
+    generatingTurnId
   );
   // Sending, retrying and editing always bring the new answer into view.
   const send = (...message: Parameters<typeof onSend>): ChatSendResult => {
@@ -270,7 +284,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
 
   const actions = useStableActions({
     branch: (turnId: string, chooseNewModel: boolean) => onBranch(turnId, chooseNewModel),
-    regenerate: (turnId: string) => { pin(); onRegenerate(turnId); },
+    regenerate: (turnId: string) => { pin(turnId); onRegenerate(turnId); },
     edit: (turnId: string, text: string) => { pin(); onEditUserMessage(turnId, text); },
     selectVariant: (turnId: string, index: number) => onSelectVariant(turnId, index),
     notice: (turnId: string, action: ConnectedDataAction) => onNoticeAction?.(turnId, action),
@@ -289,10 +303,6 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   const canUseAuto = !session.autoMode || Boolean(session.lockedSource) || Boolean(lockedModel) || Boolean(getLockedSource());
   const pinnedName = lockedModel?.name || (session.autoMode ? '' : session.modelName || session.modelId || '');
 
-  // The answer this chat is writing now: the assistant turn the running generation started last (a new answer at the
-  // end, or an earlier one being regenerated in place), while it has no response time yet. Only that answer hides
-  // Listen; every other answer keeps it (and a reading of it) while this one streams.
-  const generatingTurnId = useMemo(() => (busy ? generatingTurnOf(session.turns) : null), [busy, session.turns]);
   // That answer, remembered past the end of its run, with the versions it had: Retry may be on any answer of the chat,
   // and one that was stopped or failed can leave the version it set out from, which looks finished. Set while
   // rendering, because the message box hears of the end before this component's own effects run.
@@ -350,7 +360,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   const answerLanded = React.useCallback(() => Boolean(newAnswer(turnsRef.current)), []);
   // Kept between renders: a new element each time would redraw the message box with every word of an answer.
   const modelControl = useMemo(
-    () => (showModelSelector === false ? <div className="flex items-center gap-0.5"><ContextRing className="[@media(max-width:359px)]:hidden" /><SourceChip className="hidden md:flex" /></div> : (
+    () => (showModelSelector === false ? <div className="flex items-center gap-0.5"><ContextRing className="[@media(max-width:359px)]:hidden [@container(max-width:8rem)]:hidden" /><SourceChip className={LEFT_IN_BOX} /></div> : (
       <div className="flex min-w-0 max-w-full items-center gap-0.5">
       <ChatModelChip
         modelId={session.modelId}
@@ -362,8 +372,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         locked={lockedModel}
         onClick={actions.openModelPicker}
       />
-      <ContextRing className="[@media(max-width:359px)]:hidden" />
-      <SourceChip className="hidden md:flex" />
+      <ContextRing className="[@media(max-width:359px)]:hidden [@container(max-width:8rem)]:hidden" />
+      <SourceChip className={LEFT_IN_BOX} />
       </div>
     )),
     [showModelSelector, session.modelId, session.modelName, session.source, session.autoMode, session.lockedSource, lastModel, lockedModel, actions]
@@ -380,7 +390,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     <ContextViewContext.Provider value={contextView}>
     <div data-chat-drop="" className={`relative flex-1 flex flex-col min-w-0 min-h-0 h-full ${CANVAS_BG}`}>
       {/* `relative z-20`: the thread below is positioned, and would paint over the header's menu without it. */}
-      <div className={`relative z-20 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 border-b border-[var(--ds-hairline)] ${GLASS}`}>
+      <div className={`relative z-20 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 compact-h:py-0.5 border-b border-[var(--ds-hairline)] [container-type:inline-size] ${GLASS}`}>
         {sidebarFoldsItself ? null : (
           <IconButton label={sidebarOpen ? 'Hide chats' : 'Show chats'} aria-expanded={sidebarOpen} onClick={onToggleSidebar} className={MUTED}>
             {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
@@ -408,22 +418,24 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               <IconButton label="Cancel rename" size="sm" onClick={() => setEditingTitle(false)} className={MUTED}><X className="size-4" /></IconButton>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={startRename}
-              className={cn('flex min-w-0 items-center px-1.5 py-1', RADIUS_CONTROL, INK, 'hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_RING, DENSITY.coarse)}
-              title="Rename this chat"
-            >
-              <span className="truncate text-[length:var(--ds-text-base)] font-medium">{session.title}</span>
-            </button>
+            <h1 className="m-0 flex min-w-0">
+              <button
+                type="button"
+                onClick={startRename}
+                className={cn('flex min-w-0 items-center px-1.5 py-1', RADIUS_CONTROL, INK, 'hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_RING, DENSITY.coarse)}
+                title="Rename this chat"
+              >
+                <span className="truncate text-[length:var(--ds-text-base)] font-medium">{session.title}</span>
+              </button>
+            </h1>
           )}
         </div>
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* On a phone the message box has room for the model only, so what is left sits up here. */}
+          {/* On a phone, and beside an open file, the message box has room for the model only, so what is left sits up here. */}
           {/* The narrowest phones have no room for it there; the view itself opens from the one in the message box. */}
           <ContextRing sheet={false} className="[@media(min-width:360px)]:hidden" />
-          <SourceChip className="md:hidden" />
+          <SourceChip className={LEFT_IN_HEADER} />
           <ChatMoreMenu session={session} onRename={startRename} />
         </div>
       </div>
@@ -531,6 +543,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         onChooseModel={showModelSelector === false ? undefined : actions.openModelPicker}
         voiceEntry={voiceEntry}
         onVoiceEntryDone={onVoiceEntryDone}
+        typeHere={typeHere}
+        onTypeHereDone={onTypeHereDone}
         spokenReplies={session.spokenReplies}
         onSpokenRepliesChange={onSpokenRepliesChange}
       />

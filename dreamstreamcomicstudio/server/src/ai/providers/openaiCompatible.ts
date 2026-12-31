@@ -343,7 +343,8 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
         const status = Number(e.code) || Number(e.status) || (/rate.?limit/i.test(`${e.code} ${e.type}`) ? 429 : 500);
         throw vendorHttpError(cfg.label, 'stream', status, '', JSON.stringify({ error: e }), own);
       }
-      if (filtered && !text.trim() && !toolAcc.size) {
+      // The model's own safety stop: words written before it are not a whole answer.
+      if (filtered && !toolAcc.size) {
         throw vendorHttpError(cfg.label, 'stream', 400, '', JSON.stringify({ error: { code: 'content_filter', message: 'refused' } }), own);
       }
       if (watch.expired()) throw watch.error();

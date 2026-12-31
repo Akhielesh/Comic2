@@ -199,6 +199,14 @@ describe('after answer text is on screen nothing starts again', () => {
     expect(r.usage.candidatesTokens).toBe(Math.ceil('Half an answer about'.length / 4));
   });
 
+  it('a safety stop part-way is not passed off as a finished answer', async () => {
+    script(sse([{ model: PLANNED, choices: [{ delta: { content: 'Half an answer about' } }] }, { choices: [{ delta: {}, finish_reason: 'content_filter' }] }]), answers());
+    const r = await turn();
+    expect(r).toMatchObject({ text: 'Half an answer about', finishReason: 'cut' });
+    expect(calls).toHaveLength(1);
+    expect(attempts).toEqual([expect.objectContaining({ model: PLANNED, ok: false, code: 'REFUSED' })]);
+  });
+
   it('the length limit is reported, not passed off as a finished answer', async () => {
     script(answers('Half an ans'), answers());
     script(sse([{ model: PLANNED, ...text('Half an ans', 'length') }]));

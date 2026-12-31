@@ -1,7 +1,8 @@
 /* A chat card inside a dashboard tile: the tile is the card, so the card's own frame, shadow and entrance go. Some cards
-   wrap their surface once more (news, to measure itself). Loads with the boards. */
+   wrap their surface once more (news, to measure itself), a card kept up to date holds another card. Loads with the boards. */
 .board-bare-card > *,
-.board-bare-card > * > [data-surface] {
+.board-bare-card > * > [data-surface],
+.board-bare-card [data-holds-card] > [data-surface] {
   margin: 0 !important;
   border-width: 0 !important;
   border-radius: 0 !important;

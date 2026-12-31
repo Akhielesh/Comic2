@@ -175,13 +175,16 @@ export class LineDoc {
     // Broken by hand: where a line is followed by another, the next word would not have fitted on it.
     let full = 0;
     let followed = 0;
+    // A line for each entry (a log, a diary, minutes) ends where its sentence does; a broken one rarely.
+    let ended = 0;
     for (let line = 1; line < most; line += 1) {
       const [a, b] = [this.lineText(line).trimEnd(), this.lineText(line + 1).trim()];
       if (!a.trim() || !b) continue;
       followed += 1;
+      if (/[.!?…]["'”’)\]]*$/.test(a) && /^["'“‘(]?[\p{Lu}\d]/u.test(b)) ended += 1;
       if (a.length + 1 + b.split(/\s/, 1)[0].length > typical - 6) full += 1;
     }
-    return { broken: followed >= 3 && full > followed * 0.6 && blank > 0 ? typical : 0, even };
+    return { broken: followed >= 3 && full > followed * 0.6 && ended <= followed * 0.6 && blank > 0 ? typical : 0, even };
   }
 
   private headings(): (OutlineItem & { at: number; to: number })[] {

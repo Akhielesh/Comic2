@@ -72,7 +72,7 @@
 .ds-group { position: absolute; left: 0; top: 0; width: 36px; height: 36px; display: grid; place-items: center; transition: transform var(--ds-motion-medium) var(--ds-ease-spring); }
 .ds-group::before { content: ''; position: absolute; inset: 0; border-radius: var(--ds-radius-pill); background: var(--ds-raised); box-shadow: 0 0 0 1px var(--ds-hairline), var(--ds-shadow-soft); }
 .ds-group > svg { position: absolute; inset: 0; width: 36px; height: 36px; }
-.ds-group > b[data-long] { font-size: 11.5px; letter-spacing: -0.02em; }
+.ds-group > b[data-long] { font-size: 12px; letter-spacing: -0.02em; }
 .ds-group > b { position: relative; font-size: 13px; font-weight: 700; line-height: 1; color: var(--ds-ink); font-variant-numeric: tabular-nums; }
 .ds-group[data-on] { transform: scale(1.1); }
 
@@ -112,7 +112,10 @@
 .ds-pin-name {
   position: absolute; width: max-content; max-width: 200px; pointer-events: none;
   color: var(--ds-ink); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis;
-  text-shadow: 1px 1px 1px var(--ds-raised), -1px 1px 1px var(--ds-raised), 1px -1px 1px var(--ds-raised), -1px -1px 1px var(--ds-raised), 0 0 4px var(--ds-raised), 0 0 4px var(--ds-raised);
+  /* Solid for two px around each letter: a route that has no way around a name must not look like a line drawn through it. */
+  text-shadow: 2px 0 var(--ds-raised), -2px 0 var(--ds-raised), 0 2px var(--ds-raised), 0 -2px var(--ds-raised),
+    1.5px 1.5px var(--ds-raised), -1.5px 1.5px var(--ds-raised), 1.5px -1.5px var(--ds-raised), -1.5px -1.5px var(--ds-raised),
+    0 0 4px var(--ds-raised), 0 0 4px var(--ds-raised);
 }
 .ds-pin .ds-pin-name[data-side='right'] { left: 18px; top: -28px; }
 .ds-pin .ds-pin-name[data-side='left'] { right: 18px; top: -28px; }
@@ -138,7 +141,7 @@
 }
 .ds-swatch[data-look] { background: var(--ds-raised); color: var(--ds-ink); border: 2px solid var(--mark); }
 .ds-swatch > svg { width: 11px !important; height: 11px !important; }
-.ds-swatch > b { font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.ds-swatch > b { font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .ds-swatch > b[data-long] { font-size: 9px; letter-spacing: -0.03em; }
 
 /* Lines --------------------------------------------------------------------*/
@@ -182,7 +185,7 @@
 
 /* Attribution and scale: quiet, legible, in both themes (the map's authors must be named). Leaflet's own sheet loads
    later, so these have to be the stronger rules. */
-.ds-map.leaflet-container .leaflet-control-attribution { padding: 0 6px; background: color-mix(in srgb, var(--ds-raised) 88%, transparent); color: var(--ds-muted); border-top-left-radius: var(--ds-radius-sm); font-size: 11px; line-height: 18px; }
+.ds-map.leaflet-container .leaflet-control-attribution { padding: 0 6px; background: color-mix(in srgb, var(--ds-raised) 88%, transparent); color: var(--ds-muted); border-top-left-radius: var(--ds-radius-sm); font-size: 12px; line-height: 18px; }
 .ds-map.leaflet-container .leaflet-control-attribution a { color: var(--ds-muted); }
 .ds-map.leaflet-container .leaflet-control-attribution a:hover { color: var(--ds-ink); }
 .ds-map.leaflet-container .leaflet-control-scale { margin: 0 0 8px 10px; pointer-events: none; }
@@ -192,7 +195,7 @@
 }
 .ds-map.leaflet-container .leaflet-control-scale-line {
   padding: 0 4px; background: none; color: var(--ds-ink); border: 1.5px solid var(--ds-ink); border-top: none;
-  font-size: 11px; font-weight: 600; line-height: 13px; text-shadow: 0 0 3px var(--ds-raised), 0 0 3px var(--ds-raised), 0 0 2px var(--ds-raised); font-variant-numeric: tabular-nums;
+  font-size: 12px; font-weight: 600; line-height: 14px; text-shadow: 0 0 3px var(--ds-raised), 0 0 3px var(--ds-raised), 0 0 2px var(--ds-raised); font-variant-numeric: tabular-nums;
 }
 
 /* The directions card's own marks. */

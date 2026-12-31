@@ -121,6 +121,20 @@ describe('phraseJob', () => {
     expect((await run(japan, null, null)).r.patch.phrase).toBeUndefined();
   });
 
+  it('says for which language of the trip there is no card', async () => {
+    const { r } = await run(brief({ stops: [cusco, place('Lima', 'Peru', 'PE', 2), place('Seoul', 'South Korea', 'KR', 2), place('Busan', 'South Korea', 'KR', 2), place('London', 'United Kingdom', 'GB', 1)] }), SPANISH, BACK);
+    expect(r.patch.phrase!.language).toBe('Spanish');
+    expect(r.patch.gaps).toHaveLength(1);
+    expect(r.patch.gaps![0]).toMatchObject({ section: 'food', placeKey: 'Seoul', text: 'There is no card for the waiter in Korean: a board makes only one, in Spanish.' });
+    expect(r.patch.gaps![0].links[0]).toMatchObject({ label: 'Your diet in Korean' });
+    expect(r.patch.gaps![0].links[0].template).toContain('tl=ko&text=I%20do%20not%20eat%20meat');
+  });
+  it('refuses a card in the letters of another language, even when it translates back well', async () => {
+    const { r, ask } = await run(brief(), '肉、鶏肉、魚、魚介類、卵は食べません。スープやソースに入っていても食べません。牛乳とチーズは食べられます。', BACK);
+    expect(r.patch.phrase).toBeUndefined();
+    expect(r.patch.gaps![0].text).toBe('A card for the waiter in Spanish could not be checked, so it was left out.');
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
   it('asks nobody when no card is needed', async () => {
     for (const b of [brief({ diet: [], dietNote: undefined }), brief({ stops: [place('Leeds', 'United Kingdom', 'GB')] }), brief({ stops: [place('Geneva', 'Switzerland', 'CH')] })]) {
       const { r, ask } = await run(b, SPANISH, BACK);

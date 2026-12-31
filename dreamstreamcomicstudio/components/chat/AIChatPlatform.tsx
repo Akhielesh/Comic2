@@ -11,7 +11,7 @@ import { isModelSourceUsable } from '../../services/apiKeys';
 import type { IncomingAttachment } from './ChatComposer';
 import { ChatSidebar } from './ChatSidebar';
 import { ChatConversation } from './ChatConversation';
-import { DraftOwnerContext, dropComposerDraft, readComposerDraft } from '../../services/composerDrafts';
+import { changeComposerDraft, DraftOwnerContext, dropComposerDraft, readComposerDraft } from '../../services/composerDrafts';
 import { identityKey } from '../../services/sessionIdentity';
 import { ChatModelPicker } from './ChatModelPicker';
 import { ChatProjectModal } from './ChatProjectModal';
@@ -48,7 +48,7 @@ import { useStableActions } from './useStableActions';
 import { livePatchOf } from './turnStage';
 import {
   applyVariant, CLEARED, CONTINUE_MESSAGE, isBlankRun, mayStillBeKept, newRun, notKept, pendingAnswerOf, savableSession, settleLoadedTurns,
-  signVersion, toFailedTurn, toInterruptedTurn, toNoticeTurn, toStoppedTurn, toWholeTurn, withAnswer, withPending, withoutPending
+  signVersion, signWords, toFailedTurn, toInterruptedTurn, toNoticeTurn, toStoppedTurn, toWholeTurn, withAnswer, withPending, withoutPending
 } from './answerRun';
 import { isHistoryTurn, toRequestMessage } from './context/requestMessages';
 import { requestHistory, roomOf, withReceipt } from './context/contextPlan';
@@ -102,7 +102,7 @@ interface DashboardsViewProps {
    *  hidden for this view to reclaim the vertical space). */
   sidebarControl?: React.ReactNode;
   /** Hand a pasted link / "ask …" from the dashboard bar off to a new chat. */
-  onAsk?: (text: string) => void;
+  onAsk?: (text: string, tripIds: string[]) => void;
 }
 const pickExport = <P,>(m: Record<string, unknown>, name: string): { default: React.ComponentType<P> } => ({
   default: ((m as { default?: unknown }).default ?? m[name]) as React.ComponentType<P>
@@ -123,8 +123,8 @@ export const StudioViewHeader: React.FC<{
       <button
         onClick={onToggleSidebar}
         className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
-        title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-        aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+        title={sidebarOpen ? 'Hide chats' : 'Show chats'}
+        aria-label={sidebarOpen ? 'Hide chats' : 'Show chats'}
       >
         {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
       </button>
@@ -156,6 +156,7 @@ import { voiceInputSupported } from '../../hooks/useDictation';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
 import { Dialog, DialogContent, DialogTitle } from '../ds/Dialog';
 import { SplitPane } from '../ds/SplitPane';
+import { toast } from '../ds/Toast';
 import { useListStepsAside, useReaderPane } from '../reader/useReaderPane';
 import { useReaderDesk } from './useReaderDesk';
 import { askedHere, rememberAsked } from '../../services/askedRuns';
@@ -205,6 +206,8 @@ import {
   onChatRowChanged,
   onChatSeedQueued,
   refreshChatSession,
+  restoreChatProject,
+  restoreChatSession,
   takeChatSeeds,
   listChatSessions,
   saveChatProject,
@@ -504,6 +507,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     []
   );
   const [initialized, setInitialized] = useState(false);
+  /** Whether the account has been asked for its chats: until then an empty list says so, not that there are none. */
+  const [accountChats, setAccountChats] = useState<'asking' | 'here' | 'unreached'>('asking');
   const [memory, setMemory] = useState('');
   // Text to prefill the composer with (e.g. clicking a skill chip in the empty state).
   const [composerSeed, setComposerSeed] = useState('');
@@ -511,6 +516,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const [composerAttachment, setComposerAttachment] = useState<IncomingAttachment | null>(null);
   // The chat a "Talk by voice" entry opened: its composer shows the "Tap to talk" sheet until it is used or closed.
   const [voiceEntryId, setVoiceEntryId] = useState<string | null>(null);
+  /** The chat "New chat" just opened: on a computer its message box takes the keyboard. */
+  const [typeInId, setTypeInId] = useState<string | null>(null);
   // Chats the person started on purpose (New chat, a handoff): kept through the background cloud merge even while
   // still empty (it drops untouched placeholders).
   const keepBlankRef = useRef<Set<string>>(new Set());
@@ -595,7 +602,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     <button
       onClick={() => setSidebarOpen((v) => !v)}
       className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
-      title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+      title={sidebarOpen ? 'Hide chats' : 'Show chats'}
     >
       {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
     </button>
@@ -761,7 +768,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       // Background cloud sync (no-op when signed out / table missing): merge remote
       // sessions/projects into the open list without touching the user's active chat.
       try {
-        await settleWithin(syncFromCloud().then(() => true), 12_000, false);
+        const reached = await settleWithin(syncFromCloud().then((ok) => ok !== false), 12_000, false);
         if (!active) return;
         const [mergedRaw, mergedProjects] = await Promise.all([
           settleWithin(listChatSessions(), 4000, null as ChatSession[] | null),
@@ -809,8 +816,10 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             return [...mergedProjects.filter((p) => !wasDeletedThisSession(p.id)), ...localOnly];
           });
         }
+        setAccountChats(reached ? 'here' : 'unreached');
       } catch {
         /* cloud sync is best-effort; local chat already works */
+        if (active) setAccountChats('unreached');
       }
     })();
     return () => {
@@ -1125,11 +1134,12 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         ? activeSession
         : sessionsRef.current.find((s) => s.turns.length === 0);
     if (blank) {
+      // Asked for now, also when it was only the empty chat a new device starts with: it stays when the chats arrive.
+      keepBlankRef.current.add(blank.id);
       setActiveId(blank.id);
       setView('chat');
-      return;
     }
-    startFreshChat();
+    setTypeInId((blank ?? startFreshChat()).id);
   };
 
   // Home's message box writes in a blank chat: the untouched one, else a new one like the chat that was open. It joins
@@ -1189,6 +1199,18 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     if (seedText) setComposerSeed(seedText);
   };
 
+  // A question from a board. A trip can only be changed in the chat that planned it, so a trip's board goes back there,
+  // after whatever was being written in it; any other board starts a new chat.
+  const handleAskFromBoard = (text: string, tripIds: string[]) => {
+    const planned = tripIds.length > 0 && sessionsRef.current.find((s) =>
+      s.turns.some((t) => t.artifacts?.some((a) => a.type === 'trip_board' && tripIds.includes((a.data as { tripId?: string } | undefined)?.tripId ?? '')))
+    );
+    if (!planned) return handleStartChat(text);
+    setActiveId(planned.id);
+    setView('chat');
+    setComposerSeed(text);
+  };
+
   // A handoff queued while this view is open (QuickFinder's "Ask the chat"): reading a chat, it goes after that
   // chat's draft; anywhere else (Home, Library…) it opens a new chat with it. Before the load, the load takes it.
   useEffect(
@@ -1212,19 +1234,43 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const handleDelete = (id: string) => {
     // Stop any in-flight generation for the chat being removed, and forget what was being written in it.
     abortStream(id);
-    dropComposerDraft({ owner: draftOwner, surface: 'chat', id });
+    const scope = { owner: draftOwner, surface: 'chat' as const, id };
+    const gone = latestSession(id);
+    const draft = readComposerDraft(scope);
+    const wasOpen = activeId === id;
+    dropComposerDraft(scope);
     void deleteChatSession(id);
     dropHotSession(id);
     const next = sessionsRef.current.filter((s) => s.id !== id);
-    if (next.length === 0) {
-      const fresh = createEmptySession();
+    const fresh = next.length === 0 ? createEmptySession() : null;
+    if (fresh) {
       void saveChatSession(fresh);
       commitSessions(() => [fresh]);
       setActiveId(fresh.id);
-      return;
+    } else {
+      commitSessions(() => next);
+      if (wasOpen) setActiveId(next[0].id);
     }
-    commitSessions(() => next);
-    if (activeId === id) setActiveId(next[0].id);
+    if (!gone || (!gone.turns.length && !draft.text && !draft.attachments.length)) return;
+    toast({
+      title: 'Chat deleted',
+      message: gone.title,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          if (!isChatSessionVisible(gone)) return; // somebody else signed in meanwhile
+          const back = { ...settleLoadedTurns(gone), updatedAt: Date.now() };
+          void restoreChatSession(back);
+          if (!aliveRef.current) putHotSession(back); // the page was left and opened again: the view that is there shows it
+          if (draft.text || draft.attachments.length) changeComposerDraft(scope, () => draft);
+          // The empty chat that stood in for the last one goes again, if nothing was begun in it.
+          const standIn = fresh && !sessionsRef.current.find((s) => s.id === fresh.id)?.turns.length && !hasChatDraft(fresh.id) ? fresh.id : null;
+          if (standIn) void deleteChatSession(standIn);
+          commitSessions((prev) => (prev.some((s) => s.id === id) ? prev : [back, ...prev.filter((s) => s.id !== standIn)]));
+          if (wasOpen || standIn) setActiveId(id);
+        }
+      }
+    });
   };
 
   const handleRename = (id: string, title: string) => {
@@ -1265,10 +1311,28 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   };
 
   const handleDeleteProject = (projectId: string) => {
-    void deleteChatProject(projectId);
+    const gone = projectsList.find((p) => p.id === projectId);
+    const held = new Set(sessionsRef.current.filter((s) => s.projectId === projectId).map((s) => s.id));
+    const unfiled = deleteChatProject(projectId);
     setProjectsList((prev) => prev.filter((p) => p.id !== projectId));
     // Reflect the unfiling locally (storage does the same).
     commitSessions((prev) => prev.map((s) => (s.projectId === projectId ? { ...s, projectId: null } : s)));
+    if (!gone) return;
+    toast({
+      title: 'Project deleted',
+      message: held.size ? `${gone.name}. Its ${held.size === 1 ? 'chat is' : `${held.size} chats are`} still in your list.` : gone.name,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          if (!isChatSessionVisible(gone)) return;
+          setProjectsList((prev) => (prev.some((p) => p.id === projectId) ? prev : [...prev, gone].sort((a, b) => a.createdAt - b.createdAt)));
+          // The unfiling writes each chat: filing them again comes after it. One moved elsewhere meanwhile stays there.
+          void unfiled.then(() => restoreChatProject(gone)).then(() => {
+            for (const s of sessionsRef.current) if (held.has(s.id) && !s.projectId) handleMoveToProject(s.id, projectId);
+          });
+        }
+      }
+    });
   };
 
   const handleSelectModel = (model: CatalogModel) => {
@@ -1917,7 +1981,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         if (pickUp && endedByLeaving(controller.signal)) return;
         // Stopped mid-run: settle the live agent trace so its card doesn't spin forever, and keep the
         // connected-content mark on the partial answer that stays (it is sent back as history).
-        endTurn((t) => toStoppedTurn(t, metaConnectorPrivacy));
+        endTurn((t) => toStoppedTurn(signWords(t, getTurnLive(aiTurnId)), metaConnectorPrivacy));
         return;
       }
       if (err instanceof TurnNotKeptError) {
@@ -1996,7 +2060,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         endTurn((t) =>
           whole
             ? toWholeTurn(t, { model: answeredBy, durationMs: Date.now() - turnStartedAt }, metaConnectorPrivacy)
-            : toInterruptedTurn(t, { ...cut, runId: cut.canPickUp ? run.runId : undefined }, metaConnectorPrivacy)
+            : toInterruptedTurn(signWords(t, getTurnLive(aiTurnId)), { ...cut, runId: cut.canPickUp ? run.runId : undefined }, metaConnectorPrivacy)
         );
         chatAnswered({ sessionId, turnId: aiTurnId, ...(whole ? {} : { failed: true }) });
         return;
@@ -2439,6 +2503,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
   // On phones the chat list floats over the conversation, so choosing anything in it closes it.
   const closeOnMobile = () => { if (sidebarFloats) setSidebarOpen(false); };
+  const { putListAway } = useStableActions({ putListAway: () => setSidebarOpen(false) });
   const openChat = (id: string) => { setActiveId(id); setView('chat'); };
   const patchActive = (patch: Partial<ChatSession> | ((s: ChatSession) => Partial<ChatSession>)) => {
     if (activeId) updateSession(activeId, (s) => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch), updatedAt: Date.now() }));
@@ -2468,6 +2533,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     onSeedAttachmentConsumed: () => setComposerAttachment(null),
     onStop: handleStop,
     onVoiceEntryDone: () => setVoiceEntryId(null),
+    onTypeHereDone: () => setTypeInId(null),
     onSpokenRepliesChange: (on: boolean) => patchActive({ spokenReplies: on }),
     onBranch: handleBranch,
     onRegenerate: (turnId: string) => void handleRegenerate(turnId),
@@ -2636,7 +2702,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             view={resolvedView}
             userName={accountName}
             userEmail={user?.email || undefined}
+            accountChats={user ? accountChats : undefined}
             {...sidebarActions}
+            onPutAway={sidebarFloats ? putListAway : undefined}
           />
         );
         if (!sidebarFloats) return sidebar;
@@ -2691,6 +2759,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         seedText={composerSeed}
         seedAttachment={composerAttachment}
         voiceEntry={voiceEntryId === activeSession.id}
+        typeHere={typeInId === activeSession.id}
         mcpServers={mcpServers}
         contextControls={contextControls}
         {...chatActions}
@@ -2757,7 +2826,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             )}
             {resolvedView === 'dashboards' && (
               <DashboardsView
-                onAsk={(text) => handleStartChat(text)}
+                onAsk={handleAskFromBoard}
                 sidebarControl={sidebarControl}
               />
             )}

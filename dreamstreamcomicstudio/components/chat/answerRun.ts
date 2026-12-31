@@ -6,6 +6,7 @@ import {
 } from '../../services/chatStorage';
 import { INTERRUPTED_COPY, type ChatTurnFailure } from '../../services/chatErrors';
 import { versionOf } from '../../services/chatMerge';
+import type { TurnLive } from '../../services/chatStreams';
 import type { ChatFinalReceipt } from '../../shared/chatStream';
 import { isConnectorToolName, stoppedTurnMarker } from './connectorPrivacy';
 
@@ -106,6 +107,17 @@ export const toCutTurn = (turn: ChatTurn, metaConnectorPrivacy = false): ChatTur
   artifacts: settleLiveTrace(turn.artifacts),
   activity: settledSteps(turn.activity)
 });
+
+/**
+ * Words that arrived before the person stopped them, or before the line broke, keep the name of the model that was
+ * writing: the server had not reported it yet.
+ */
+export const signWords = (turn: ChatTurn, live: Pick<TurnLive, 'model' | 'modelName' | 'attempts' | 'phaseAt'> | undefined): ChatTurn => {
+  if (!turn.content.trim() || !live?.model) return turn;
+  const reported = live.attempts ?? [];
+  const mine = { model: live.model, ...(live.modelName ? { modelName: live.modelName } : {}), provider: '', ok: false, ms: Math.max(0, Date.now() - live.phaseAt) };
+  return { ...turn, model: live.model, attempts: reported.some((a) => a.ok) ? reported : [...reported, mine] };
+};
 
 /** The answer a regenerate set out from, when it got nowhere: that version shows again, and stays the answer. */
 const keptVersion = (turn: ChatTurn): ChatTurn | null => {

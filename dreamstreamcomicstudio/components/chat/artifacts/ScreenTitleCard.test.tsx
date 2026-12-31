@@ -41,6 +41,12 @@ describe('ScreenTitleCard', () => {
     expect(screen.getByText('Each episode, of ten, from TVmaze viewers')).toBeTruthy();
   });
 
+  it('writes the name of a season on one line, also at the edge of the card', () => {
+    const { container } = show(series, 'compact');
+    const names = [...container.querySelectorAll('span')].filter((e) => /^Season\s\d+$|^\d+$/.test(e.textContent ?? '') && e.className.includes('absolute'));
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) expect(name.className).toContain('w-max');
+  });
   it('the glance of a film has its critics with their count, and draws nothing when there are none', () => {
     const { unmount } = show(film, 'compact');
     expect(screen.getByText('94%')).toBeTruthy();

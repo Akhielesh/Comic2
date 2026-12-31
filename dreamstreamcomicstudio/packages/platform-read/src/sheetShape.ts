@@ -139,6 +139,8 @@ export interface ColumnFacts {
   /** Cells that hold something, and those that hold nothing. */
   filled: number;
   empty: number;
+  /** Formulas the file holds no result for: neither filled, as nobody knows what they come to, nor empty. */
+  unworked: number;
   errors: number;
   numbers: number;
   sum: number;
@@ -166,7 +168,7 @@ export const digitsUpTo = (n: number, least: number): number => {
 export const columnFacts = (sheet: SheetCells, area: Area, head: number | null, only?: (row: number) => boolean): ColumnFacts[] => {
   const facts = Array.from({ length: area.columns }, (_, i): ColumnFacts & { days: number; words: number; percents: number; formats: Map<number, number> } => {
     const spot = head === null ? null : sheet.spot(head, area.column + i);
-    return { column: area.column + i, name: spot ? sheet.shown(spot).replace(/\s+/g, ' ').trim() : '', kind: 'empty', filled: 0, empty: 0, errors: 0, numbers: 0, sum: 0, min: Infinity, max: -Infinity, whole: true, values: new Map(), format: 'General', digits: 0, yes: 0, days: 0, words: 0, percents: 0, formats: new Map() };
+    return { column: area.column + i, name: spot ? sheet.shown(spot).replace(/\s+/g, ' ').trim() : '', kind: 'empty', filled: 0, empty: 0, unworked: 0, errors: 0, numbers: 0, sum: 0, min: Infinity, max: -Infinity, whole: true, values: new Map(), format: 'General', digits: 0, yes: 0, days: 0, words: 0, percents: 0, formats: new Map() };
   });
   let rows = 0;
   for (const part of sheet.parts) {
@@ -178,6 +180,7 @@ export const columnFacts = (sheet: SheetCells, area: Area, head: number | null, 
       for (let i = part.at[row - part.from]; i < part.at[row - part.from + 1]; i += 1) {
         const f = facts[part.columns[i] - area.column];
         const kind = part.kinds[i];
+        if (f && kind === KIND.empty && part.computed?.[i]) f.unworked += 1;
         if (!f || kind === KIND.empty || (kind === KIND.text && sheet.ownWords({ part, i }) === '')) continue;
         f.filled += 1;
         if (kind === KIND.number || kind === KIND.date) {
@@ -210,7 +213,7 @@ export const columnFacts = (sheet: SheetCells, area: Area, head: number | null, 
     const kind: ColumnKind = !real ? 'empty' : days >= real * 0.9 ? 'days' : f.numbers >= real * 0.9 && days < real * 0.1 ? 'numbers' : words >= real * 0.9 ? 'words' : !f.numbers && !words ? 'yes-no' : 'mixed';
     // Words with "%" stand for a hundredth each, in a file that keeps no format.
     const format = percents > f.numbers / 2 ? '0%' : usual ? (sheet.book.head.formats[usual[0]] ?? 'General') : 'General';
-    return { ...f, kind, empty: rows - f.filled, format };
+    return { ...f, kind, empty: rows - f.filled - f.unworked, format };
   });
 };
 

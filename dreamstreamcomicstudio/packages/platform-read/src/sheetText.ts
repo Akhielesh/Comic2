@@ -66,7 +66,8 @@ const columnLine = (sheet: SheetCells, f: ColumnFacts): string => {
     if (others) more.push(`${many(others, 'cell')} with words ${others === 1 ? 'is' : 'are'} not in the sum`);
   } else if (f.kind === 'days') more.push(`${isTime && f.max < 1 ? 'times' : 'days'} from ${dayWords(sheet, f.min, f.format)} to ${dayWords(sheet, f.max, f.format)}`, ...(isTime && f.max < 1 ? [`added up ${writtenLike(f.sum, '[h]:mm', 0)} if they are lengths of time`] : []));
   else if (f.kind === 'yes-no') more.push(`${count(f.yes)} true, ${count(f.filled - f.errors - f.yes)} false`);
-  else if (f.kind === 'empty') return `${name}: empty`;
+  else if (f.kind === 'empty' && !f.unworked) return `${name}: empty`;
+  else if (f.kind === 'empty') more.push(`${many(f.unworked, 'formula')} without a result in the file`);
   else {
     const values = f.values ? [...f.values].sort((a, b) => b[1] - a[1]) : null;
     const words = f.kind === 'mixed' ? 'words and numbers' : 'words';
@@ -76,6 +77,7 @@ const columnLine = (sheet: SheetCells, f: ColumnFacts): string => {
     else more.push(`${words}, ${count(values.length)} different, most often ${values.slice(0, 3).map(([v, n]) => `${oneLine(v, 60)} (${count(n)})`).join(', ')}`);
     if (f.numbers) more.push(`${many(f.numbers, 'number')} with the sum ${amount(f.sum)}`);
   }
+  if (f.unworked && f.kind !== 'empty') more.push(`${many(f.unworked, 'formula')} without a result in the file`);
   if (f.empty) more.push(`${count(f.empty)} empty`);
   if (f.errors) more.push(many(f.errors, 'error'));
   return `${name}: ${more.join(', ')}`;

@@ -204,30 +204,32 @@ const QuizBody: React.FC<{ data: QuizArtifact; questions: Question[] }> = ({ dat
   if (compact)
     return (
       <Surface tone="plain">
-        <Glance>
-          <div ref={root} className="grid gap-3">
-            {showing ? (
-              <>
-                {result}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  {practise ?? <WordButton icon="refresh" onClick={() => begin()}>Start again</WordButton>}
-                  {showAll ? <WordButton onClick={showAll}>See every answer</WordButton> : null}
-                  {state.tries.length > 1 ? <span className={cn('ml-auto', WIDGET_CAPTION)}>Tries: {triesWords(state.tries.slice(-3))}</span> : null}
-                </div>
-              </>
-            ) : (
-              <>
-                <div data-quiz-body="">{question(current, false)}</div>
-                <div className="flex min-h-8 items-center gap-3">
-                  <Trail stops={stops} label={trailLabel} className="max-w-56 flex-1" />
-                  <span className={cn('min-w-0 flex-1 truncate', WIDGET_CAPTION)}>{place + 1} of {round.length}<span className="hidden [@container_glance_(min-width:26rem)]:inline"> · {data.title}</span></span>
-                  {hintButton}
-                  {oneAction}
-                </div>
-              </>
-            )}
-          </div>
-        </Glance>
+        <SurfaceBody>
+          <Glance>
+            <div ref={root} className="grid gap-3">
+              {showing ? (
+                <>
+                  {result}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {practise ?? <WordButton icon="refresh" onClick={() => begin()}>Start again</WordButton>}
+                    {showAll ? <WordButton onClick={showAll}>See every answer</WordButton> : null}
+                    {state.tries.length > 1 ? <span className={cn('ml-auto', WIDGET_CAPTION)}>Tries: {triesWords(state.tries.slice(-3))}</span> : null}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div data-quiz-body="">{question(current, false)}</div>
+                  <div className="flex min-h-8 items-center gap-3">
+                    <Trail stops={stops} label={trailLabel} className="max-w-56 flex-1" />
+                    <span className={cn('min-w-0 flex-1 truncate', WIDGET_CAPTION)}>{place + 1} of {round.length}<span className="hidden [@container_glance_(min-width:26rem)]:inline"> · {data.title}</span></span>
+                    {hintButton}
+                    {oneAction}
+                  </div>
+                </>
+              )}
+            </div>
+          </Glance>
+        </SurfaceBody>
       </Surface>
     );
 

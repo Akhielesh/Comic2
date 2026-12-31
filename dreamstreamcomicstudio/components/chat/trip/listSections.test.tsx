@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleTripBoard } from '../../../shared/trip/sample';
 import type { TripBoardData } from '../../../shared/trip/types';
-import { tripView } from '../../../shared/trip/when';
+import { addDays, tripView } from '../../../shared/trip/when';
 import { NO_EDITS, type TripEdits, type TripSectionProps } from './contract';
 import { FoodSection, matchWords } from './FoodSection';
 import { formatDay, formatMoney, formatRange, formatSpan } from './format';
@@ -52,6 +52,13 @@ describe('Where to stay', () => {
       b.monthPrices.push({ month: '2027-05', what: 'stay', placeKey: 'lisbon', low: 90, high: 140, currency: 'EUR', per: 'night', basis: 'reported', src: ['s-fares'] });
     }))} />);
     expect(screen.getByText(/^Rooms in Lisbon in May: /)).toBeInTheDocument();
+  });
+
+  it('says from which day to book a bed when they land in the middle of the night', () => {
+    const board = make((b) => b.legs[0].options.forEach((o) => { if (o.arrives) o.arrives = `${o.arrives.slice(0, 10)}T01:20`; }));
+    const lands = addDays(MAY.start, 1);
+    render(<StaySection {...props(board)} />);
+    expect(screen.getByText(`You land at 1:20 AM on ${formatDay(lands, 'weekday')}. To have a bed when you arrive, book from ${formatDay(MAY.start, 'weekday')}: that night is counted here.`)).toBeInTheDocument();
   });
 
   it('leads with why it suits the person, then the price with how it is known and what the nights come to', () => {
@@ -279,6 +286,12 @@ describe('What to see', () => {
     expect(words(item('Belém Tower'))).toContain(`Book by ${formatDay('2027-04-20', 'long')}, for your visit on ${formatDay('2027-05-11')}.`);
   });
 
+  it('calls a sight free where its page does, not one without a price', () => {
+    render(<SightSection {...props(make((x) => { const s = x.sights.find((y) => y.name === 'Sintra')!; delete s.price; s.pros = [{ text: 'Free to enter', src: ['s-guide'] }]; }))} />);
+    expect(words(item('Sintra'))).toContain('TicketFree');
+    expect(words(item('Sintra'))).not.toContain('TicketNot found');
+  });
+
   it('keeps the source words when they give no time', () => {
     render(<SightSection {...props(make())} />);
     expect(item('Belém Tower')).toHaveTextContent('Queues are long by late morning');
@@ -336,6 +349,22 @@ describe('Getting there', () => {
     expect(out().querySelectorAll('[data-stale]').length).toBeGreaterThan(0);
     expect(within(out()).getAllByRole('link', { name: /See fares/ })[0]).toHaveAttribute('href', expect.stringContaining('2027-07-05'));
     expect(screen.getByRole('group', { name: /Porto to Chicago/ })).toHaveTextContent('In the price of the way out');
+  });
+
+  it('says what flights cost in the month over the flight only, not over the ride to the airport', () => {
+    const b = make((x) => {
+      x.legs.push({ key: 'ride', kind: 'local', from: 'home', to: 'home', fromName: 'Chicago', toName: "O'Hare", options: [{ key: 'bus', mode: 'bus', name: 'Airport bus', price: { low: 5, currency: 'USD', per: 'person', basis: 'published', when: '2027-06-01', src: ['s-live'] }, pros: [], cons: [], links: [], src: ['s-live'] }] } as TripBoardData['legs'][number]);
+    });
+    render(<LegSection {...props(b, { view: tripView(b, { start: '2027-07-05', nights: 6 }) })} />);
+    expect(screen.getByRole('group', { name: /Chicago to Lisbon/ })).toHaveTextContent('Fares in July start at');
+    expect(screen.getByRole('group', { name: /O'Hare/ })).not.toHaveTextContent('Fares in July start at');
+  });
+
+  it('marks the way the day plan goes by', () => {
+    render(<LegSection {...props(make())} />);
+    const plan = (name: RegExp) => within(screen.getByRole('group', { name })).getAllByRole('listitem').filter((li) => /in the day plan/.test(li.textContent!)).map((li) => within(li).getByRole('heading', { level: 5 }).textContent);
+    expect(plan(/Chicago to Lisbon/)).toEqual(['TAP Air Portugal, TP218']);
+    expect(plan(/Porto to Chicago/)).toEqual([expect.stringContaining('TAP Air Portugal')]);
   });
 
   it('opens what speaks for and against where a long list folds it away', () => {

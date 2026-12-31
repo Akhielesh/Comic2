@@ -216,13 +216,20 @@ describe('a file that does not come', () => {
     };
     render(<Page />);
     await open(link('tides'));
-    expect(await screen.findByRole('heading', { name: 'You are offline' })).toBeInTheDocument();
+    // Nobody is told they are offline while the browser says they are not.
+    expect(await screen.findByRole('heading', { name: 'The connection did not work' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await drawn();
   });
 });
 
 describe('how files get here', () => {
+  it('an item of the library has its name over the page while it is still coming', async () => {
+    files.ready = () => new Promise(() => undefined);
+    render(<Page />);
+    await act(async () => void window.dispatchEvent(new CustomEvent(OPEN_ITEM_EVENT, { detail: { id: 'doc-7', title: 'The Quiet Tide' }, cancelable: true })));
+    expect(await screen.findByText('The Quiet Tide')).toBeInTheDocument();
+  });
   it('a file handed over ready, and an item of the library, open too', async () => {
     render(<Page />);
     const file = made(link('ready'));

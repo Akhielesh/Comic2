@@ -1025,8 +1025,12 @@ describe('on a phone', () => {
     show({ cover: true, chatBeside: false, touch: true });
     await ready();
     expect(chrome()).not.toHaveAttribute('inert');
+    // Being taken to a place that was asked for is not reading on: the name of the file and the way out stay.
     scrollTo(10);
     scrollTo(200);
+    expect(chrome()).not.toHaveAttribute('inert');
+    fireEvent.touchStart(document.querySelector('[data-reader-scroll]')!);
+    scrollTo(300);
     expect(chrome()).toHaveAttribute('inert');
     expect(document.querySelector('[data-progress]')).not.toBeNull();
     scrollTo(100);

@@ -49,6 +49,7 @@ const LiveChip: React.FC<{ className?: string }> = ({ className }) => {
 export const SourceChip: React.FC<{ className?: string }> = ({ className }) =>
   useChatSourceState().provider ? <LiveChip className={className} /> : null;
 
+// "DreamStream usage" and its figure do not fit side by side in the panel: the eye reads "Usage · 62% left" there.
 const LiveLine: React.FC = () => {
   const summary = useSourceSummary();
   return (
@@ -60,7 +61,7 @@ const LiveLine: React.FC = () => {
     >
       <span className="grid w-7 shrink-0 place-items-center">{summary ? <Mark summary={summary} /> : <Gauge aria-hidden className={cn('size-4', MUTED)} />}</span>
       <span className="sr-only">{summary ? `${summary.spoken}. See all sources` : 'Usage and balances'}</span>
-      <span aria-hidden className={cn(CLIP_TEXT, 'flex-1')}>{summary ? summary.name : 'Usage and balances'}</span>
+      <span aria-hidden className={cn(CLIP_TEXT, 'flex-1')}>{!summary ? 'Usage and balances' : summary.share !== null ? 'Usage' : summary.name}</span>
       {summary ? (
         <span aria-hidden className="shrink-0 tabular-nums">
           {summary.about ? <span className={MUTED}>≈</span> : null}{summary.figure}{summary.isLeft ? <span className={MUTED}> left</span> : null}

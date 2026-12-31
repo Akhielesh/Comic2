@@ -6,7 +6,7 @@
 // "Ask first" is an answer. A place nobody says anything about is never called suitable.
 
 import type { DietMatch, TripBrief, TripDiet, TripFood, TripGap, TripPlace, TripPoint } from '../../../../../shared/trip/types.js';
-import { CLASHES, cooksWith, deniesDiet, dietFilters, dietSearchWords, foodRules, hasFoodRule, matchRank, mustConfirm, namesForbidden, openWords, osmDiet, saysDiet, type FoodRules, type OpenRule } from '../../../lib/travel/diet.js';
+import { CLASHES, cooksWith, cooksWithWords, deniesDiet, dietFilters, dietSearchWords, foodRules, hasFoodRule, matchRank, mustConfirm, namesForbidden, openWords, osmDiet, saysDiet, type FoodRules, type OpenRule } from '../../../lib/travel/diet.js';
 import { FOOD_FILTER, foodQuery, namedQuery, osmPlaces, type OsmPlace } from '../../../lib/travel/overpass.js';
 import { accessOf, needsAccess } from '../access.js';
 import type { SourceInput } from '../book.js';
@@ -62,26 +62,33 @@ interface Verdict {
 
 const pageOf = (doc: PullDoc, snippet: string): SourceInput => ({ url: doc.url, title: doc.title, snippet, publishedAt: doc.publishedAt, credit: doc.credit });
 
-/** The shortest words of a page that say the kitchen cooks with it. Null when it says so of everything it serves. */
-const heldBy = (named: Named | null, rule: TripDiet | OpenRule): Verdict['against'] | null => {
+/** The shortest words of a page that say the kitchen cooks with it, and whether one says so of everything it serves. */
+const heldBy = (named: Named | null, rule: TripDiet | OpenRule): { lines: Verdict['against']; inAll: boolean } => {
   const holds = (named?.lines ?? []).filter((l) => l.text.length <= 320).map((l) => ({ l, how: cooksWith(l.text, rule) })).filter((x) => x.how);
-  if (holds.some((x) => x.how === 'all')) return null;
-  return holds.sort((a, b) => a.l.text.length - b.l.text.length).slice(0, 1).map(({ l }) => ({ text: tidy(l.text), from: pageOf(l.doc, l.text) }));
+  const inAll = holds.filter((x) => x.how === 'all');
+  const lines = (inAll.length ? inAll : holds).sort((a, b) => a.l.text.length - b.l.text.length).slice(0, 1).map(({ l }) => ({ text: tidy(l.text), from: pageOf(l.doc, l.text) }));
+  return { lines, inAll: inAll.length > 0 };
 };
 
 /** What map and pages say together. Null when one of them says no to one of the rules. */
 export const judge = (tags: Record<string, string>, named: Named | null, known: TripDiet[], brief: Pick<TripBrief, 'dietNote'>): Verdict | null => {
   const note = (brief.dietNote ?? '').trim();
   const { rules, open, serious } = foodRules({ diet: known, dietNote: note });
-  // An allergy we have no name for ("sesame"): no page can call a kitchen safe for it, but one can say what is in the food.
+  // A food we have no name for ("sesame"): no page can call a kitchen safe for it, but one can say what is in the food.
+  // With an allergy, a kitchen that has it in everything is left out. With a wish, it is said, and it comes last.
   const against: Verdict['against'] = [];
-  for (const o of open.filter((x) => x.serious)) {
+  const has: OpenRule[] = [];
+  let inAll = false;
+  for (const o of open) {
     const holds = heldBy(named, o);
-    if (!holds) return null;
-    against.push(...holds.filter((h) => !against.some((a) => a.text === h.text)));
+    if (holds.inAll && o.serious) return null;
+    inAll ||= holds.inAll;
+    if (holds.lines.length) has.push(o);
+    against.push(...holds.lines.filter((h) => !against.some((a) => a.text === h.text)));
   }
+  const unread = open.filter((o) => !has.includes(o));
   // A rule we have no name for ("no shellfish"): nobody can be called safe.
-  if (!rules.length) return open.length ? { match: 'ask', why: `Nothing says whether it can keep to ${openWords(open)}. Ask first.`, said: [], lead: false, against } : { match: 'all', said: [], lead: true, against: [] };
+  if (!rules.length) return open.length ? { match: 'ask', why: [has.length && cooksWithWords(has), unread.length && `Nothing says whether it can keep to ${openWords(unread)}.`, 'Ask first.'].filter(Boolean).join(' '), said: [], lead: false, against } : { match: 'all', said: [], lead: true, against: [] };
   const onMapToo = osmDiet(tags, rules);
   if (!onMapToo) return null;
   const said: SourceInput[] = [];
@@ -114,8 +121,8 @@ export const judge = (tags: Record<string, string>, named: Named | null, known: 
     // What a page says is in the food counts against a kitchen, whoever calls it suitable.
     if (named && (mustConfirm([d]) || serious.includes(d) || d === 'jain')) {
       const holds = heldBy(named, d);
-      if (!holds) return null;
-      const one = holds[0];
+      if (holds.inAll) return null;
+      const one = holds.lines[0];
       if (one && !against.some((a) => a.text === one.text)) against.push(one);
       // A vegan kitchen stood in for a Jain one until its own page named the garlic.
       if (one && d === 'jain' && here !== 'ask' && !/^(?:only|yes)$/i.test(tags['diet:jain'] ?? '')) here = 'ask';
@@ -128,7 +135,8 @@ export const judge = (tags: Record<string, string>, named: Named | null, known: 
   // What the rules do not cover is said out loud, and the kitchen is one to ask: the match above knows nothing about it.
   if (open.length) {
     match = 'ask';
-    why = `${why.replace(/\.$/, '')}. Nothing was checked for ${openWords(open)}.`;
+    why = [`${why.replace(/\.$/, '')}.`, has.length && cooksWithWords(has), unread.length && `Nothing was checked for ${openWords(unread)}.`].filter(Boolean).join(' ');
+    if (inAll) lead = false;
   }
   if (open.length || mustConfirm(rules, note)) why = `${why.replace(/\.$/, '')}. Confirm with the kitchen before you order.`;
   return { match, why, said, lead, against };

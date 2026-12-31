@@ -48,7 +48,7 @@ export const PriceSection: React.FC<TripSectionProps> = ({ board, view }) => {
           : `${cheapest(least.least)} ${least.least.length > 1 ? 'are the cheapest months' : 'is the cheapest month'} for ${what.toLowerCase()}.`;
   return (
     <Section name="prices" title="Prices by month" said={said}>
-      <div ref={attach} className={cn('grid gap-x-10 gap-y-6', size.width >= WIDE && years.length > 1 && 'grid-cols-2')}>
+      <div ref={attach} data-beside="" className={cn('grid gap-x-10 gap-y-6', size.width >= WIDE && years.length > 1 && 'grid-cols-2')}>
         {years.map((y) => (
           <Year key={y.what} year={y} board={board} view={view} beside={size.width >= WIDE && years.length === 1} />
         ))}

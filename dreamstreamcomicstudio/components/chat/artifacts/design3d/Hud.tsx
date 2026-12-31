@@ -74,7 +74,7 @@ const ViewReadout: React.FC<{ view: Signal<StageView | null> }> = ({ view }) => 
   return (
     <div className={cn(PLATE, 'flex items-center gap-1.5 py-0.5 pl-0.5 pr-2')} data-hud="view">
       <Triad view={v} />
-      <dl className="grid d3-pairs gap-x-1.5 text-[11px] leading-4">
+      <dl className="grid d3-pairs gap-x-1.5 text-xs leading-4">
         <dt className={KEY} title="Azimuth: how far round the design the view has turned">
           Az
         </dt>
@@ -95,7 +95,7 @@ const ScaleReadout: React.FC<{ view: Signal<StageView | null> }> = ({ view }) =>
   if (!bar) return null;
   return (
     <div className={cn(PLATE, 'ml-auto px-2 pb-1.5 pt-1')} data-hud="scale" title="A length at the centre of the view; things nearer or farther are drawn a little bigger or smaller">
-      <p className={cn(VALUE, 'text-center text-[11px] leading-4')}>
+      <p className={cn(VALUE, 'text-center text-xs leading-4')}>
         <span className="sr-only">Scale: this bar is </span>
         {bar.label}
       </p>
@@ -109,7 +109,7 @@ const HoverReadout: React.FC<{ hover: Signal<string | null> }> = ({ hover }) => 
   const name = useSignal(hover);
   if (!name) return null;
   return (
-    <p className={cn(PLATE, 'min-w-0 max-w-[12rem] truncate px-2 py-1 text-[11px] leading-4 text-[var(--d3-ink)]')} data-hud="hover">
+    <p className={cn(PLATE, 'min-w-0 max-w-[12rem] truncate px-2 py-1 text-xs leading-4 text-[var(--d3-ink)]')} data-hud="hover">
       {name}
     </p>
   );
@@ -142,7 +142,7 @@ const EngineMarks: React.FC<EngineMarksProps> = ({ reports, tinted, onReport, cl
               title={`${r.label}: ${LEVEL_WORD[level]}. ${r.headline}`}
               onClick={() => onReport(r.id)}
               className={`${cn(
-                'pointer-events-auto inline-flex h-7 min-w-7 items-center justify-center gap-1 border d3-plate px-1.5 text-[11px] font-medium leading-4 text-[var(--d3-ink)]',
+                'pointer-events-auto inline-flex h-7 min-w-7 items-center justify-center gap-1 border d3-plate px-1.5 text-xs font-medium leading-4 text-[var(--d3-ink)]',
                 RADIUS_CONTROL,
                 DENSITY.coarseSquare,
                 PRESS,
@@ -204,7 +204,7 @@ export const Hud: React.FC<HudProps> = ({ look, live, solved, version, reports, 
       </React.Fragment>
 
       <div className="flex min-w-0 items-start justify-between gap-1.5">
-        <dl className={cn(PLATE, 'grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 px-2 py-1 text-[11px] leading-4 [@container(min-width:34rem)]:shrink-0')} data-hud="figures">
+        <dl className={cn(PLATE, 'grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 px-2 py-1 text-xs leading-4 [@container(min-width:34rem)]:shrink-0')} data-hud="figures">
           <dt className={KEY}>Size</dt>
           <dd className={VALUE}>
             <Figure value={solved.size[0]} words={tidyNumber} /> × <Figure value={solved.size[1]} words={tidyNumber} /> × <Figure value={solved.size[2]} words={tidyNumber} /> mm
@@ -236,7 +236,7 @@ export const Hud: React.FC<HudProps> = ({ look, live, solved, version, reports, 
           <ScaleReadout view={view} />
           <div className="flex min-w-0 basis-full justify-center">
             {hint ? (
-              <p className={cn(PLATE, 'min-w-0 truncate px-2 py-1 text-[11px] leading-4 text-[var(--d3-ink)]')} data-hud="hint">
+              <p className={cn(PLATE, 'min-w-0 truncate px-2 py-1 text-xs leading-4 text-[var(--d3-ink)]')} data-hud="hint">
                 {hint}
               </p>
             ) : (

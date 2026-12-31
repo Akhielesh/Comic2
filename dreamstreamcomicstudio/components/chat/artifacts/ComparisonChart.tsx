@@ -190,7 +190,7 @@ export const ComparisonChart: React.FC<{ data: StockComparisonArtifact }> = ({ d
     <Surface
       className="flex min-h-full flex-col"
       header={<SurfaceTitle>{title}</SurfaceTitle>}
-      footer={<>{missing}<GlanceMeta items={stamp} />{currencies ? <p className={cn('m-0', WIDGET_CAPTION)}>{currencies}</p> : null}</>}
+      footer={data.missing?.length || without.length || stamp.some(Boolean) || currencies ? <>{missing}<GlanceMeta items={stamp} />{currencies ? <p className={cn('m-0', WIDGET_CAPTION)}>{currencies}</p> : null}</> : undefined}
     >
       <SurfaceBody className="flex flex-col gap-5">
         <div>

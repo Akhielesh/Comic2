@@ -88,16 +88,18 @@ export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data 
     const first = results?.find((r) => !r.ok);
     return (
       <Surface tone="plain">
-        <Glance>
-          <div className="grid gap-2.5">
-            {data.task ? <p className={cn('m-0', WIDGET_LEAD)}><RichLine>{data.task}</RichLine></p> : null}
-            {editor}
-            {bar}
-            {error ? <ErrorNote error={error} /> : said}
-            {first && !error ? <Checks tests={[first]} results={[first]} /> : null}
-            {!tests.length && !error ? printed : null}
-          </div>
-        </Glance>
+        <SurfaceBody>
+          <Glance>
+            <div className="grid gap-2.5">
+              {data.task ? <p className={cn('m-0', WIDGET_LEAD)}><RichLine>{data.task}</RichLine></p> : null}
+              {editor}
+              {bar}
+              {error ? <ErrorNote error={error} /> : said}
+              {first && !error ? <Checks tests={[first]} results={[first]} /> : null}
+              {!tests.length && !error ? printed : null}
+            </div>
+          </Glance>
+        </SurfaceBody>
       </Surface>
     );
   }

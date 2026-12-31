@@ -1,7 +1,9 @@
 /* The figures somebody is asked for, across the whole width; two and two where four would touch. */
-.pass-figures { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 0.5rem 1rem; }
+.pass-figures { display: flex; flex-wrap: wrap; min-width: 0; gap: 0.5rem 1rem; }
+/* As wide as its own figure at least, so a time stays on one line, and the room that is left is shared. */
+.pass-figures > div { flex: 1 1 auto; max-width: 100%; }
 @container glance (max-width: 18.5rem) {
-  .pass-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pass-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* The gate view is black on white in every theme: a scanner reads light, not a theme. */

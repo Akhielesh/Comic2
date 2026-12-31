@@ -82,6 +82,14 @@ describe('GlanceGrid', () => {
 });
 
 describe('GlanceStrip', () => {
+  it('gives the figures over a line a rim, so that a line falling past one does not look drawn through it', () => {
+    const stops = [{ label: '1 PM', value: 74 }, { label: '2 PM', value: 60 }, { label: '3 PM', value: 58 }];
+    const { container, rerender } = render(<GlanceStrip label="x" stops={stops} />);
+    expect(container.querySelectorAll('.glance-mark[data-over-line]')).toHaveLength(3);
+    rerender(<GlanceStrip label="x" bars stops={stops} />);
+    expect(container.querySelectorAll('.glance-mark')).toHaveLength(3);
+    expect(container.querySelectorAll('.glance-mark[data-over-line]')).toHaveLength(0);
+  });
   it('says the stop under the arrow keys in the sentence’s place, and to a screen reader', () => {
     const { container } = render(<GlanceStrip say="Warmest at two." label="By the hour" format={(n) => `${n}°`} stops={[{ label: '1 PM', value: 70 }, { label: '2 PM', value: 74, detail: 'The warmest hour.' }]} />);
     const strip = screen.getByRole('slider', { name: 'By the hour' });

@@ -30,15 +30,21 @@ const useMore = (count: number, now = -1): [number, React.ReactNode] => {
 
 // ── Contents ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** How far under the upper edge of the view a heading may stand, as a part of the page. */
+const UNDER = 0.2;
 /** The last heading at or before the place in view. Headings of a flowing text have no order of their own, so there the label decides. */
 export const headingAt = (items: readonly OutlineItem[], position: ReaderPosition | null): number => {
   if (!position) return -1;
   const { place } = position;
+  // A page is known by its upper edge: a heading a little under it is what is read. At the end nothing can go further up.
+  const at: ReaderPlace = place.in === 'page' ? { ...place, down: position.percent > 99 ? 1 : (place.down ?? 0) + UNDER } : place;
   if (place.in !== 'block') {
     let found = -1;
     items.forEach((item, i) => {
       if (item.place.in !== place.in) return;
-      const here = place.in === 'page' && item.place.in === 'page' ? item.place.page <= place.page : comparePlaces(item.place, place) <= 0;
+      // Sheets have no order in which one is read after another.
+      if (item.place.in === 'cells' && place.in === 'cells' && item.place.sheet !== place.sheet) return;
+      const here = comparePlaces(item.place, at) <= 0;
       if (here) found = i;
     });
     return found;

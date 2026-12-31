@@ -65,7 +65,7 @@ export const useShelf = (page: React.RefObject<HTMLElement | null>, on: { use: (
     () => ({
       read: (doc, at) => {
         setDetailsOf(null);
-        openItem({ id: doc.id, ...at });
+        openItem({ id: doc.id, title: doc.title, ...at });
       },
       use: (doc) =>
         void run(async () => {

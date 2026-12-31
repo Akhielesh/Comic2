@@ -56,6 +56,16 @@ describe('the whole mail', () => {
     expect(screen.getByText('I pick two tomorrow.')).toBeInTheDocument();
   });
 
+  it('names a file nothing can fetch, without a button that could only fail', () => {
+    const file = (attachmentId: string, filename: string) => ({ attachmentId, filename, mimeType: 'application/pdf', size: 1000 });
+    render(<EmailTerminal data={inbox([{ ...full[1], attachments: [file('a1', 'Quote.pdf'), file('', 'Plan.pdf'), file('', 'Map.pdf')] }])} />);
+    fireEvent.click(screen.getByRole('button', { name: /Marcus Hale/ }));
+    expect(screen.getByRole('button', { name: 'Open Quote.pdf' })).toBeInTheDocument();
+    expect(screen.getByText('Plan.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Map.pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /(Open|Download) (Plan|Map)/ })).toBeNull();
+  });
+
   it('asks the chat for an answer, by name and time only', () => {
     const asked: string[] = [];
     const hear = (e: Event) => { asked.push((e as CustomEvent).detail.text); e.preventDefault(); };

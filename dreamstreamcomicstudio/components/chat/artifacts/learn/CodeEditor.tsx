@@ -83,7 +83,7 @@ export const CodeEditor: React.FC<{
   };
 
   return (
-    <div dir="ltr" className={cn(short ? 'max-h-60' : 'max-h-[26rem]', 'isolate overflow-auto border border-[var(--ds-hairline)] bg-[var(--ds-well)] can-hover:hover:border-[color:color-mix(in_srgb,var(--ds-ink)_25%,transparent)] focus-within:!border-[var(--ds-ink)]', RADIUS_CONTROL, TRANSITION)}>
+    <div dir="ltr" className={cn(short ? 'max-h-[16.25rem]' : 'max-h-[26rem]', 'isolate overflow-auto border border-[var(--ds-hairline)] bg-[var(--ds-well)] can-hover:hover:border-[color:color-mix(in_srgb,var(--ds-ink)_25%,transparent)] focus-within:!border-[var(--ds-ink)]', RADIUS_CONTROL, TRANSITION)}>
       <div className="grid w-max min-w-full grid-cols-[auto_minmax(0,1fr)] py-2">
         <pre aria-hidden="true" className={cn(TYPE, 'sticky start-0 select-none bg-[var(--ds-well)] pe-3 ps-3 text-end tabular-nums text-[var(--ds-muted)]')} style={{ zIndex: 1 }}>
           {Array.from({ length: lines }, (_, i) => (

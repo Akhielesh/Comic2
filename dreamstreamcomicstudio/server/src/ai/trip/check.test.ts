@@ -49,6 +49,8 @@ describe('what is missing', () => {
     ]);
     expect(board.gaps[0]).not.toHaveProperty('placeKey');
     expect(board.gaps[0].links).toHaveLength(6);
+    // Eight times "Hotels on the map" would not say which town each is for.
+    expect(board.gaps[0].links[1]).toMatchObject({ label: 'Cusco: cusco', template: 'https://example.com/stays/Cusco' });
   });
 
   it('keeps some of every section when there are still too many, and says how many more there were', () => {

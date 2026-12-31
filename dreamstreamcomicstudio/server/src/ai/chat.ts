@@ -1487,7 +1487,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
         params.onToolEvent?.({ phase: 'start', tool: name, query, index, iteration });
         if (!tool) {
           const again = guard.refuse(name, args);
-          return failed(again?.text ?? `Unknown tool: ${name}`, 'Unknown tool', { refused: Boolean(again) });
+          return failed(again?.text ?? `Unknown tool: ${name}`, 'It asked for a tool that is not here', { refused: Boolean(again) });
         }
         if (name === PLAN_TRIP_TOOL_NAME && waitingForAnswers) {
           const content = 'Waiting for the answers. The questions are on their screen and nothing was planned yet. The answers arrive as the next message, and the trip can be planned then.';
@@ -1497,7 +1497,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
         // A call that could not be read (the output limit can cut a big one in the middle) is never run on what is left of
         // it: the model hears which way it broke and sends it again.
         if (asked.unreadable) {
-          return failed(unreadableArgumentsResult(name, asked.unreadable, baseReq.maxTokens), 'Unreadable tool arguments', { unreadable: true });
+          return failed(unreadableArgumentsResult(name, asked.unreadable, baseReq.maxTokens), 'A request broke off, so it was not run', { unreadable: true });
         }
         // The same call again, or a tool that keeps failing: not run, and the model reads what to do instead.
         const refusal = guard.refuse(name, args);
@@ -1616,6 +1616,11 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
     const steps = [...(connect ? [connect] : []), ...missed.map((m) => m.step)];
     const card = steps.length ? nextRoutesCard(steps, capability?.asked ?? askedText) : null;
     if (!card) return;
+    // The card says why this one tool brought nothing: a line under the answer would say it again.
+    if (steps.length === 1 && missed.length === 1 && card.data.reason) {
+      const said = notices.filter((n) => n.tool !== missed[0].tool || n.level === 'info');
+      notices.splice(0, notices.length, ...said);
+    }
     const key = `${rounds + 1}:next`;
     params.onArtifact?.({ key, round: rounds + 1, index: 0, tool: TOOLBOX_NAME, artifact: card });
     artifacts.push(card);
@@ -1841,6 +1846,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
   let reply: GenerateTextResult | null = await callModel(messages, true);
   let answeredBy = reply.model || (standIn as StandIn | undefined)?.model || params.model;
   let rounds = 0;
+  /** It was asked to write its answer now, from what is there. */
+  let toldToWrite = false;
   for (;;) {
     const calls = standIn ? [] : callsOf(reply, rounds + 1);
     if (!calls.length) {
@@ -1885,6 +1892,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
       answerCalls(settled);
     }
     if (last && stop !== 'usage') messages.push({ role: 'user', content: CLOSING_NOTE });
+    toldToWrite = last;
 
     // Discard the just-streamed pre-tool narration on the client before the next turn
     // streams, so the live view doesn't accumulate "let me check…" preambles.
@@ -1938,8 +1946,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
   }
   // Nothing came of the second look, or only the start of an answer: the finished one is better than either.
   if (firstAnswer && (nothingToShow(wordsOf(reply)) || (finishReason === 'cut' && !anythingFound()))) return unwritten();
-  // Still not a word. Cards may speak for themselves, but not for a turn that stopped before it was done.
-  if (!wordsOf(reply).trim() && (stoppedBy ? anythingFound() : foundWords())) {
+  // Still not a word. Cards may speak for themselves, but not for a turn that stopped before it was done, nor for a
+  // model that went on looking things up and then wrote nothing when it was asked to.
+  if (!wordsOf(reply).trim() && (stoppedBy || toldToWrite ? anythingFound() : foundWords())) {
     finishReason = 'cut';
     return unwritten();
   }

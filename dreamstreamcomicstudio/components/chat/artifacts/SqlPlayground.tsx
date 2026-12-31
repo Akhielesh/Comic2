@@ -142,16 +142,18 @@ export const SqlPlayground: React.FC<{ data: SqlExerciseArtifact }> = ({ data })
   if (compact)
     return (
       <Surface tone="plain">
-        <Glance>
-          <div className="grid gap-2.5">
-            {task}
-            {tableList}
-            {editor}
-            {bar}
-            {error ? <ErrorNote error={error} /> : said}
-            {last && !error && !ok && last.result.rows.length <= 6 ? <RowsTable result={last.result} extra={last.verdict?.extra} label="What came back" /> : null}
-          </div>
-        </Glance>
+        <SurfaceBody>
+          <Glance>
+            <div className="grid gap-2.5">
+              {task}
+              {tableList}
+              {editor}
+              {bar}
+              {error ? <ErrorNote error={error} /> : said}
+              {last && !error && !ok && last.result.rows.length <= 6 ? <RowsTable result={last.result} extra={last.verdict?.extra} label="What came back" /> : null}
+            </div>
+          </Glance>
+        </SurfaceBody>
       </Surface>
     );
   return (

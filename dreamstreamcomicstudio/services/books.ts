@@ -46,7 +46,7 @@ export const readFreeText = (b: TextOf): void => {
   const text = freeText(b);
   if (!text) return;
   const kept = keptCopy(b);
-  if (kept && kept.kept !== 'link' && requestOpenItem({ id: kept.id })) return;
+  if (kept && kept.kept !== 'link' && requestOpenItem({ id: kept.id, title: kept.title })) return;
   openBookInReader({ url: text.file.url, title: text.file.title, author: text.file.author, format: text.file.kind ?? 'epub', licence: text.file.licence, source: { name: text.at, url: text.page } });
 };
 

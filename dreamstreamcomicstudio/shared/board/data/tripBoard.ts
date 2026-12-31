@@ -129,7 +129,7 @@ export const findMarks = (d: Pick<TripBoardSaved, 'picks' | 'hidden' | 'notes'>,
 export const savedView = (d: TripBoardSaved, b: TripBoardData): { view: TripView; from: TripDates['from']; marks: TripMarks } => {
   const { when, from } = datesOf(d, b.brief);
   const marks = findMarks(d, b);
-  return { view: tripView(b, when, marks.picked), from, marks };
+  return { view: tripView(b, when, marks.picked, marks.hidden), from, marks };
 };
 
 const markRow = (list: 'pick' | 'hide' | 'note', i: TripItem): TripMark => ({ id: `${list}|${i.what}`, key: i.key, what: i.what, title: i.title.slice(0, 120) });

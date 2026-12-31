@@ -98,7 +98,8 @@ describe('the ways it offers', () => {
     render(<Live data={price} />);
     fireEvent.click(screen.getByRole('button', { name: /Try again now/ }));
     expect((await screen.findByTestId('embedded')).textContent).toBe('stock_quote');
-    expect(api.refreshArtifact).toHaveBeenCalledWith('get_stock', { symbol: 'AAPL' });
+    // Pressed for, so a source the server leaves alone for a while is asked all the same.
+    expect(api.refreshArtifact).toHaveBeenCalledWith('get_stock', { symbol: 'AAPL' }, { asked: true });
     expect(screen.queryByText('Get the live price for AAPL')).toBeNull();
   });
 

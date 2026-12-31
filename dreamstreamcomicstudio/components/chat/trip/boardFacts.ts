@@ -1,5 +1,6 @@
 // What the head of a Trip Board says about itself, and what its helpers are doing while it is being made. Pure words
 // worked out from the board, so the page and the chat card say the same thing.
+import { canonicalUrl } from '../../../shared/citations';
 import type { TripBoardData, TripBrief, TripSectionKey, TripWhen } from '../../../shared/trip/types';
 import { endOf, type BudgetView } from '../../../shared/trip/when';
 import { formatDay, formatMoney } from './format';
@@ -13,7 +14,8 @@ import { shortWords } from './seek';
 /** How many separate things on the board name a page they were read on, and how many pages that is. */
 export const countFacts = (board: TripBoardData): { facts: number; sources: number } => {
   const used = new Set<string>();
-  const known = new Set(board.sources.map((s) => s.key));
+  // Three passages of one page are three keys and one page, as under the answer.
+  const known = new Map(board.sources.map((s) => [s.key, canonicalUrl(s.url)]));
   let facts = 0;
   const walk = (v: unknown): void => {
     if (Array.isArray(v)) return v.forEach(walk);
@@ -22,7 +24,7 @@ export const countFacts = (board: TripBoardData): { facts: number; sources: numb
     if (Array.isArray(src)) {
       const real = src.filter((k): k is string => typeof k === 'string' && known.has(k));
       if (real.length) facts += 1;
-      real.forEach((k) => used.add(k));
+      real.forEach((k) => used.add(known.get(k)!));
     }
     for (const [key, child] of Object.entries(v)) if (key !== 'src') walk(child);
   };

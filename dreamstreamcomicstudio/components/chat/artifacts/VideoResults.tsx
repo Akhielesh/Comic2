@@ -280,7 +280,7 @@ export const VideoResults: React.FC<{ data: VideoResultsArtifact }> = ({ data })
                 {on ? done : blocked ?? (why ? (
                   <p className={cn('m-0', WIDGET_BODY)}>
                     {`${why}. `}
-                    {moment ? <button type="button" onClick={() => goTo(moment.at)} className={cn('font-medium underline decoration-[color:var(--ds-faint)] underline-offset-4 can-hover:hover:decoration-current coarse:min-h-11', RADIUS_CONTROL, FOCUS_RING)}>{`Play from ${playClock(moment.at)}`}</button> : null}
+                    {moment ? <button type="button" onClick={() => goTo(moment.at)} className={cn('font-medium underline decoration-[color:var(--ds-faint)] underline-offset-4 can-hover:hover:decoration-current coarse:-my-3 coarse:min-h-11', RADIUS_CONTROL, FOCUS_RING)}>{`Play from ${playClock(moment.at)}`}</button> : null}
                   </p>
                 ) : null)}
                 {!on && plays && shown.seconds && shown.chapters.length > 1 ? (

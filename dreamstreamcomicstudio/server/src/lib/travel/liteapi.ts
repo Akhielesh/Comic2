@@ -247,7 +247,8 @@ export const parseHotel = (body: unknown): LiteDetail | null => {
     stars: num(h.starRating ?? h.stars),
     rating: score(h.rating),
     reviews: num(h.reviewCount),
-    kind: text(h.hotelType, 40),
+    // The service names its groups ("Hotels"), and this is one of them.
+    kind: text(h.hotelType, 40)?.replace(/(?<=[a-z]{2}[^s])s$/, ''),
     website: https(h.website),
     pros: texts(mood.pros),
     cons: texts(mood.cons),

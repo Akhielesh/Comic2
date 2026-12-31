@@ -24,6 +24,8 @@ export interface FakeChatSyncCloud {
   selects: { columns: string; rows: number }[];
   /** When set, every write waits for it before it lands (a slow upload). */
   upsertGate?: Promise<void>;
+  /** When set, every read waits for it before it is answered (the chats have not come down yet). */
+  selectGate?: Promise<void>;
 }
 
 export const createFakeChatSyncCloud = (): FakeChatSyncCloud => ({ user: null, rows: [], upserts: [], selects: [] });
@@ -86,6 +88,7 @@ const query = (cloud: FakeChatSyncCloud, columns: string, opts?: { count?: strin
       return builder;
     },
     then<T>(resolve: (v: ReturnType<typeof run>) => T, reject?: (e: unknown) => T) {
+      if (cloud.selectGate) return cloud.selectGate.then(run).then(resolve, reject);
       try {
         return Promise.resolve(resolve(run()));
       } catch (e) {

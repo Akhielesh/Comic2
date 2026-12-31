@@ -570,8 +570,9 @@ const MapCanvas: React.FC<MapCanvasProps> = ({
     const scale: Rect = { x: 8, y: size.y - 26 - (bare ? notice.h : 0), w: 100, h: 20 };
     const taken: Rect[] = [scale, { x: size.x - buttons.w, y: 0, ...buttons }, ...(bare ? [{ x: 0, y: size.y - notice.h, ...notice }] : []), ...[...towns, ...places].map((l) => around(l.at, l.box))];
     const rank = (l: LabelInput) => (l.key === selected ? 0 : l.key === focused ? 1 : l.box === GROUP_BOX ? 4 : l.box === DOT_BOX ? 5 : 3);
+    const routes = ways.map((line) => line.points.map(xy));
     const write = (list: readonly LabelInput[]) => {
-      for (const [key, side] of placeLabels(list, room, taken)) {
+      for (const [key, side] of placeLabels(list, room, taken, routes)) {
         names.set(key, { side });
         taken.push(labelBox(list.find((l) => l.key === key)!, side));
       }

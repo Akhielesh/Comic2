@@ -41,14 +41,16 @@ export const ScrollPages: React.FC<PaneProps & { foot?: React.ReactNode }> = ({ 
   const shown = useRef(near);
   shown.current = near;
   const [width, setWidth] = useState(0);
+  const widthNow = useRef(width);
+  widthNow.current = width;
   const sheet = doc.kind === 'doc' && width >= SHEET_FROM;
   const heights = useRef<Heights | null>(null);
   /** How tall the room above is made now. It may differ from what it should be until things are quiet. */
   const above = useRef(0);
   const going = useRef<Go | null>(start ? { spot: start, how: 'start' } : null);
-  /** The stretch at the top of the view, and where it stood: it stays there whatever happens above it. */
+  /** The stretch at the top of the view, and how far from the first line it stood: it stays there whatever happens above it. */
   const held = useRef<{ chunk: number; y: number } | null>(null);
-  /** What is being read, to come back to when the text is set another way. */
+  /** What is being read and how far from the first line, to come back to when the text is set another way. */
   const reading = useRef<{ spot: Spot; line: number } | null>(null);
   const touched = useRef(false);
   const moved = useRef(onMoved);
@@ -62,7 +64,7 @@ export const ScrollPages: React.FC<PaneProps & { foot?: React.ReactNode }> = ({ 
   const hold = useCallback(() => {
     const y = top();
     const el = boxes().find((b) => b.getBoundingClientRect().bottom > y) ?? null;
-    held.current = el ? { chunk: Number(el.dataset.chunk), y: el.getBoundingClientRect().top - y } : null;
+    held.current = el ? { chunk: Number(el.dataset.chunk), y: el.getBoundingClientRect().top - line() } : null;
   }, []);
 
   const here = useCallback((): Spot | null => {
@@ -127,19 +129,19 @@ export const ScrollPages: React.FC<PaneProps & { foot?: React.ReactNode }> = ({ 
       if (box) {
         const y = top();
         const first = line();
-        const to = go.how === 'show' ? y + Math.max(first - y, el.clientHeight * 0.24) : go.how === 'line' ? y + (go.line ?? 0) : first;
+        const to = go.how === 'show' ? y + Math.max(first - y, el.clientHeight * 0.24) : go.how === 'line' ? first + (go.line ?? 0) : first;
         if (go.how !== 'show' || box.top < first - 4 || box.bottom > y + el.clientHeight - 56) {
           if (go.smooth && Math.abs(box.top - to) < el.clientHeight * 3) el.scrollTo({ top: el.scrollTop + box.top - to, behavior: 'smooth' });
           else el.scrollTop += box.top - to;
         }
       }
       going.current = null;
-      if (target) reading.current = { spot: go.spot, line: boxOf(target, go.spot.offset).top - top() };
+      if (target) reading.current = { spot: go.spot, line: boxOf(target, go.spot.offset).top - line() };
       hold();
     } else {
       const keep = held.current;
       const box = keep && boxes().find((b) => Number(b.dataset.chunk) === keep.chunk);
-      if (keep && box) above.current -= box.getBoundingClientRect().top - top() - keep.y;
+      if (keep && box) above.current -= box.getBoundingClientRect().top - line() - keep.y;
       const should = Math.round(h.above(from));
       if (from === 0 ? Math.abs(above.current) > 0.1 : above.current < 0) {
         const by = should - above.current;
@@ -198,10 +200,12 @@ export const ScrollPages: React.FC<PaneProps & { foot?: React.ReactNode }> = ({ 
   const told = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quiet = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tell = useCallback(() => {
+    // The lines have run anew into another width, and the words that were read are not back at their place yet.
+    if (widthNow.current && scroller.current && scroller.current.clientWidth !== widthNow.current) return;
     const spot = here();
     if (spot && page.current) {
       const el = elementOf(page.current, spot.block);
-      if (el) reading.current = { spot, line: boxOf(el, spot.offset).top - top() };
+      if (el) reading.current = { spot, line: boxOf(el, spot.offset).top - line() };
     }
     moved.current();
   }, [here]);
@@ -269,7 +273,8 @@ export const ScrollPages: React.FC<PaneProps & { foot?: React.ReactNode }> = ({ 
     if (!el) return;
     setWidth(el.clientWidth);
     if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(() => setWidth(el.clientWidth));
+    // At once, before anything of it is seen: else what moved up by itself would be taken for what is being read.
+    const watch = new ResizeObserver(() => el.clientWidth !== widthNow.current && flushSync(() => setWidth(el.clientWidth)));
     watch.observe(el);
     return () => watch.disconnect();
   }, []);

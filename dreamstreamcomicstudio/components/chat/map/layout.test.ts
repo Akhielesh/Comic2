@@ -61,6 +61,15 @@ describe('names', () => {
   it('are not written under the buttons', () => {
     expect(placeLabels([pin('a', 200, 40)], room, [{ x: 210, y: 0, w: 190, h: 46 }]).get('a')).not.toBe('right');
   });
+  it('go to a side the route leaves free, and to the least crossed one where there is none', () => {
+    const along = (y: number) => [{ x: 100, y }, { x: 390, y }];
+    expect(placeLabels([pin('a', 100, 100)], room, [], [along(80)]).get('a')).toBe('left');
+    // A route that ends at the pin's tip does not touch the name beside its head.
+    expect(placeLabels([pin('a', 100, 100)], room, [], [along(100)]).get('a')).toBe('right');
+    const cross = [{ x: 10, y: 80 }, { x: 390, y: 80 }];
+    const upright = [{ x: 100, y: 10 }, { x: 100, y: 290 }];
+    expect(placeLabels([pin('a', 100, 100)], room, [], [cross, upright]).get('a')).toBe('bottom');
+  });
   it('take the sides they are told to', () => {
     expect(placeLabels([{ ...pin('town', 100, 100), sides: ['top', 'bottom'], height: 28 }], room).get('town')).toBe('top');
     expect(placeLabels([{ ...pin('town', 100, 40), sides: ['top', 'bottom'], height: 28 }], room).get('town')).toBe('bottom');

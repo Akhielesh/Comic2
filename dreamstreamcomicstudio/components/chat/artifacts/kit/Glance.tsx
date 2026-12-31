@@ -317,7 +317,7 @@ const StripPlot: React.FC<Omit<GlanceStripProps, 'say' | 'className'>> = ({ labe
                   <span className="absolute left-1/2 size-2 -translate-x-1/2 translate-y-1/2 rounded-full ring-2 ring-[var(--ds-canvas)]" style={{ bottom: `${top * 100}%`, backgroundColor: color }} />
                 ) : null}
                 {top !== null && marked(i) ? (
-                  <span className={cn('glance-mark pb-1', WIDGET_CAPTION_SIZE, INK, (on || s.strong) && 'font-semibold')} style={{ bottom: `${top * 100}%` }}>
+                  <span data-over-line={d ? '' : undefined} className={cn('glance-mark pb-1', WIDGET_CAPTION_SIZE, INK, (on || s.strong) && 'font-semibold')} style={{ bottom: `${top * 100}%` }}>
                     {texts[i]}
                   </span>
                 ) : null}

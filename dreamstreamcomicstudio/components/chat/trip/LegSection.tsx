@@ -6,6 +6,7 @@ import { Bike, Bus, Car, CarTaxiFront, ChevronDown, Footprints, Minus, Plane, Pl
 import { landingHour, NO_LATE_WORDS } from '../../../shared/trip/landing';
 import { isLentSource, type LentAsk } from '../../../shared/trip/lent';
 import type { TripBoardData, TripLeg, TripMode, TripPoint, TripPrice, TripWhen } from '../../../shared/trip/types';
+import { soldWith, wayTaken } from '../../../shared/trip/way';
 import { useLentAsk, useLentOnScreen } from '../../../services/board/lentFacts';
 import { cn } from '../../../lib/utils';
 import { Collapse, Segmented } from '../../ds';
@@ -172,7 +173,7 @@ const stopsWords = (row: LegRow): string | null => {
 };
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: readonly DatedLink[]; /** The fare on the chosen dates, when the one shown is from others. */ fresh?: DatedLink; edits: TripEdits; columns: Columns; clocks: boolean; folds: boolean; open: boolean; onToggle(): void }> = ({ row, view, board, links, fresh, edits, columns, clocks, folds, open, onToggle }) => {
+const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: readonly DatedLink[]; /** The fare on the chosen dates, when the one shown is from others. */ fresh?: DatedLink; edits: TripEdits; columns: Columns; clocks: boolean; folds: boolean; /** The day plan goes by this one. */ planned: boolean; open: boolean; onToggle(): void }> = ({ row, view, board, links, fresh, edits, columns, clocks, folds, planned, open, onToggle }) => {
   const { option, price, stale = false } = row;
   const { sources, brief } = board;
   const mode = MODE[option.mode] ?? MODE.car;
@@ -193,7 +194,11 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
   const runs = option.runs ? option.runs.charAt(0).toLowerCase() + option.runs.slice(1) : null;
   const km = option.km ? `${Math.round(option.km).toLocaleString()} km` : null;
   const within = soldWithOut(option);
+  // With several tickets on the board, which way out this way home belongs to.
+  const outs = within ? soldWith(option, board) : [];
+  const withOut = outs.length === 1 && view.rows.length > 1 ? `In the price of ${outs[0].name} out` : 'In the price of the way out';
   const seen = price ? seenFor(price, brief.nights) : null;
+  const inPlan = planned ? 'in the day plan' : null;
   const inline = [!columns.time && row.minutes !== null ? formatMinutes(row.minutes) : null];
 
   return (
@@ -206,7 +211,7 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
               {clocks ? (
                 <>
                   <p className={cn('m-0 text-[length:var(--ds-text-base)] leading-5 tabular-nums', WRAP_TEXT, times && !stale ? 'font-semibold text-[var(--ds-ink)]' : 'font-medium text-[var(--ds-muted)]')}>{times ?? 'Times not given'}</p>
-                  <p className={cn(BODY, WRAP_TEXT, 'm-0 tabular-nums')}>{factsLine([stopsWords(row), runs, ...inline])}</p>
+                  <p className={cn(BODY, WRAP_TEXT, 'm-0 tabular-nums')}>{factsLine([stopsWords(row), runs, ...inline, inPlan])}</p>
                   <h5 className={cn(BODY_QUIET, WRAP_TEXT, 'm-0 font-normal tabular-nums')}>
                     <PlaceName className="font-medium text-[var(--ds-ink)]">{option.name}</PlaceName>
                     {option.flights?.length ? `, ${listed(option.flights)}` : null}
@@ -215,7 +220,7 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
               ) : (
                 <>
                   <h5 className={cn('m-0 text-[length:var(--ds-text-base)] font-semibold leading-5 text-[var(--ds-ink)]', WRAP_TEXT)}><PlaceName>{option.name}</PlaceName></h5>
-                  <p className={cn(QUIET, WRAP_TEXT, 'm-0 tabular-nums')}>{factsLine([named ? null : mode.word, times, stopsWords(row), runs, km, ...inline])}</p>
+                  <p className={cn(QUIET, WRAP_TEXT, 'm-0 tabular-nums')}>{factsLine([named ? null : mode.word, times, stopsWords(row), runs, km, ...inline, inPlan])}</p>
                 </>
               )}
             </div>
@@ -259,7 +264,7 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
               </>
             ) : (
               <>
-                <span className={cn(BODY_QUIET, 'block')}>{within ? 'In the price of the way out' : option.lent ? LENT_WORDS[option.lent].price : 'No price found'}</span>
+                <span className={cn(BODY_QUIET, 'block')}>{within ? withOut : option.lent ? LENT_WORDS[option.lent].price : 'No price found'}</span>
                 {stale ? <NotYours fresh={fresh} /> : null}
               </>
             )}
@@ -318,11 +323,15 @@ const Leg: React.FC<TripSectionProps & { leg: TripLeg; sort: LegSort; open: read
   // A column most ways leave empty is a column of "not found": the few who have the figure say it in their own line.
   const columns: Columns = { time: mostHave(v.rows, timeKnown), price: mostHave(v.rows, priceKnown) };
   const plotted = v.rows.length > 1 && (columns.time || columns.price);
+  // The rest of the board goes by one of these ways. Their own pick says so itself; else the row it is does.
+  const taken = v.rows.length > 1 && board.days.some((d) => d.items.some((i) => i.ref === leg.key)) ? wayTaken(board, leg, edits.picked, edits.hidden)?.key : undefined;
+  const planned = taken && !edits.picked.has(taken) ? taken : undefined;
   // A leg of flights is planned by the clock, so every row starts with it, also to say that it is not given.
   const clocks = v.rows.some((r) => r.option.mode === 'flight' && r.option.departs) && v.rows.every((r) => r.option.mode === 'flight');
   const stale = v.rows.filter((r) => r.stale);
   const allOld = stale.length > 0 && v.rows.every((r) => r.stale || !r.price);
-  const month = view.flight && leg.from === brief.origin?.key && allOld ? view.flight : null;
+  // The fare of the month is a flight's: it says nothing about the bus to the airport.
+  const month = view.flight && leg.kind === 'main' && leg.from === brief.origin?.key && allOld && stale.some((r) => r.option.mode === 'flight') ? view.flight : null;
   const dated = v.rows.map((r) => ({ r, links: legLinks(r.option, leg, view.when, brief) }));
   // The same address on every row is one link, over the list.
   const shared = dated.length > 1 ? dated[0].links.filter((l) => dated.every((d) => d.links.some((x) => x.href === l.href))) : [];
@@ -387,7 +396,7 @@ const Leg: React.FC<TripSectionProps & { leg: TripLeg; sort: LegSort; open: read
           {dated.map(({ r: row, links }) => (
             <Row
               key={row.option.key} row={row} view={v} board={board} edits={edits} links={own(links).filter((l) => l !== freshOf(row, links))} fresh={freshOf(row, links)}
-              columns={columns} clocks={clocks} folds={folds} open={open.includes(row.option.key)} onToggle={() => toggle(row.option.key)}
+              columns={columns} clocks={clocks} folds={folds} planned={planned === row.option.key} open={open.includes(row.option.key)} onToggle={() => toggle(row.option.key)}
             />
           ))}
         </ul>

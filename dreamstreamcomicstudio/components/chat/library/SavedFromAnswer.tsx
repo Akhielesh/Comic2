@@ -49,7 +49,7 @@ export const SavedFromAnswer: React.FC<AnswerWhere & { finds: readonly LibraryRe
     const doc = library.get(id);
     const page = doc?.kept === 'link' ? (doc.pageUrl ?? doc.fileUrl) : undefined;
     if (page) window.open(page, '_blank', 'noopener,noreferrer');
-    else open({ id, chatId: where.chatId });
+    else open({ id, ...(doc ? { title: doc.title } : {}), chatId: where.chatId });
   };
   return (
     <div className={cn('mt-3 flex min-w-0 flex-col gap-2 text-[13px] leading-5', MUTED)}>

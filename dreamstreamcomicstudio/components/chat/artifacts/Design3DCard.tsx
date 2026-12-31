@@ -58,15 +58,15 @@ const Body: React.FC<{ data: Design3DArtifact; compact: boolean }> = ({ data, co
           </div>
           <dl className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-[12px] leading-5">
             <div className="min-w-0">
-              <dt className="text-[11px] leading-4 text-[var(--ds-muted)]">Size</dt>
+              <dt className="text-xs leading-4 text-[var(--ds-muted)]">Size</dt>
               <dd className="tabular-nums text-[var(--ds-ink)] [overflow-wrap:anywhere]">{summary.size}</dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] leading-4 text-[var(--ds-muted)]">Mass</dt>
+              <dt className="text-xs leading-4 text-[var(--ds-muted)]">Mass</dt>
               <dd className="tabular-nums text-[var(--ds-ink)] [overflow-wrap:anywhere]">about {summary.mass}</dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] leading-4 text-[var(--ds-muted)]">Version</dt>
+              <dt className="text-xs leading-4 text-[var(--ds-muted)]">Version</dt>
               <dd className="tabular-nums text-[var(--ds-ink)]">{data.version}</dd>
             </div>
           </dl>
@@ -93,7 +93,7 @@ const Body: React.FC<{ data: Design3DArtifact; compact: boolean }> = ({ data, co
   }
 
   return (
-    <Surface header={header} right={meta} footer={<p className="text-[11px] leading-4 text-[var(--ds-muted)]">{ESTIMATE}</p>}>
+    <Surface header={header} right={meta} footer={<p className="text-xs leading-4 text-[var(--ds-muted)]">{ESTIMATE}</p>}>
       <div className="min-w-0 space-y-3 border-t border-[var(--ds-hairline-soft)] px-3 py-3">
         {data.summary && <p className="text-[13px] leading-5 text-[var(--ds-ink)] [overflow-wrap:anywhere]">{data.summary}</p>}
         <Suspense

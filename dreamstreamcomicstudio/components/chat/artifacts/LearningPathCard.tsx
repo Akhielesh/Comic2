@@ -108,27 +108,29 @@ export const LearningPathCard: React.FC<{ data: LearningPathArtifact }> = ({ dat
   if (compact)
     return (
       <Surface tone="plain">
-        <Glance>
-          <div className="grid gap-2.5">
-            {next ? (
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-                <div className="min-w-0 flex-1 basis-56">
-                  <p className={cn('m-0', WIDGET_LEAD)}><span className="font-semibold">{next.title}</span></p>
-                  <p className={cn('m-0', WIDGET_LABEL)}>{[`${doneCount ? 'Next' : 'First'}, ${KIND[next.kind]?.say.toLowerCase() ?? 'a step'}`, next.minutes ? minutesText(next.minutes) : ''].filter(Boolean).join(', ')}. {whyNext(next, state)}</p>
+        <SurfaceBody>
+          <Glance>
+            <div className="grid gap-2.5">
+              {next ? (
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <p className={cn('m-0', WIDGET_LEAD)}><span className="font-semibold">{next.title}</span></p>
+                    <p className={cn('m-0', WIDGET_LABEL)}>{[`${doneCount ? 'Next' : 'First'}, ${KIND[next.kind]?.say.toLowerCase() ?? 'a step'}`, next.minutes ? minutesText(next.minutes) : ''].filter(Boolean).join(', ')}. {whyNext(next, state)}</p>
+                  </div>
+                  {next.content ? <Button size="sm" aria-expanded={reading} onClick={() => setReading(!reading)}>{reading ? 'Close' : 'Open the lesson'}</Button> : <StepStart step={next} />}
                 </div>
-                {next.content ? <Button size="sm" aria-expanded={reading} onClick={() => setReading(!reading)}>{reading ? 'Close' : 'Open the lesson'}</Button> : <StepStart step={next} />}
+              ) : (
+                <p className={cn('m-0 flex items-start gap-2', WIDGET_LEAD)}><Icon name="certificate" size={20} className={STATUS_INK.healthy} />All {steps.length} steps done. That was {data.title}.</p>
+              )}
+              {next && reading ? <div className={cn('ds-fade-in')}><StepBody step={next} done={false} onDone={() => tick(next.id)} primary /></div> : null}
+              {trail()}
+              <div className="flex flex-wrap items-center justify-between gap-x-4">
+                <GlanceMeta items={[next ? data.title : null, next ? `${doneCount} of ${steps.length} steps` : null, next && minutesLeft !== null ? left : null]} />
+                {next && !next.content ? <WordButton icon="check" onClick={() => tick(next.id)}>I have done it</WordButton> : showAll && next ? <WordButton onClick={showAll}>See the whole plan</WordButton> : null}
               </div>
-            ) : (
-              <p className={cn('m-0 flex items-start gap-2', WIDGET_LEAD)}><Icon name="certificate" size={20} className={STATUS_INK.healthy} />All {steps.length} steps done. That was {data.title}.</p>
-            )}
-            {next && reading ? <div className={cn('ds-fade-in')}><StepBody step={next} done={false} onDone={() => tick(next.id)} primary /></div> : null}
-            {trail()}
-            <div className="flex flex-wrap items-center justify-between gap-x-4">
-              <GlanceMeta items={[next ? data.title : null, next ? `${doneCount} of ${steps.length} steps` : null, next && minutesLeft !== null ? left : null]} />
-              {next && !next.content ? <WordButton icon="check" onClick={() => tick(next.id)}>I have done it</WordButton> : showAll && next ? <WordButton onClick={showAll}>See the whole plan</WordButton> : null}
             </div>
-          </div>
-        </Glance>
+          </Glance>
+        </SurfaceBody>
       </Surface>
     );
 

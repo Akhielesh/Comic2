@@ -1,7 +1,7 @@
 // The files that are open to read, for the whole page: the one on top is on the screen, the ones under it are where Back
 // goes. Small on purpose, because the chat loads it with the page; the reader itself (ReaderWindow.tsx) loads with the
 // first file.
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { claimLibraryItems, OPEN_FILE_EVENT, OPENING_FILE_EVENT, type FileOpening, type OpeningState } from '../../services/reader/openFile';
 import type { FileSource, OpenFile } from '../../services/reader/types';
 
@@ -96,4 +96,16 @@ export const readerStore = {
 };
 
 export const useReaderNow = (): ReaderNow => useSyncExternalStore(readerStore.subscribe, readerStore.now, readerStore.now);
+/**
+ * For a dialog that shows cards: true while a file that was opened from it is being read. A dialog lies over the reader,
+ * and a file opened behind it looks like a button that does nothing, so the dialog makes room. `subject` is what the
+ * dialog shows now.
+ */
+export const useMakesRoom = (subject = ''): boolean => {
+  const { trail } = useReaderNow();
+  const top = trail[trail.length - 1]?.id;
+  const [before, setBefore] = useState({ subject, top });
+  if (before.subject !== subject) setBefore({ subject, top });
+  return before.subject === subject && top !== undefined && top !== before.top;
+};
 export const useOpening = (opening: FileOpening): OpeningState => useSyncExternalStore(opening.subscribe, opening.state, opening.state);

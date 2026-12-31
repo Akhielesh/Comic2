@@ -93,7 +93,9 @@ export const changeSince = (w: Watched, before: Reading | undefined): { text: st
   if (!Number.isFinite(before.v)) return null;
   const was = w.text(before.v!);
   if (was === w.text(w.value)) return { same: true, text: `Still ${was}` };
-  const pct = before.v && w.money ? ` (${(((w.value - before.v) / Math.abs(before.v)) * 100).toLocaleString(undefined, { maximumFractionDigits: 1, signDisplay: 'always' })}%)` : '';
+  const share = before.v && w.money ? Math.round(((w.value - before.v) / Math.abs(before.v)) * 1000) / 10 : 0;
+  // A cent on a large price rounds to nothing: "Up … (+0%)" would contradict itself.
+  const pct = share ? ` (${share.toLocaleString(undefined, { maximumFractionDigits: 1, signDisplay: 'always' })}%)` : '';
   return { same: false, text: `${w.value > before.v! ? 'Up' : 'Down'} from ${was}${pct}` };
 };
 

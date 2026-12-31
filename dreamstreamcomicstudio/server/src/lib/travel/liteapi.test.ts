@@ -97,6 +97,10 @@ describe('prices', () => {
       for (const none of [undefined, null, []]) expect(price(none).taxesListed).toBeUndefined();
     });
   });
+  it('calls one hotel by one', () => {
+    const kind = (hotelType: string) => parseHotel({ data: { ...detail.data, hotelType } })!.kind;
+    expect(['Hotels', 'Guest houses', 'Bed and breakfast', 'Motel'].map(kind)).toEqual(['Hotel', 'Guest house', 'Bed and breakfast', 'Motel']);
+  });
   it('sample data is never an answer', () => {
     expect(parseRates({ ...rates, sandbox: true }, { nights: 4 }, 'x')).toBeNull();
     expect(parseHotel({ ...detail, sandbox: true })).toBeNull();

@@ -105,3 +105,29 @@ describe('ChatMessageView: a reply that ended without an answer', () => {
     expect((within(screen.getByRole('status')).getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('ChatMessageView: an answer the model ended early', () => {
+  const cut = (code: 'MODEL_TIMEOUT' | 'REFUSED'): ChatTurn => ({
+    id: 'turn-1', role: 'assistant', content: 'High tide is at', createdAt: 1, durationMs: 900, model: 'fixture/mid', finishReason: 'cut',
+    attempts: [{ provider: 'p', model: 'fixture/large', modelName: 'Fixture Large', ok: false, code: 'RATE_LIMITED', ms: 20 }, { provider: 'p', model: 'fixture/mid', modelName: 'Fixture Mid', ok: false, code, ms: 900 }]
+  });
+
+  it('names the model that wrote the words, never as one that did not answer', () => {
+    renderTurn(cut('MODEL_TIMEOUT'), { onContinue: () => {} });
+    const line = screen.getByRole('button', { name: /Fixture Mid/ });
+    expect(line.textContent).toMatch(/^Fixture Mid · Fixture Large was too busy · 0\.9 s$/);
+    fireEvent.click(line);
+    expect(screen.getByText(/stopped part-way, 0\.9 s/)).toBeTruthy();
+    expect(screen.getByText('The model stopped part-way.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy();
+  });
+
+  it('a safety stop says so and offers another model, not more of the same', () => {
+    const onFailureAction = vi.fn();
+    renderTurn(cut('REFUSED'), { onContinue: () => {}, onFailureAction });
+    expect(screen.getByText('The model would not write the rest of this. Put it in other words, or ask another model.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a model' }));
+    expect(onFailureAction).toHaveBeenCalledWith('choose-model');
+  });
+});

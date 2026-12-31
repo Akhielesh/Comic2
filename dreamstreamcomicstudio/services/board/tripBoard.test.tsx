@@ -19,7 +19,7 @@ import { memoryStorage, type DatasetStorage } from './datasetStorage';
 import { setBoardSessionUser } from './owner';
 import { PUSH_DELAY_MS, __resetBoardSyncForTests, startBoardSync } from './sync';
 import { resetCloud, storedFor } from './testCloud';
-import { SETTLE_MS, openTripBoard, removeTripsOf, resetTripBoardForTests, saveArrivedTrip, savePicksToTrip, saveTripBoard, settleTripDates, tripBoardFor, tripTile, useTripBoard, useTripSave, type TripBoardState, type TripSaveState } from './tripBoard';
+import { SETTLE_MS, openTripBoard, removeTripsOf, resetTripBoardForTests, saveArrivedTrip, savePicksToTrip, saveTripBoard, settleTripDates, tripBoardFor, tripIdsOn, tripTile, useTripBoard, useTripSave, type TripBoardState, type TripSaveState } from './tripBoard';
 
 const trip = (over: (b: TripBoardData) => void = () => undefined): TripBoardArtifact => {
   const b = sampleTripBoard();
@@ -68,6 +68,8 @@ describe('saving a trip', () => {
     expect(await disk.get(done.id)).toMatchObject({ kind: 'tripboard' });
     expect(tripBoardFor('sample-lisbon')).toMatchObject({ datasetId: done.id, board: { id: done.on } });
     expect(tripBoardFor('another')).toBeNull();
+    expect(tripIdsOn(getDashboard(done.on)!)).toEqual(['sample-lisbon']);
+    expect(tripIdsOn({ tiles: [] })).toEqual([]);
   });
   it('starts on the dates in the question when it had them', async () => {
     const done = await save(trip((b) => { b.brief.start = '2027-05-04'; }));
@@ -118,16 +120,20 @@ describe('saving a trip', () => {
     expect(at.current.lost.picks.map((p) => p.title)).toEqual(['Sample guesthouse in Alfama']);
     expect(getDashboard(on)!.tiles.map((t) => t.tool)).toEqual(['trip_board', 'get_news']);
     expect(getDashboard(on)!.name).toBe('Lisbon, Porto and Braga');
+    // The page says that name in large letters, so the head of the board does not say it again.
+    expect(getDashboard(on)!.tiles[0].label).toBe('Lisbon, Porto and Braga');
 
     // Taken back, the first research is there again with everything on it.
     act(() => void expect(again.undo!()).toBe(true));
     await pass(0);
     expect([rows(id).research.map((r) => r.id), getDashboard(on)!.name, [...at.current.edits.picked]]).toEqual([['sample-run'], 'Lisbon and Porto', ['sight-1', 'stay-1']]);
+    expect(getDashboard(on)!.tiles[0].label).toBe('Lisbon and Porto');
 
     // A name of the person's own is not replaced, and neither is newer research by an older answer.
     updateDashboard(on, { name: 'Our spring trip' });
     again = await save(later((b) => { b.brief.title = 'Something else'; }));
     expect(getDashboard(on)!.name).toBe('Our spring trip');
+    expect(getDashboard(on)!.tiles[0].label).toBe('Something else');
     expect(await saveTripBoard(trip())).toMatchObject({ status: 'older', created: false });
     expect(researchOf(rows(id))!.runId).toBe('run-2');
   });

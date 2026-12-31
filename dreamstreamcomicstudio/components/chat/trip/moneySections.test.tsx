@@ -8,7 +8,7 @@ import { tripView } from '../../../shared/trip/when';
 import { BudgetSection } from './BudgetSection';
 import { NO_EDITS } from './contract';
 import { PriceSection } from './PriceSection';
-import { againstCheapest, basisSentence, fareLinks, fareYear, limitWords } from './priceModel';
+import { againstCheapest, basisSentence, fareLinks, fareYear, limitWords, partInLine } from './priceModel';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -122,6 +122,10 @@ describe('prices by month', () => {
 });
 
 describe('the budget', () => {
+  it('keeps the capital of a town in the middle of what is not counted', () => {
+    expect(['Travel insurance', 'Lisbon to Porto: the fare is not kept'].map(partInLine)).toEqual(['travel insurance', 'Lisbon to Porto: the fare is not kept']);
+  });
+
   it('shows each line with how it was worked out, what moves it, and the total', () => {
     show(BudgetSection);
     const table = screen.getByRole('table', { name: 'What the trip comes to' });

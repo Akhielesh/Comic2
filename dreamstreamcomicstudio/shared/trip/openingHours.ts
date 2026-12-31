@@ -58,9 +58,27 @@ const spansOf = (text: string): OpenSpan[] | null => {
   return out.length ? out.sort((a, b) => a.from - b.from) : null;
 };
 
+const LONG_DAY = /\b(?:(mo)n(?:days?)?|(tu)e(?:s(?:days?)?)?|(we)d(?:nesdays?)?|(th)u(?:r(?:s(?:days?)?)?)?|(fr)i(?:days?)?|(sa)t(?:urdays?)?|(su)n(?:days?)?)\b\.?/gi;
+/** "M" beside a dash, a comma or a time is a day; the "M" of "9AM" and "10:00 M" is not. */
+const LETTER_DAY = /(?<![\w:])([MWF])(?=\s*[-,]|\s+(?:\d|off\b|closed\b))|(?<=(?:Mo|Tu|We|Th|Fr|Sa|Su|M|W|F)\s*[-,]\s*)([MWF])\b/g;
+const HALF_CLOCK = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b\.?/gi;
+/**
+ * The same form out of what travel guides write: "Daily 10:00-16:00", "M-F 9AM-5PM", "10:00-18:00 daily". Only words that
+ * mean one thing are changed; what is left over is still refused below.
+ */
+const inMapForm = (text: string): string =>
+  text
+    .replace(/[–—]/g, '-')
+    .replace(/\bnoon\b/gi, '12:00').replace(/-\s*midnight\b/gi, '-24:00')
+    .replace(HALF_CLOCK, (all, h: string, m: string | undefined, half: string) => (Number(h) < 1 || Number(h) > 12 ? all : `${String((Number(h) % 12) + (/p/i.test(half) ? 12 : 0)).padStart(2, '0')}:${m ?? '00'}`))
+    .replace(LONG_DAY, (all) => all[0].toUpperCase() + all[1].toLowerCase())
+    .replace(LETTER_DAY, (all) => ({ M: 'Mo', W: 'We', F: 'Fr' })[all] ?? all)
+    .replace(/^(?:daily|every day)\b:?/i, 'Mo-Su').replace(/^([\d:,\s-]+?|24 hours),?\s+(?:daily|every day)$/i, 'Mo-Su $1')
+    .replace(/\b(?:24 hours|24h)$/i, '24/7');
+
 /** The week a published text describes, or null when it says more than days and times. */
 export const readOpenWeek = (raw: string | undefined): OpenWeek | null => {
-  const text = raw?.trim().replace(/[–—]/g, '-');
+  const text = inMapForm(raw?.trim().replace(/\.$/, '') ?? '');
   if (!text) return null;
   // "Mo-Fr 09:00-17:00, Sa 10:00-14:00": a comma before a day starts another rule, as a semicolon does.
   const rules = text.replace(NEXT_RULE, '$1;').split(';').map((r) => r.trim()).filter(Boolean);

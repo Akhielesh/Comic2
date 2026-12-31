@@ -29,7 +29,7 @@ interface ReportTabsProps {
 const LevelWord: React.FC<{ report: EngineReport }> = ({ report }) => {
   const level = reportLevel(report);
   return (
-    <span className={cn('flex shrink-0 items-center gap-1 text-[11px] font-medium leading-4', STATUS_INK[LEVEL_STATE[level]])}>
+    <span className={cn('flex shrink-0 items-center gap-1 text-xs font-medium leading-4', STATUS_INK[LEVEL_STATE[level]])}>
       <LevelIcon level={level} className="size-3.5" />
       {LEVEL_WORD[level]}
     </span>
@@ -46,13 +46,13 @@ const Assumptions: React.FC<{ lines: readonly string[] }> = ({ lines }) => {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((v) => !v)}
-        className={cn('flex min-h-7 items-center gap-1 text-[11px] leading-4 text-[var(--ds-muted)] hover:text-[var(--ds-ink)] coarse:min-h-11', RADIUS_CONTROL, FOCUS_RING)}
+        className={cn('flex min-h-7 items-center gap-1 text-xs leading-4 text-[var(--ds-muted)] hover:text-[var(--ds-ink)] coarse:min-h-11', RADIUS_CONTROL, FOCUS_RING)}
       >
         <ChevronRight className={cn('size-3.5 shrink-0 transition-transform duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
         What this takes as given
       </button>
       <Collapse open={open} id={id}>
-        <ul className="list-disc space-y-0.5 pb-1 pl-5 text-[11px] leading-4 text-[var(--ds-muted)]">
+        <ul className="list-disc space-y-0.5 pb-1 pl-5 text-xs leading-4 text-[var(--ds-muted)]">
           {lines.map((a) => (
             <li key={a}>{a}</li>
           ))}
@@ -74,7 +74,7 @@ const Report: React.FC<{ report: EngineReport; tinted: boolean; onTint: (on: boo
         <dl className={cn('grid d3-metrics gap-px overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-hairline)]', RADIUS_CONTROL)}>
           {report.metrics.map((m) => (
             <div key={m.label} className="min-w-0 bg-[var(--ds-surface)] px-2 py-1.5">
-              <dt className="text-[11px] leading-4 text-[var(--ds-muted)]">{m.label}</dt>
+              <dt className="text-xs leading-4 text-[var(--ds-muted)]">{m.label}</dt>
               <dd className="text-[13px] font-medium leading-5 tabular-nums text-[var(--ds-ink)] [overflow-wrap:anywhere]">{m.value}</dd>
             </div>
           ))}
@@ -135,7 +135,7 @@ export const ReportTabs: React.FC<ReportTabsProps> = ({ reports, tab, onTab, tin
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-baseline justify-between gap-2">
                       <span className="min-w-0 truncate text-[12px] font-semibold leading-5 text-[var(--ds-ink)]">{r.label}</span>
-                      <span className={cn('shrink-0 text-[11px] font-medium leading-4', STATUS_INK[LEVEL_STATE[reportLevel(r)]])}>{LEVEL_WORD[reportLevel(r)]}</span>
+                      <span className={cn('shrink-0 text-xs font-medium leading-4', STATUS_INK[LEVEL_STATE[reportLevel(r)]])}>{LEVEL_WORD[reportLevel(r)]}</span>
                     </span>
                     <span className="block text-[12px] leading-5 text-[var(--ds-muted)] [overflow-wrap:anywhere]">{r.headline}</span>
                   </span>

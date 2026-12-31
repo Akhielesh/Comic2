@@ -70,12 +70,19 @@ const FileRow: React.FC<{ connectionId: string; messageId: string; file: EmailAt
     }).then((taken) => {
       if (!taken) void download();
     });
+  const words = (
+    <>
+      <Icon name={iconForFile(name, iconForFile(file.mimeType))} size={20} className={MUTED} />
+      <span className="truncate" dir="auto">{name}</span>
+      {file.size ? <span className={cn('shrink-0', WIDGET_CAPTION)}>{size(file.size)}</span> : null}
+    </>
+  );
+  // Nothing to fetch it by (the mail of a sample): its name, and no button that could only fail.
+  if (!file.attachmentId) return <li className={cn('flex min-h-8 min-w-0 items-center gap-2', WIDGET_BODY)}>{words}</li>;
   return (
     <li className="flex min-w-0 items-center gap-1">
       <button type="button" onClick={open} aria-label={`Open ${name}`} title={name} className={cn('-ms-2 flex min-h-8 min-w-0 items-center gap-2 px-2 text-start can-hover:hover:bg-[var(--ds-hover)] coarse:min-h-11', RADIUS_CONTROL, TRANSITION, FOCUS_RING, WIDGET_BODY)}>
-        <Icon name={iconForFile(name, iconForFile(file.mimeType))} size={20} className={MUTED} />
-        <span className="truncate" dir="auto">{name}</span>
-        {file.size ? <span className={cn('shrink-0', WIDGET_CAPTION)}>{size(file.size)}</span> : null}
+        {words}
       </button>
       <IconButton size="sm" label={`Download ${name}`} disabled={busy} onClick={() => void download()} className={MUTED}>
         <Icon name={busy ? 'loading' : 'download'} size={16} motion={busy ? 'working' : 'none'} />
@@ -133,7 +140,7 @@ const MailBody: React.FC<{ connectionId: string; mail: EmailMessage }> = ({ conn
       ) : (
         <p className={cn('m-0', WIDGET_LABEL)}>{files.length ? 'This mail has no words, only files.' : 'This mail has no words.'}</p>
       )}
-      {files.length ? <ul className="m-0 grid min-w-0 list-none gap-0.5 p-0">{files.map((f) => <FileRow key={f.attachmentId} connectionId={connectionId} messageId={mail.id} file={f} />)}</ul> : null}
+      {files.length ? <ul className="m-0 grid min-w-0 list-none gap-0.5 p-0">{files.map((f, i) => <FileRow key={f.attachmentId || i} connectionId={connectionId} messageId={mail.id} file={f} />)}</ul> : null}
     </div>
   );
 };

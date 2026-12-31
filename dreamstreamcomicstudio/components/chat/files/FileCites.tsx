@@ -1,8 +1,8 @@
 // The files of the open chat, for the marks in its answers: a mark shows the passage it stands on and opens the reader
 // there. Only for a file this chat really has, at a page or a heading it really has; anything else stays plain words.
-import React, { useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { broughtBack, handOf, handChanges, onHand } from '../../../services/chatFiles/hand';
-import { asWritten, placesCited, wordsBehind, type Citable, type FoundPlace } from '../../../services/chatFiles/cites';
+import { asWritten, citedUnread, placesCited, wordsBehind, type Citable, type FoundPlace } from '../../../services/chatFiles/cites';
 import { filesIn } from '../../../services/chatFiles/send';
 import type { ChatAttachment, ChatTurn } from '../../../services/chatStorage';
 import { referencesAtHand } from '../../../services/library/reference';
@@ -32,10 +32,14 @@ interface CitedFile extends Citable {
 const numberedOf = (kind: string | undefined, steps: ChatFileSteps | undefined): Citable['numbered'] =>
   steps && (kind === 'pdf' || kind === 'slides') ? { mark: kind === 'pdf' ? 'p' : 's', count: steps.count } : undefined;
 
+const kindByPlace = (at: string | undefined): 'pdf' | 'slides' | undefined => (at?.startsWith('p:') ? 'pdf' : at?.startsWith('s:') ? 'slides' : undefined);
+
 const fromMessages = (turns: readonly ChatTurn[], chatId: string): CitedFile[] =>
   filesIn(turns).map(({ key, name, attachment, turnId }) => {
-    const read = attachment.file?.read;
-    const numbered = numberedOf(attachment.file?.kind, read?.steps);
+    // A file sent before messages kept what was read of it: how many pages it has comes with its words.
+    const here = attachment.file ? undefined : handOf(key);
+    const read = attachment.file?.read ?? here?.read;
+    const numbered = numberedOf(attachment.file?.kind ?? kindByPlace(here?.words.sections[0]?.at), read?.steps);
     return {
       name,
       label: read?.label ?? 'File',
@@ -61,7 +65,7 @@ const fromLibrary = (turns: readonly ChatTurn[], chatId: string): CitedFile[] =>
       bring: () => undefined,
       open: ({ at, show }) =>
         void openInReader({ name: doc.title, source: { from: 'library', itemId: doc.id }, at, chatId, ...(show ? { show } : {}) }).then((taken) => {
-          if (!taken) requestOpenItem({ id: doc.id, at, chatId });
+          if (!taken) requestOpenItem({ id: doc.id, title: doc.title, at, chatId });
         })
     };
   });
@@ -146,7 +150,6 @@ const Mark: React.FC<{ place: FoundPlace<CitedFile>; named: boolean }> = ({ plac
           type="button"
           data-source-mark=""
           data-file-mark={at}
-          aria-label={`Open ${file.name}, ${label}`}
           onPointerEnter={file.bring}
           onFocus={(e) => {
             file.bring();
@@ -160,7 +163,8 @@ const Mark: React.FC<{ place: FoundPlace<CitedFile>; named: boolean }> = ({ plac
           }}
           className={TILE}
         >
-          <span className="block max-w-[32ch] truncate">{named ? `${shortName(file.name)}, ${said}` : said}</span>
+          <span className="sr-only select-none">{`Open ${file.name}, ${label}`}</span>
+          <span aria-hidden="true" className="block max-w-[32ch] truncate">{named ? `${shortName(file.name)}, ${said}` : said}</span>
         </button>
       )}
     </HoverPanel>
@@ -192,6 +196,10 @@ export const FileCitesProvider: React.FC<{ chatId?: string; turns: readonly Chat
       const at = useSyncExternalStore(onHand, handChanges, handChanges);
       const all = files(at);
       const places = useMemo(() => placesCited(words, all), [words, all]);
+      // An older file of the chat: the mark is there as soon as its words are.
+      useEffect(() => {
+        if (!places.length) citedUnread(words, files(handChanges())).forEach((f) => f.bring());
+      }, [places.length, words]);
       if (!places.length) return <>{written}</>;
       const named = new Set(all.map((f) => f.name)).size > 1;
       return <>{places.map((p, i) => <Mark key={`${p.file.name}|${p.at}|${i}`} place={p} named={named} />)}</>;

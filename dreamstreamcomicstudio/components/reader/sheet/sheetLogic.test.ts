@@ -6,6 +6,7 @@ import { readTables } from '../../../packages/platform-read/src/readTables';
 import { makeBook, NUMBERS, rowsOf } from '../../../packages/platform-read/src/sheets.testkit';
 import type { FindHit } from '../../../services/reader/types';
 import { Axis, MOST_PIXELS, Track } from './axis';
+import { rowBoxes } from './cellBoxes';
 import { findCells } from './findCells';
 import { contrast, groundOf, inkOn, paint, toRgb, type Rgb } from './inks';
 import { moveBy, selectAll } from './keys';
@@ -56,6 +57,20 @@ describe('a sheet laid out', () => {
     const open = lay(s, { revealed: true }, false);
     expect(open.columns.size(1) && open.rows.size(1)).toBeTruthy();
     expect(sheetNotes(l, { left: [], broken: null, revealed: false }).map((n) => n.say)).toContain('The file hides 1 row and 1 column here.');
+  });
+});
+
+describe('formulas the file holds no result for', () => {
+  it('each keep to their own cell when they stand side by side, and run on over empty ones', () => {
+    const cell = (at: string, words: string): string => `<c r="${at}"><f>${words}</f></c>`;
+    const long = 'SUM(A1:A100)+SUM(B1:B100)+SUM(C1:C100)';
+    const s = sheet(`<sheetData><row r="1">${cell('A1', long)}${cell('B1', long)}${cell('D1', long)}</row></sheetData>`);
+    const layout = lay(s, { widths: new Map([[0, 60], [1, 60], [2, 60], [3, 60]]) }, false);
+    const [a, b] = rowBoxes({ layout, night: false, measure: measureWith('sans-serif') }, 0, 0, 3);
+    expect([a.unworked, a.text]).toEqual([true, `=${long}`]);
+    expect(a.spill).toBeUndefined();
+    // Over the empty third column, and no further than the fourth, which has a formula of its own.
+    expect(b.spill && b.spill.start + b.spill.width).toBe(layout.columns.start(3));
   });
 });
 

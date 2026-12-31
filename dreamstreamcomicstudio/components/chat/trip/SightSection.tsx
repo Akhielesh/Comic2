@@ -2,6 +2,7 @@
 // to book. A booking date is shown only when a source says how long before.
 import React, { useMemo } from 'react';
 import { CalendarClock } from 'lucide-react';
+import { entersFree } from '../../../shared/trip/free';
 import type { TripBoardData, TripSight, TripWhen } from '../../../shared/trip/types';
 import { endOf } from '../../../shared/trip/when';
 import { cn } from '../../../lib/utils';
@@ -101,7 +102,7 @@ export const SightSection: React.FC<TripSectionProps> = ({ board, view, edits, m
                         </>}
                         points={sight.pros.length || sight.cons.length ? <Points pros={sight.pros} cons={sight.cons} heads={HEADS} sources={sources} /> : null}
                         facts={<Facts rows={[
-                          { label: 'Ticket', value: sight.price ? <PriceFigure price={sight.price} sources={sources} board={board} /> : priced ? <NotFound /> : null },
+                          { label: 'Ticket', value: sight.price ? <PriceFigure price={sight.price} sources={sources} board={board} /> : entersFree(sight) ? <span className="text-[length:var(--ds-text-base)] font-semibold">Free</span> : priced ? <NotFound /> : null },
                           { label: 'Time needed', value: sight.minutes ? <span className="text-[length:var(--ds-text-base)] font-semibold tabular-nums">{formatMinutes(sight.minutes)}</span> : timed ? <NotFound>Not known</NotFound> : null },
                           { label: 'Distance', value: away ? <AwayLine away={away} /> : placed ? <NotFound>Not known</NotFound> : null }
                         ]} />}
@@ -117,7 +118,7 @@ export const SightSection: React.FC<TripSectionProps> = ({ board, view, edits, m
       </PhotoSet>
       {more ? <TextButton className="mt-1" onClick={showAll}>{`Show ${more} more`}</TextButton> : null}
       <PutAway items={board.sights} edits={edits}>
-        <span className={cn(QUIET, WRAP_TEXT, 'leading-5')}>{[lackWords(kept, [{ what: 'ticket price', has: (s) => s.price }, { what: 'opening time', has: (s) => s.hours }, { what: 'visiting time', has: (s) => s.minutes }]), placed ? 'Distances are in a straight line.' : null].filter(Boolean).join(' ')}</span>
+        <span className={cn(QUIET, WRAP_TEXT, 'leading-5')}>{[lackWords(kept, [{ what: 'ticket price', has: (s) => s.price || entersFree(s) }, { what: 'opening time', has: (s) => s.hours }, { what: 'visiting time', has: (s) => s.minutes }]), placed ? 'Distances are in a straight line.' : null].filter(Boolean).join(' ')}</span>
         <RateNote prices={kept.map((s) => s.price)} board={board} />
         <AskMore words="Find more to see" text={`Find more to see for my trip "${brief.title}"${stop !== 'all' && canFilter ? ` in ${placeName(brief, stop) ?? 'the same towns'}` : ''}. Keep what I have.`} />
       </PutAway>

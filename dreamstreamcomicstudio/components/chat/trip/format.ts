@@ -186,3 +186,6 @@ export const formatMonth = (month: string, style: 'long' | 'short' = 'long', yea
   if (!m) return month;
   return write(`${m[1] ?? '2000'}-${m[2]}-15`, { month: style, ...(year && m[1] ? { year: 'numeric' } : {}) });
 };
+
+/** "Lisbon, Porto and Faro". */
+export const inWords = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);

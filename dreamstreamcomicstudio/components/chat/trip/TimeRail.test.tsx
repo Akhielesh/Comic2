@@ -116,7 +116,7 @@ describe('what the slider says', () => {
     show((b) => {
       b.climate = [];
     });
-    expect(screen.getAllByText('no records found').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('not known').length).toBeGreaterThan(0);
     expect(document.querySelector('[data-lane="day"]')).toBeNull();
     expect(mover().getAttribute('aria-valuetext')).not.toContain('degrees');
   });
@@ -262,6 +262,18 @@ describe('moving it by word', () => {
     expect(screen.getByText('Choose a day from Mar 1, 2027 to Oct 30, 2027')).toBeInTheDocument();
   });
 
+  it.each([['2027-03', 'March', 'The lowest month is March'], ['2027-05', 'May', 'May is the lowest month too']])('does not call %s the cheapest when the fare found for their own days is lower', (month, _name, says) => {
+    show((board) => {
+      board.monthPrices.filter((m) => m.what === 'flight').forEach((m) => { m.low = m.month === month ? 520 : 900; if (m.high) m.high = 950; });
+      const flight = board.legs.find((l) => l.kind === 'main' && l.from === board.brief.origin!.key)!.options.find((o) => o.mode === 'flight')!;
+      flight.price = { low: 480, currency: 'USD', per: 'person', basis: 'live', covers: 'round trip', when: '2027-05-10', src: flight.src };
+    });
+    const list = screen.getByRole('list', { name: 'Dates worth looking at' });
+    expect(within(list).queryByRole('button', { name: /Cheapest month/ })).toBeNull();
+    expect(within(list).getByText('Your dates have the lowest fare, from $480')).toBeInTheDocument();
+    expect(within(list).getByText(`${says}, from $520, reported`)).toBeInTheDocument();
+  });
+
   it('says what each suggestion is based on, and goes there', () => {
     show();
     const list = screen.getByRole('list', { name: 'Dates worth looking at' });
@@ -275,6 +287,18 @@ describe('moving it by word', () => {
     fireEvent.click(cheap);
     expect(last()).toEqual({ start: '2027-03-10', nights: 6 });
     expect(document.querySelector('[data-slice="ghost"]')).toBeNull();
+  });
+
+  it('says that a better week is weighed by past years when their own days have a forecast', () => {
+    show((b) => { b.forecast = Array.from({ length: 7 }, (_, i) => ({ placeKey: 'lisbon', date: `2027-05-${10 + i}`, highC: 30, lowC: 20, rainChance: 5, src: [b.sources[0].key] })); });
+    expect(screen.getByRole('button', { name: /^Better weather/ }).textContent).toMatch(/In past years: rain on 1 day in \d+, not 1 day in \d+, highs of/);
+  });
+
+  it('never calls their dates among the best when only no week is clearly better', () => {
+    // Every week of the year rains as often as the wettest one, which the weather section says of their dates too.
+    show((b) => b.climate.forEach((c) => { c.weeks = c.weeks.map(() => c.weeks[0]).map((w, i) => ({ ...w, week: c.weeks[i].week })); }));
+    const row = screen.getByText('No week of these months has clearly better weather').closest('li')!;
+    expect(row.textContent).toMatch(/Your dates: highs of \d+ to \d+°, rain on/);
   });
 
   it('goes to a date on the calendar, and the arrows walk along it', () => {

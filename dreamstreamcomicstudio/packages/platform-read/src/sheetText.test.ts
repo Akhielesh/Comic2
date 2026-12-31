@@ -156,6 +156,15 @@ describe('the words of a sheet for the assistant', () => {
     expect(all).toContain('- A1:A4 "North"');
   });
 
+  it('does not call a column of formulas empty when the file holds no results for them', () => {
+    const line = (r: number): string => `<row r="${r}"><c r="A${r}"><v>${r}</v></c><c r="B${r}"><f>A${r}*2</f></c>${r === 2 ? '<c r="C2"><v>7</v></c>' : `<c r="C${r}"><f>A${r}+1</f></c>`}</row>`;
+    const s = sheet(`<sheetData><row r="1">${['Fee', 'Twice', 'More'].map((w, c) => `<c r="${'ABC'[c]}1" t="inlineStr"><is><t>${w}</t></is></c>`).join('')}</row>${[2, 3, 4].map(line).join('')}</sheetData>`);
+    const words = cellsContext(s, { row: 1, column: 0, rows: 3, columns: 3 }, shapeOf(s, {}));
+    expect(words).toContain('B "Twice": 3 formulas without a result in the file');
+    expect(words).toMatch(/C "More": numbers from 7 to 7, .*2 formulas without a result in the file$/m);
+    expect(words).not.toContain('empty');
+  });
+
   it('gives a few cells their column, their row and what stands around them', () => {
     const s = csv('shop,cost\nNorth,4\nSouth,6\nWest,9\n');
     const words = cellsContext(s, { row: 2, column: 1, rows: 1, columns: 1 }, shapeOf(s, { csv: true }));

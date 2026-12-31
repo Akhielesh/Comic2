@@ -138,13 +138,15 @@ export interface RefreshArtifactResult {
 
 export const refreshArtifact = async (
   tool: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  /** `asked`: the person pressed "Try again", so a source the server leaves alone for a while is asked all the same. */
+  opts: { asked?: boolean } = {}
 ): Promise<RefreshArtifactResult> => {
   const { gatherClientContext } = await import('./clientContext');
   const clientContext = await gatherClientContext().catch(() => undefined);
-  return post<{ tool: string; args: Record<string, unknown>; clientContext?: unknown }, RefreshArtifactResult>(
+  return post<{ tool: string; args: Record<string, unknown>; clientContext?: unknown; asked?: true }, RefreshArtifactResult>(
     '/api/chat/tool-refresh',
-    { tool, args, ...(clientContext ? { clientContext } : {}) }
+    { tool, args, ...(clientContext ? { clientContext } : {}), ...(opts.asked ? { asked: true as const } : {}) }
   );
 };
 

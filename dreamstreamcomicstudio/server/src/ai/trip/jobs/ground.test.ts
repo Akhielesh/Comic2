@@ -199,6 +199,15 @@ describe('Cusco to Aguas Calientes, read off pages', () => {
     expect(r.state).toBe('partial');
   });
 
+  it('does not call a guide unread that was read and names no way', async () => {
+    svc.fetchGuide.mockImplementation(async (p: { name: string }) => (p.name === 'Cusco' ? guide('Cusco', { Intro: 'Cusco is a city in Peru.', 'Get around': 'The centre is hilly and the air is thin, so take the first day slowly.' }) : null));
+    const { env } = makeEnv(brief(), { items: [] });
+    const text = (r: Awaited<ReturnType<typeof groundJob.run>>, town: string) => r.patch.gaps!.find((g) => g.key === `ground-in-${town}-gap`)!.text;
+    const r = await groundJob.run(env);
+    expect(text(r, 'cusco')).toBe('The guide to Cusco was read, but it names no way of getting around clearly enough to show.');
+    expect(text(r, 'aguas')).toBe('No guide could be read about getting around Aguas Calientes.');
+  });
+
   it('puts what they like first and leaves out what they refuse', async () => {
     svc.roadTimes.mockImplementation(async (m: string, pairs: unknown[]) => pairs.map(() => (m === 'drive' ? { minutes: 300, km: 200, offKm: 0 } : null)));
     const liked = legOf((await read(brief({ prefer: ['car'] }))).r, 'ground-cusco-aguas');
@@ -330,6 +339,8 @@ describe('Google Routes', () => {
     expect(train.minutesBasis).toBe('reported');
     expect(train.price!.basis).toBe('reported');
     expect(words(train.cons)).toEqual(['Typical schedule, read for Thu 1 Apr 2027']);
+    // A fare that is the same any day is not "not your dates".
+    expect(train.price!.when).toBeUndefined();
   });
   it('says how often it runs only for the hours it was asked about', async () => {
     svc.googleTransit.mockResolvedValue([{ minutes: 260, rides: [{ ...ride, everyMinutes: 10 }] }]);

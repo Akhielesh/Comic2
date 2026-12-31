@@ -87,6 +87,9 @@ describe('the chip by the model', () => {
     render(<Studio />);
     expect(shown()).toBe('62%left');
     expect(chip()).toHaveAccessibleName('DreamStream usage, 62% left. See all sources');
+    // The side panel is narrow: a short name there, the whole one for a screen reader.
+    const side = within(screen.getByRole('navigation', { name: 'Side' })).getByRole('button', { name: 'DreamStream usage, 62% left. See all sources' });
+    expect([...side.querySelectorAll('[aria-hidden]')].map((n) => n.textContent)).toEqual(expect.arrayContaining(['Usage', '62% left']));
     expect(document.body.textContent).not.toMatch(/\$/);
     expect(mocks.check).not.toHaveBeenCalled();
   });

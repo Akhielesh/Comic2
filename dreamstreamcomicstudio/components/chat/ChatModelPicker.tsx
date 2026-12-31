@@ -263,8 +263,9 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="space-y-3 pb-3">
+    // On a phone held sideways the search and the filters would leave room for one model: there all of it scrolls together.
+    <div className="flex min-h-0 flex-1 flex-col compact-h:-mx-3 compact-h:block compact-h:overflow-y-auto compact-h:overscroll-contain compact-h:px-3">
+      <div className="space-y-3 pb-3 compact-h:pt-1">
         <SearchField value={query} onChange={setQuery} label="Search models" placeholder="Search by name, or say what you want to do" />
         <div className="flex min-w-0 items-center gap-2">
           <FilterChips<Facet> value={facet} onChange={setFacet} options={anyWorking ? FACETS : FACETS.filter((f) => f.value !== 'working')} label="Filter models" scroll />
@@ -279,7 +280,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
         </div>
       </div>
 
-      <div className="-mx-3 min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-3" data-model-list="">
+      <div className="-mx-3 min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-3 compact-h:overflow-visible" data-model-list="">
         {troubled.length ? (
           <p role="status" className={cn('mx-3 flex items-start gap-2 px-3 py-2 text-[length:var(--ds-text-sm)] leading-5', HAIRLINE, RADIUS_PANEL, INK)}>
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />

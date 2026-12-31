@@ -150,11 +150,13 @@ export const SheetPane: React.FC<SheetPaneProps> = ({ doc, start, zoom: given, a
   const askedCell = useRef(false);
   /** A press on something beside the cells (a tab, a column's menu, a figure) does not bring the menu of the marked ones back. */
   const beside = useRef(false);
-  const now = useRef({ sheet, layout, selection, at, choices, sheets, csv, doc });
-  now.current = { sheet, layout, selection, at, choices, sheets, csv, doc };
+  const now = useRef({ sheet, layout, selection, at, choices, sheets, csv, doc, width: size.width });
+  now.current = { sheet, layout, selection, at, choices, sheets, csv, doc, width: size.width };
   // Once it is gone, nothing in it is marked any more.
   useEffect(() => () => void (now.current = { ...now.current, selection: null }), []);
   const target = useRef<Target | null>(null);
+  /** The cell somebody was taken to: it stays in view until they look around on their own. */
+  const brought = useRef<{ line: number; column: number } | null>(null);
 
   const place = useCallback((s: SheetCells, area: Area): ReaderPlace => (placeOf ? placeOf(s, area) : { in: 'cells', sheet: s.name, range: areaName(area) }), [placeOf]);
   const where = useCallback(
@@ -176,6 +178,8 @@ export const SheetPane: React.FC<SheetPaneProps> = ({ doc, start, zoom: given, a
     const n = now.current;
     const s = to && n.sheets[to.sheet];
     if (!to || !s || n.at !== to.sheet) return;
+    // Drawn once before its width is known: a column at the far side would seem to be in view.
+    if (scroller.current?.clientWidth && scroller.current.clientWidth !== n.width) return;
     const { area } = to;
     if (area.row >= s.rows && !s.foot && n.doc.book.state.at === 'reading') return;
     const row = Math.min(area.row, Math.max(0, s.rows - 1));
@@ -192,13 +196,19 @@ export const SheetPane: React.FC<SheetPaneProps> = ({ doc, start, zoom: given, a
       change(to.sheet, { selection: { line, column, toLine: Math.max(line, lastLine), toColumn: Math.max(column, lastColumn), ...whole } });
     }
     grid.current?.reveal(line, column, { align: to.align, smooth: to.mark });
+    brought.current = to.mark ? { line, column } : null;
   }, [change]);
   useLayoutEffect(settle);
+  // What stands under the sheet (a note, the value of the cell) comes a moment after the cell and takes room away.
+  useLayoutEffect(() => {
+    if (brought.current) grid.current?.reveal(brought.current.line, brought.current.column);
+  }, [size.width, size.height, bar.pad]);
 
   const show = useCallback((index: number): void => {
     const el = scroller.current;
     const n = now.current;
     if (index === n.at) return;
+    brought.current = null;
     if (el) change(n.at, { scroll: { top: el.scrollTop, left: el.scrollLeft } });
     askedCell.current = false;
     setAt(index);
@@ -229,7 +239,7 @@ export const SheetPane: React.FC<SheetPaneProps> = ({ doc, start, zoom: given, a
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const own0 = (): void => void (target.current = null);
+    const own0 = (): void => void (target.current = brought.current = null);
     for (const kind of ['pointerdown', 'wheel', 'touchstart'] as const) el.addEventListener(kind, own0, { passive: true });
     return () => {
       for (const kind of ['pointerdown', 'wheel', 'touchstart'] as const) el.removeEventListener(kind, own0);
@@ -241,6 +251,7 @@ export const SheetPane: React.FC<SheetPaneProps> = ({ doc, start, zoom: given, a
   const mark = useCallback(
     (next: Selection, done: boolean): void => {
       askedCell.current = beside.current = false;
+      brought.current = null;
       setSettled(done);
       change(now.current.at, { selection: next });
       if (done) queueMicrotask(onSelect);

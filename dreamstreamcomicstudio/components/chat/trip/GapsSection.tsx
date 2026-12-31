@@ -4,7 +4,7 @@ import { TRIP_SECTIONS, type TripSectionKey } from '../../../shared/trip/types';
 import { cn } from '../../../lib/utils';
 import { WRAP_TEXT } from '../studioDesign';
 import type { TripSectionProps } from './contract';
-import { gapHome, gapLinks, gapsInOrder } from './listModel';
+import { gapLinks, gapsAtEnd, gapsInOrder } from './listModel';
 import { BODY, Links, LIST, Section, SMALL_HEAD } from './listParts';
 
 const WORDS: Record<TripSectionKey, string> = {
@@ -13,8 +13,7 @@ const WORDS: Record<TripSectionKey, string> = {
 };
 
 export const GapsSection: React.FC<TripSectionProps> = ({ board, view }) => {
-  // A gap about one town stands with that town, in its own part of the board.
-  const gaps = gapsInOrder(board.gaps.filter((g) => !gapHome(g, board)), TRIP_SECTIONS);
+  const gaps = gapsInOrder(gapsAtEnd(board), TRIP_SECTIONS);
   if (!gaps.length) return null;
   return (
     <Section name="gaps" title="What we could not find" said="Nothing was guessed to fill these. The links open on your dates where the site allows it.">

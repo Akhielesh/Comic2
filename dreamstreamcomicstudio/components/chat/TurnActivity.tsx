@@ -9,7 +9,7 @@ import { getTurnLive, subscribeTurnLive, type TurnLive } from '../../services/ch
 import { attemptWords } from '../../services/chatErrors';
 import type { ChatAttempt } from '../../shared/chatStream';
 import { sameModel } from '../../shared/modelIdentity';
-import { aboutDuration, answeredBy, answerTime, deriveTurnStage, liveStepsOf, receiptStepsOf, switchWords, type ReceiptStep, type ToolIcon } from './turnStage';
+import { aboutDuration, answeredBy, answerTime, deriveTurnStage, liveStepsOf, receiptStepsOf, switchWords, writerOf, type ReceiptStep, type ToolIcon } from './turnStage';
 import { announce } from '../ds/announce';
 import { Collapse } from '../ds/Collapse';
 import { LiveDot } from '../ds/LiveDot';
@@ -59,11 +59,12 @@ const StepRow: React.FC<{ step: ReceiptStep }> = ({ step }) => {
   );
 };
 
-const AttemptRow: React.FC<{ attempt: ChatAttempt }> = ({ attempt }) => (
+/** `ended`: this one wrote the words on screen, and what ended them early. */
+const AttemptRow: React.FC<{ attempt: ChatAttempt; ended?: string }> = ({ attempt, ended }) => (
   <li className="flex items-baseline justify-between gap-3 py-1">
     <span className={cn('font-medium', INK, CLIP_TEXT)}>{attempt.modelName || prettyModelLabel(attempt.model)}</span>
     <span className="shrink-0 tabular-nums">
-      {attempt.ok ? 'answered' : attemptWords(attempt.code)}, {answerTime(attempt.ok && attempt.ttftMs ? attempt.ttftMs : attempt.ms)}
+      {attempt.ok ? 'answered' : ended ?? attemptWords(attempt.code)}, {answerTime(attempt.ok && attempt.ttftMs ? attempt.ttftMs : attempt.ms)}
       {attempt.ok && attempt.ttftMs ? ' to first words' : ''}
     </span>
   </li>
@@ -76,7 +77,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </section>
 );
 
-type ActivityTurn = Pick<ChatTurn, 'id' | 'role' | 'startedAt' | 'durationMs' | 'model' | 'requestedModel' | 'reasoning' | 'citations' | 'toolEvents' | 'activity' | 'attempts' | 'stopped'>;
+type ActivityTurn = Pick<ChatTurn, 'id' | 'role' | 'startedAt' | 'durationMs' | 'model' | 'requestedModel' | 'reasoning' | 'citations' | 'toolEvents' | 'activity' | 'attempts' | 'stopped'> & Partial<Pick<ChatTurn, 'content' | 'partial'>>;
 
 interface TurnActivityProps {
   turn: ActivityTurn;
@@ -92,7 +93,8 @@ const nameOf = (id: string | undefined): string => (id ? prettyModelLabel(id) : 
 const receiptParts = (turn: ActivityTurn, steps: readonly ReceiptStep[]): string[] => {
   const parts: string[] = [];
   const model = answeredBy(turn);
-  const lost = turn.attempts?.find((a) => !a.ok);
+  const writer = writerOf(turn);
+  const lost = turn.attempts?.find((a) => !a.ok && a !== writer);
   if (model) parts.push(model);
   if (lost && model) parts.push(switchWords(lost.modelName || nameOf(lost.model), lost.code));
   else if (model && turn.model && turn.requestedModel && !sameModel(turn.requestedModel, turn.model)) parts.push(`asked for ${nameOf(turn.requestedModel)}`);
@@ -118,25 +120,28 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
   // One voice for the whole turn: each new stage once, and the end. Never the ticking seconds.
   const spoken = useRef<string | null>(null);
   const stageKey = stage?.key ?? null;
+  // A stopped turn says so on its own a moment after the writing ended (answerRun.ts toStoppedTurn).
+  const ending = stageKey ? null : turn.stopped ? 'You stopped this answer' : typeof turn.durationMs === 'number' ? 'Answer ready' : null;
   useEffect(() => {
     if (stage && stageKey && stageKey !== spoken.current) {
       const first = spoken.current === null;
       spoken.current = stageKey;
       if (!first || stageKey !== 'preparing') announce(stage.text);
-    } else if (!stageKey && spoken.current !== null) {
+    } else if (ending && spoken.current !== null) {
       spoken.current = null;
-      if (typeof turn.durationMs === 'number') announce('Answer ready');
+      announce(ending);
     }
     // The words belong to the key: only a new stage speaks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stageKey]);
+  }, [stageKey, ending]);
 
   const steps = useMemo(
     () => (generating ? liveStepsOf(turn.activity) : turn.toolEvents?.length ? receiptStepsOf(turn.toolEvents) : liveStepsOf(turn.activity)),
     [generating, turn.activity, turn.toolEvents]
   );
   const attempts = generating ? live?.attempts : turn.attempts;
-  const showAttempts = (attempts?.length ?? 0) > 1 || Boolean(attempts?.some((a) => !a.ok));
+  const writer = generating ? undefined : writerOf(turn);
+  const showAttempts = (attempts?.length ?? 0) > 1 || Boolean(attempts?.some((a) => !a.ok && a !== writer));
   const hasDetails = steps.length > 0 || Boolean(turn.reasoning) || showAttempts;
 
   const parts = generating ? [] : receiptParts(turn, steps);
@@ -192,7 +197,7 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
             ) : null}
             {showAttempts && attempts ? (
               <Section title="Models asked">
-                <ul>{attempts.map((a, i) => <AttemptRow key={`${a.model}-${i}`} attempt={a} />)}</ul>
+                <ul>{attempts.map((a, i) => <AttemptRow key={`${a.model}-${i}`} attempt={a} ended={a === writer ? (turn.stopped ? 'stopped by you' : 'stopped part-way') : undefined} />)}</ul>
               </Section>
             ) : null}
             {turn.reasoning ? (

@@ -144,6 +144,7 @@ import { spokenModelName } from '../../../shared/modelIdentity.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import type { LimitExceededDetails } from '../../../shared/types/billing.js';
 import { logger } from '../lib/logger.js';
+import { askedByPerson } from '../lib/providerRest.js';
 import {
   CLIENT_MEMORY_HEADING,
   connectedAccountsWithheldNote,
@@ -3189,7 +3190,7 @@ export const chatPublicRouter = Router();
 // No model round-trip, no billing reservation — these are keyless data tools.
 const REFRESHABLE = new Set<string>(REFRESHABLE_TOOLS);
 chatPublicRouter.post('/tool-refresh', async (req, res) => {
-  const body = (req.body ?? {}) as { tool?: unknown; args?: unknown; clientContext?: unknown };
+  const body = (req.body ?? {}) as { tool?: unknown; args?: unknown; clientContext?: unknown; asked?: unknown };
   const tool = typeof body.tool === 'string' ? body.tool : '';
   if (!REFRESHABLE.has(tool)) {
     return res.status(400).json({ error: { message: 'This widget cannot be refreshed.' } });
@@ -3209,7 +3210,9 @@ chatPublicRouter.post('/tool-refresh', async (req, res) => {
   if (!impl) return res.status(400).json({ error: { message: 'Tool unavailable.' } });
   try {
     const signal = AbortSignal.timeout(20_000);
-    const out = await impl.execute(args, signal);
+    // `asked`: the person pressed "Try again", so a source that rests after its failures is really asked.
+    const read = () => impl.execute(args, signal);
+    const out = await (body.asked === true ? askedByPerson(read) : read());
     res.json({
       artifacts: (out.artifacts ?? []).map((a) => ({ ...a, origin: { tool, args } })),
       asOf: new Date().toISOString(),

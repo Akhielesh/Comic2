@@ -13,6 +13,8 @@ const make = (change?: (b: TripBoardData) => void): TripBoardData => {
   return b;
 };
 const plan = (start: string, nights = 6, b = make(), edits: Partial<typeof NO_EDITS> = {}) => dayPlan(b, tripView(b, { start, nights }), { ...NO_EDITS, ...edits });
+/** The flight the plan goes by lands at ten in the morning. */
+const tenOClock = (b: TripBoardData) => { b.legs[0].options[1].arrives = '2027-06-29T10:00'; };
 const days = (rows: DayRow[]): DayView[] => rows.flatMap((r) => (r.kind === 'day' ? [r.day] : []));
 
 describe('the plan on real dates', () => {
@@ -67,6 +69,29 @@ describe('the plan on real dates', () => {
     expect(days(plan('2027-05-10', 6, make(), { picked: new Set(['bus']) }).rows)[4].items[0].option?.key).toBe('bus');
   });
 
+  it('names the place to stay they picked, and no way that was measured from another one', () => {
+    const NOTE = 'One place to stay here. Pick another and the plan still holds.';
+    const board = make((b) => {
+      const [own] = b.stays.filter((s) => s.placeKey === 'lisbon');
+      b.stays.push({ ...own, key: 'stay-other', name: 'Other sample hotel' });
+      b.days[1].items = [
+        { key: 'a', part: 'morning', kind: 'stay', ref: own.key, title: own.name, note: NOTE },
+        { key: 'b', part: 'morning', kind: 'sight', ref: 'sight-1', title: 'Belém Tower', hop: { mode: 'car', minutes: 18, km: 7.4 } },
+        { key: 'c', part: 'midday', kind: 'food', ref: 'food-1', title: 'Lunch', hop: { mode: 'walk', minutes: 6, km: 0.4 } }
+      ];
+    });
+    const own = board.days[1].items[0].ref!;
+    const of = (picked: string[]) => days(plan('2027-05-10', 6, board, { picked: new Set(picked) }).rows)[1].items.map((i) => ({ key: i.key, title: i.title, note: i.note, hop: i.item.hop?.minutes }));
+    expect(of([])[0]).toMatchObject({ key: own, note: NOTE });
+    expect(of([])[1].hop).toBe(18);
+    const [bed, tower, lunch] = of(['stay-other']);
+    expect(bed).toEqual({ key: 'stay-other', title: 'Other sample hotel', note: undefined, hop: undefined });
+    expect([tower.hop, lunch.hop]).toEqual([undefined, 6]);
+    // Their own choice of the plan's place keeps its measured ways, and is no longer one of many.
+    expect(of([own])[0]).toMatchObject({ key: own, note: undefined });
+    expect(of([own])[1].hop).toBe(18);
+  });
+
   it('keeps the note of the plan to the way it was written for', () => {
     const board = make((b) => { const leg = b.legs.find((l) => l.key === b.days[0].items[0].ref)!; b.days[0].items[0].note = `${leg.options[0].name}, 9 h 5 min. You land the next day, local time.`; });
     const leg = board.legs.find((l) => l.key === board.days[0].items[0].ref)!;
@@ -102,13 +127,13 @@ describe('what each day says of itself', () => {
   it('keeps the clocks of a ticket for the day it was read for', () => {
     expect(on('2027-05-10')[0].items[0].clock).toBeUndefined();
     expect(on('2027-05-10').at(-1)!.items[0].clock).toBeUndefined();
-    const home = on('2027-06-28', (b) => { b.legs[2].options[0].departs = '2027-07-04T15:25'; }).at(-1)!.items[0];
+    const home = on('2027-06-28', (b) => { b.legs[2].options[1].departs = '2027-07-04T15:25'; }).at(-1)!.items[0];
     // The plan said morning; the ticket knows better.
     expect(home).toMatchObject({ part: 'afternoon', clock: expect.any(String) });
   });
 
   it('suggests a time that fits the hours, the visit and the way between', () => {
-    const { rows, timed } = plan('2027-06-28');
+    const { rows, timed } = plan('2027-06-28', 6, make(tenOClock));
     expect(timed).toBe(true);
     // They land at 10 in the morning, so the first thing in town is not at nine.
     const [tower, lunch] = days(rows)[1].items;
@@ -120,8 +145,19 @@ describe('what each day says of itself', () => {
     expect(days(plan('2027-05-10').rows)[2].items[0].time).toMatch(/^9 AM/);
   });
 
+  it('sends nobody to a door before it opens, and says no time where the hours cannot be read', () => {
+    const at = (hours: string) => days(plan('2027-06-28', 6, make((b) => { tenOClock(b); b.sights[0].hours = hours; })).rows)[1].items;
+    // They could be there at half past eleven.
+    expect(at('Daily 1PM-5PM')[0].time).toMatch(/^1 PM/);
+    const [tower, lunch] = at('Apr-Oct 13:00-17:00');
+    expect(tower.hours?.text).toBe('Hours as published: Apr-Oct 13:00-17:00');
+    expect(tower.time).toBeUndefined();
+    // Lunch still leaves room for the visit before it.
+    expect(lunch.time).toBe('1 PM');
+  });
+
   it('names the part of the day by the suggested hour, and never goes back', () => {
-    const parts = (change?: (b: TripBoardData) => void) => on('2027-06-28', change)[1].items.map((i) => i.part);
+    const parts = (change?: (b: TripBoardData) => void) => on('2027-06-28', (b) => { tenOClock(b); change?.(b); })[1].items.map((i) => i.part);
     expect(parts()).toEqual(['morning', 'midday']);
     // Half an hour later at the tower, lunch is at half past one and that is the afternoon.
     expect(parts((b) => { b.sights[0].minutes = 90; })).toEqual(['morning', 'afternoon']);

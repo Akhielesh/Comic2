@@ -16,7 +16,7 @@ import {
   retryAfterMs
 } from './http.js';
 import { __resetProviderUsage, assertProviderBudget, getProviderUsageSnapshot, pageProviderFor, ProviderBudgetError } from '../../lib/providerUsage.js';
-import { ProviderRestingError, restingEndpoints } from '../../lib/providerRest.js';
+import { askedByPerson, ProviderRestingError, restingEndpoints } from '../../lib/providerRest.js';
 import { __setNetForTests, UnsafeUrlError } from './safeNet.js';
 
 const URL_ = 'https://api.example.org/v1/quotes?symbol=AB';
@@ -121,6 +121,26 @@ describe('an endpoint that keeps failing', () => {
     net(json({ ok: 1 }));
     expect(await fetchJson('https://api.example.org/v1/calendar')).toEqual({ ok: 1 });
     vi.setSystemTime(Date.now() + 3 * 60_000);
+    expect(await fetchJson(URL_)).toEqual({ ok: 1 });
+    expect(restingEndpoints()).toEqual([]);
+  });
+
+  it('somebody who presses for it gets a real try, one for everybody in a while, and an answer ends the rest', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T10:00:00Z') });
+    const down = net(() => json({}, 500));
+    for (let i = 0; i < 3; i += 1) {
+      await expect(fetchJson(URL_)).rejects.toThrow('returned 500');
+      vi.setSystemTime(Date.now() + 5_000);
+    }
+    await expect(askedByPerson(() => fetchJson(URL_))).rejects.toThrow('returned 500');
+    expect(down).toHaveBeenCalledTimes(4);
+    // Pressed again at once: the same answer, without another request.
+    await expect(askedByPerson(() => fetchJson(URL_))).rejects.toBeInstanceOf(ProviderRestingError);
+    expect(down).toHaveBeenCalledTimes(4);
+    vi.setSystemTime(Date.now() + 11_000);
+    net(json({ ok: 1 }));
+    await expect(fetchJson(URL_)).rejects.toBeInstanceOf(ProviderRestingError);
+    expect(await askedByPerson(() => fetchJson(URL_))).toEqual({ ok: 1 });
     expect(await fetchJson(URL_)).toEqual({ ok: 1 });
     expect(restingEndpoints()).toEqual([]);
   });

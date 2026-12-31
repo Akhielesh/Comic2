@@ -109,7 +109,7 @@ export const NextRoutesCard: React.FC<NextRoutesCardProps> = ({ data, turn, rend
     setReading((prev) => ({ ...prev, [index]: { status: 'busy' } }));
     try {
       const { refreshArtifact } = await import('../../../services/chatApi');
-      const artifact = (await refreshArtifact(tool, args)).artifacts[0];
+      const artifact = (await refreshArtifact(tool, args, { asked: true })).artifacts[0];
       if (!artifact) throw new Error('empty');
       setReading((prev) => ({ ...prev, [index]: { status: 'done', artifact } }));
       announce('It came through.');

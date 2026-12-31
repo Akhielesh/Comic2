@@ -189,7 +189,7 @@ const Page: React.FC<TripPageProps> = ({ tile, boardId, sections, locked, lit, a
     >
       <div className="mb-4 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <Lines trip={trip} className="flex-1 basis-72" />
-        <div className="flex w-full items-center justify-between gap-1 sm:ms-auto sm:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-between gap-1 [&>:last-child]:ms-auto sm:ms-auto sm:w-auto">
           {trip.status === 'ready' && <SaveToMine tile={tile} boardId={boardId} trip={trip} onSaved={onSaved} />}
           <TileMenu tile={tile} size="xl" sections={sections} locked={locked} canRefresh={false} canEdit={false} actions={actions} />
         </div>

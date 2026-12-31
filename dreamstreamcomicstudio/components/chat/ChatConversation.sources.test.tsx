@@ -56,10 +56,10 @@ const renderConversation = (over: Partial<React.ComponentProps<typeof ChatConver
       {...over}
     />
   );
-// Two places, one of them shown at any width: by the model from 768 px, in the header below it.
+// Two places, one of them shown at any width: by the model where the message box has the room, else in the header.
 const chips = () => [...document.querySelectorAll<HTMLElement>('[data-source-chip]')];
 const byModel = () => chips().find((el) => el.className.includes('md:flex'));
-const inHeader = () => chips().find((el) => el.className.includes('md:hidden'));
+const inHeader = () => chips().find((el) => el.className.includes('md:[@container'));
 
 beforeEach(() => {
   // jsdom has no scrolling; the thread restores its reading position on mount.
@@ -83,6 +83,19 @@ describe('what is left, beside the model', () => {
     act(() => publishAllowanceStatus(status({ pctUsed: 41, pctLeft: 59 })));
     expect(chips().map((el) => el.textContent)).toEqual([expect.stringContaining('59%'), expect.stringContaining('59%')]);
     expect(document.body.textContent).not.toMatch(/\$\d/);
+  });
+
+  it('goes by the room the conversation has, not the window: beside an open file it moves up into the header', () => {
+    renderConversation();
+    act(() => {
+      publishChatSource({ provider: 'openrouter', ownerId: 'owner-1', admin: false });
+      publishAllowanceStatus(status());
+    });
+    // Each place is measured on its own row, and gives way where that row is narrow.
+    expect(byModel()!.closest('[class*="container-type:inline-size"]')!.closest('[data-composer-tools]')).toBeTruthy();
+    expect(byModel()!.className).toMatch(/\[@container\(max-width:[\d.]+rem\)\]:hidden/);
+    expect(inHeader()!.closest('[class*="container-type:inline-size"]')!.contains(screen.getByRole('button', { name: 'More for this chat' }))).toBe(true);
+    expect(inHeader()!.className).toMatch(/^.*md:\[@container\(min-width:[\d.]+rem\)\]:hidden/);
   });
 
   it('stays when the model choice is not offered here', () => {

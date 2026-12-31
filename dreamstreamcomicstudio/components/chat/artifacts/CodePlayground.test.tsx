@@ -9,6 +9,7 @@ vi.mock('../../../services/jsRunner', () => ({ runJavaScript: vi.fn(async () => 
 vi.mock('../../../services/pyRunner', () => ({ runPython: vi.fn(async () => ({ logs: [] })), isPythonRuntimeLoaded: () => true }));
 
 import { CodePlayground } from './CodePlayground';
+import { CodeEditor } from './learn/CodeEditor';
 import { ToastHost, resetToastsForTests } from '../../ds/Toast';
 
 afterEach(() => {
@@ -38,6 +39,14 @@ describe('CodePlayground', () => {
     expect(screen.getByText('Code reset to the starter')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(box.value).toBe('for i in range(3):\n    print(i + 1)');
+  });
+
+  it('the small view has room for ten whole lines, and does not cut the tenth in half', () => {
+    render(<CodeEditor value={Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n')} onChange={() => undefined} lang="javascript" label="Code" short />);
+    const frame = screen.getByRole('textbox', { name: 'Code' }).closest('.isolate')!;
+    const room = Number(/max-h-\[([\d.]+)rem\]/.exec(frame.className)?.[1]);
+    // Ten lines of 1.5 rem, the space over and under them, and the edge.
+    expect(room).toBeGreaterThanOrEqual(10 * 1.5 + 1 + 0.125);
   });
 
   it('Reset keeps keyboard focus: the same button becomes Undo reset, and pressing it puts the edit back', () => {

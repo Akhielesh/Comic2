@@ -258,43 +258,45 @@ const Deck: React.FC<{ data: FlashcardsArtifact; cards: Flashcard[] }> = ({ data
   if (compact)
     return (
       <Surface tone="plain">
-        <Glance>
-          <div ref={root} onKeyDown={onKeyDown} className="grid gap-3">
-            {!current ? (
-              <>
-                {strip}
-                <div className="flex flex-wrap items-center gap-x-4">
-                  <WordButton icon="refresh" onClick={() => setStudy((s) => ({ ...s, ahead: true }))}>Go on anyway</WordButton>
-                  {showAll ? <WordButton onClick={showAll}>See every card</WordButton> : null}
-                </div>
-              </>
-            ) : study.open ? (
-              <>
-                <div className={FADE_IN} key={current.key}>
-                  <p className={cn('m-0', WIDGET_LABEL)}><RichLine>{asked}</RichLine></p>
-                  <div className="flex items-start gap-1">
-                    <p className={cn('m-0', answer.length > 48 ? WIDGET_LEAD : WIDGET_FIGURE)} lang={answerLang}><RichLine>{answer}</RichLine></p>
-                    <Speaker text={answer} lang={answerLang} />
+        <SurfaceBody>
+          <Glance>
+            <div ref={root} onKeyDown={onKeyDown} className="grid gap-3">
+              {!current ? (
+                <>
+                  {strip}
+                  <div className="flex flex-wrap items-center gap-x-4">
+                    <WordButton icon="refresh" onClick={() => setStudy((s) => ({ ...s, ahead: true }))}>Go on anyway</WordButton>
+                    {showAll ? <WordButton onClick={showAll}>See every card</WordButton> : null}
                   </div>
-                  {card?.note ? <p className={cn('m-0 mt-0.5', WIDGET_BODY)}><RichLine>{card.note}</RichLine></p> : null}
-                </div>
-                {typedSay}
-                {grades}
-              </>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                  <div className="flex min-w-0 items-start gap-1">
-                    <p className={cn('m-0', asked.length > 48 ? WIDGET_LEAD : WIDGET_FIGURE)} lang={askedLang}><RichLine>{asked}</RichLine></p>
-                    <Speaker text={asked} lang={askedLang} />
+                </>
+              ) : study.open ? (
+                <>
+                  <div className={FADE_IN} key={current.key}>
+                    <p className={cn('m-0', WIDGET_LABEL)}><RichLine>{asked}</RichLine></p>
+                    <div className="flex items-start gap-1">
+                      <p className={cn('m-0', answer.length > 48 ? WIDGET_LEAD : WIDGET_FIGURE)} lang={answerLang}><RichLine>{answer}</RichLine></p>
+                      <Speaker text={answer} lang={answerLang} />
+                    </div>
+                    {card?.note ? <p className={cn('m-0 mt-0.5', WIDGET_BODY)}><RichLine>{card.note}</RichLine></p> : null}
                   </div>
-                  {how.type ? typeBox : <Button data-deck-next="" size="sm" onClick={turn}>Show the answer</Button>}
-                </div>
-                <GlanceMeta items={[data.title, waiting || (plan.now.length ? null : 'Not due yet')]} />
-              </>
-            )}
-          </div>
-        </Glance>
+                  {typedSay}
+                  {grades}
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <div className="flex min-w-0 items-start gap-1">
+                      <p className={cn('m-0', asked.length > 48 ? WIDGET_LEAD : WIDGET_FIGURE)} lang={askedLang}><RichLine>{asked}</RichLine></p>
+                      <Speaker text={asked} lang={askedLang} />
+                    </div>
+                    {how.type ? typeBox : <Button data-deck-next="" size="sm" onClick={turn}>Show the answer</Button>}
+                  </div>
+                  <GlanceMeta items={[data.title, waiting || (plan.now.length ? null : 'Not due yet')]} />
+                </>
+              )}
+            </div>
+          </Glance>
+        </SurfaceBody>
       </Surface>
     );
 

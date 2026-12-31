@@ -104,11 +104,10 @@ describe('a tool that says it failed', () => {
       tool('get_news', async () => { throw new Error('upstream 503 at /v2/internal?key=abc'); }),
       tool('read_url', async () => { throw new Error('cannot read properties of undefined'); })
     ]);
-    expect(out.notices?.map((n) => n.message)).toEqual([
-      expect.stringMatching(/ did not answer this time\. Ask again to try it once more\.$/),
-      expect.stringMatching(/ did not work this time, so this answer does without it\.$/)
-    ]);
-    expect(JSON.stringify(out.notices)).not.toMatch(/503|undefined/);
+    // The news has a card with the reason and a way to try again; the page has a line.
+    expect(out.artifacts?.map((a) => (a.data as { reason?: string }).reason)).toEqual(['The news source did not answer just now.']);
+    expect(out.notices?.map((n) => n.message)).toEqual([expect.stringMatching(/ did not work this time, so this answer does without it\.$/)]);
+    expect(JSON.stringify([out.notices, out.artifacts])).not.toMatch(/503|undefined/);
   });
 
   it('figures a script printed before it crashed have a source; a crash without output has none', async () => {
@@ -140,6 +139,7 @@ describe('arguments that arrive broken', () => {
     expect(sent(1).find((m) => m.tool_calls)!.tool_calls![0].function.arguments).toBe('{}');
     expect(out.finishReason).toBe('stop');
     expect(out.notices).toBeUndefined();
+    expect(out.toolEvents?.map((e) => [e.ok, e.summary])[0]).toEqual([false, 'A request broke off, so it was not run']);
   });
 
   it('a clean call goes back byte for byte; calls without an id, or with the same one, each get their own result', async () => {
@@ -203,6 +203,18 @@ describe('a call that will not work a second time', () => {
     expect(offeredIn(3)).toEqual([]);
     expect(out).toMatchObject({ text: 'By boat.', finishReason: 'stop' });
     expect(out.notices).toBeUndefined();
+    // The list of steps under the answer says it in words for people.
+    expect(out.toolEvents?.[0]).toMatchObject({ ok: false, summary: 'It asked for a tool that is not here' });
+  });
+
+  it('one that only shows cards and never writes, even when asked to, is told as unwritten', async () => {
+    const card = tool('get_weather', async (args) => ({ content: 'Sunny.', artifacts: [{ type: 'weather', data: { location: args.location } }] }));
+    const same = asks(ask('get_weather', { location: 'Oslo' }));
+    fake.script = [same, same, same, same, same, same];
+    const out = await run([card]);
+    expect(card.execute).toHaveBeenCalledTimes(1);
+    expect(out).toMatchObject({ text: '', partial: true, finishReason: 'cut' });
+    expect(out.artifacts).toHaveLength(1);
   });
 
   it('a lookup that worked is not paid for again, and two rounds of nothing new end in an answer', async () => {

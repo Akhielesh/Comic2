@@ -52,7 +52,7 @@ const legOf = async (brief: TripBrief, when: TripWhen, move: Move, ask: LentAsk,
           ...(f.stops !== undefined ? { stops: f.stops } : {}),
           ...(f.runs ? { runs: f.runs } : {}),
           ...(leaves ? { leaves: onTheirDay(leaves) } : {}),
-          ...(f.price ? { price: { low: f.price.low, currency: f.price.currency, per: f.price.per, basis: f.basis, covers: f.price.trip ?? 'one way', when: on.day } } : {})
+          ...(f.price ? { price: { low: f.price.low, currency: f.price.currency, per: f.price.per, basis: f.basis, covers: f.price.trip ?? 'one way', ...(f.price.when ? { when: on.day } : {}) } } : {})
         };
       }),
       ...(road ? [{ mode: 'car' as const, name: 'Drive', minutes: road.minutes, km: road.km, basis: 'estimate' as const }] : [])

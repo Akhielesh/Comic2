@@ -32,7 +32,7 @@ import { openInReader } from '../../services/reader/openFile';
 import { FileDrop } from './files/FileDrop';
 import { keptWords } from './library/addFiles';
 import { ItemCover } from './library/ItemCover';
-import { ItemMenu, Shelf } from './library/Shelf';
+import { BehindNote, ItemMenu, Shelf, Unreached } from './library/Shelf';
 import { useShelf } from './library/useShelf';
 import { buildWall, countWall, filterWall, isFileEntry, isShelfEntry, previewOf, SOURCE_WORDS, textPreview, type FileEntry, type WallEntry, type WallSource, type WallTab } from './libraryWall';
 import { CANVAS_BG, CLIP_TEXT, HAIRLINE, HEADING, HUE_SOFT_BG, HUE_TEXT, MUTED, RADIUS_CONTROL, RADIUS_PANEL, TEXT_XL } from './studioDesign';
@@ -371,6 +371,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ sessions, comics, onOp
   const act = (does: string) => (does === 'file' ? picker.current?.click() : queueChatSeed(does));
 
   const onShelfTab = tab === 'book' || tab === 'document';
+  const { behind } = shelf.state;
+  const unreached = behind && !shelf.state.docs.length;
+  // Nobody knows yet what the account holds: no number is said for it.
+  const uncounted = unreached || !shelf.state.ready;
   const words = EMPTY[tab === 'book' || tab === 'document' ? 'all' : tab];
   return (
     <div ref={root} data-chat-drop="" className={cn('relative flex h-full min-h-0 flex-col', CANVAS_BG)}>
@@ -412,7 +416,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ sessions, comics, onOp
           ) : null}
         </div>
         <div className="flex min-w-0 items-center gap-2">
-            <FilterChips label="Show" value={tab} onChange={chooseTab} countNoun="items" scroll options={TABS.map((t) => (wall.length > 0 ? { ...t, count: counts[t.value] } : t))} className="flex-1" />
+            <FilterChips label="Show" value={tab} onChange={chooseTab} countNoun="items" scroll options={TABS.map((t) => (wall.length > 0 ? { ...t, ...(uncounted && (t.value === 'all' || t.value === 'book' || t.value === 'document') ? {} : { count: counts[t.value] }) } : t))} className="flex-1" />
             {canPickSource ? (
               <Select size="sm" aria-label="Where it came from" value={source} onChange={(e) => { setSource(e.target.value as WallSource); setShown(PAGE); }} wrapperClassName="hidden w-auto shrink-0 sm:inline-flex" className="w-auto">
                 <option value="all">From anywhere</option>
@@ -425,6 +429,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ sessions, comics, onOp
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6">
         {note ? <p role="status" className={cn('m-0 mb-3 text-[13px] leading-5', MUTED)}>{note}</p> : null}
         {!onShelfTab && shelf.note ? <p role="status" className={cn('m-0 mb-3 whitespace-pre-line text-[13px] leading-5', MUTED)}>{shelf.note}</p> : null}
+        {tab === 'all' && behind && entries.length ? <BehindNote /> : null}
         {onShelfTab ? (
           <Shelf key={tab} shelf={shelf} which={tab} query={query} layout={layout} onClearQuery={() => setQuery('')} />
         ) : entries.length === 0 ? (
@@ -437,6 +442,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ sessions, comics, onOp
               description={query.trim() ? `Nothing in ${tab === 'all' ? 'your library' : TABS.find((t) => t.value === tab)!.label.toLowerCase()} has “${query.trim()}” in it.` : 'Nothing here came from there.'}
               action={{ label: 'Show everything', variant: 'outline', onClick: () => { setQuery(''); setSource('all'); } }}
             />
+          ) : tab === 'all' && unreached ? (
+            <Unreached />
           ) : (
             <EmptyState
               as="h2"

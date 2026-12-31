@@ -530,6 +530,8 @@ export interface TripWhen {
    * way there, never chosen and never saved: the first night at the first stop is that much later.
    */
   lands?: number;
+  /** They land after midnight and before dawn. The bed they fall into is the one of the night before (bedWhen). */
+  early?: true;
 }
 
 export const TRIP_LIMITS = {

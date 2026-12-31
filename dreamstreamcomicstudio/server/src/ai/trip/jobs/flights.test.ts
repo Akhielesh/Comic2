@@ -100,6 +100,15 @@ describe('with live fares', () => {
     expect(research).not.toHaveBeenCalled();
   });
 
+  it('ties a way home to every way out it is sold with', async () => {
+    svc.ignavFares.mockResolvedValue(ok({ fares: [fare(1040, [slow, directBack]), fare(1500, [direct, directBack])] }));
+    const [out, home] = (await flightsJob.run(makeEnv(brief()).env)).patch.legs!;
+    expect(home.options).toHaveLength(1);
+    expect(home.options[0].pros.map((p) => p.text)).toContain('On one ticket with IB1ORD and IB2MAD, or with TP1ORD out');
+    // Both fares stand on the one line, so whichever way out they take, this is its way home.
+    for (const o of out.options) expect(home.options[0].src).toEqual(expect.arrayContaining(o.src));
+  });
+
   it('asks by the ages of the children when it knows them, and says so when it does not', async () => {
     const family = { adults: 2, children: 2 };
     const known = await flightsJob.run(makeEnv(brief({ ...family, childAges: [1, 9] })).env);

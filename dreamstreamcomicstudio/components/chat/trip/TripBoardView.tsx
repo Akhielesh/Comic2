@@ -26,8 +26,9 @@ import { DaySection } from './DaySection';
 import { FoodSection } from './FoodSection';
 import { GapsSection } from './GapsSection';
 import { LegSection } from './LegSection';
+import { gapsAtEnd } from './listModel';
 import { BODY } from './listParts';
-import { LookAgain } from './LookAgain';
+import { LookAgain, StillOut } from './LookAgain';
 import { NewsSection } from './NewsSection';
 import { TripTooShort } from './NoNight';
 import { NotesSection } from './NotesSection';
@@ -103,7 +104,7 @@ export const BOARD_PARTS: readonly BoardPart[] = [
     beside: { name: 'news', title: 'In the news', from: ['news'], has: (b) => b.news.length > 0, Show: memo(NewsSection), cols: '[@container(min-width:66rem)]:[&:has([data-trip-section=notes]):has([data-trip-section=news])]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' }
   },
   { name: 'photos', title: 'More pictures', from: ['photos'], has: (b) => otherPhotos(b).length > 0, Show: memo(PhotoSection) },
-  { name: 'gaps', title: 'What we could not find', from: [], has: (b) => b.gaps.length > 0, Show: memo(GapsSection) }
+  { name: 'gaps', title: 'What we could not find', from: [], has: (b) => gapsAtEnd(b).length > 0, Show: memo(GapsSection) }
 ];
 
 /** What a person decides the trip on gets more room around it than what is only good to know. */
@@ -154,7 +155,7 @@ const Half: React.FC<{ part: { Show: Part; name?: string; title?: string; from?:
     <>
       {/* The line grows into the section, so what is under it glides down instead of jumping. */}
       <Collapse open={!!wait}>{wait || said.current ? <Coming part={{ name, title, from }} board={board} state={wait ?? said.current!} /> : null}</Collapse>
-      <Collapse open={!wait}><Show {...props} /></Collapse>
+      <Collapse open={!wait}><Show {...props} />{wait ? null : <StillOut board={board} from={from} className="mt-4" />}</Collapse>
     </>
   );
 };
@@ -263,7 +264,7 @@ const useCurrent = (root: React.RefObject<HTMLElement | null>, entries: readonly
 };
 
 const COUNTS: Partial<Record<string, (b: TripBoardData) => number>> = {
-  stays: (b) => b.stays.length, food: (b) => b.food.length, sights: (b) => b.sights.length, days: (b) => b.days.length, news: (b) => b.news.length, gaps: (b) => b.gaps.length
+  stays: (b) => b.stays.length, food: (b) => b.food.length, sights: (b) => b.sights.length, days: (b) => b.days.length, news: (b) => b.news.length, gaps: (b) => gapsAtEnd(b).length
 };
 
 const goTo = (root: HTMLElement | null, name: string): void => {
@@ -370,7 +371,9 @@ const useGone = (target: React.RefObject<HTMLElement | null>): boolean => {
     const watch = new IntersectionObserver((list) => {
       const e = list[list.length - 1];
       setGone(!e.isIntersecting && e.boundingClientRect.bottom <= (e.rootBounds?.top ?? 0) + 1);
-    }, { root: scrollerOf(el) });
+      // Whatever is still below counts as in sight, so a jump right past the slider is seen as well: on a phone held
+      // sideways it starts below the screen, and would be out of sight both before and after.
+    }, { root: scrollerOf(el), rootMargin: '0px 0px 1000000px 0px' });
     watch.observe(el);
     return () => watch.disconnect();
   }, [target]);
@@ -383,11 +386,11 @@ export const TripBoardPage: React.FC<Pick<TripBoardViewProps, 'board' | 'when' |
   const root = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   const [compare, setCompare] = useWidgetView<TripWhen | null>('trip-compare', null);
-  const { picked } = edits;
-  const view = useMemo(() => tripView(board, when, picked), [board, when, picked]);
-  const kept = useMemo<TripView | null>(() => (compare ? tripView(board, compare, picked) : null), [board, compare, picked]);
+  const { picked, hidden } = edits;
+  const view = useMemo(() => tripView(board, when, picked, hidden), [board, when, picked, hidden]);
+  const kept = useMemo<TripView | null>(() => (compare ? tripView(board, compare, picked, hidden) : null), [board, compare, picked, hidden]);
   // Without a pin every move is measured against the dates the board opened with.
-  const opened = useMemo(() => tripView(board, firstWhen(board.brief), picked), [board, picked]);
+  const opened = useMemo(() => tripView(board, firstWhen(board.brief), picked, hidden), [board, picked, hidden]);
   // What the strip shows while it closes.
   const last = useRef<TripView | null>(null);
   if (kept) last.current = kept;

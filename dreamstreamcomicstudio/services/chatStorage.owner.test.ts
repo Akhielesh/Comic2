@@ -119,7 +119,7 @@ describe('chat history is scoped to the account that owns it', () => {
     cloud.rows = [{ user_id: B, kind: 'session', data: remote as unknown as Record<string, unknown> }];
     cloud.upserts = [];
 
-    await syncFromCloud();
+    expect(await syncFromCloud()).toBe(true);
     await flush();
 
     const pushed = cloud.upserts.map((u) => [u.user_id, u.data.title ?? u.data.name, u.data.ownerUserId]);
@@ -135,7 +135,7 @@ describe('chat history is scoped to the account that owns it', () => {
     cloud.user = B; // e.g. another tab's session, before this tab switched owners
     cloud.rows = [{ user_id: B, kind: 'session', data: { ...createEmptySession(), title: 'B: theirs' } as unknown as Record<string, unknown> }];
     cloud.upserts = [];
-    await syncFromCloud();
+    expect(await syncFromCloud()).toBe(false); // the page does not take this for "no chats"
     await flush();
     expect(cloud.upserts).toEqual([]);
     expect(titles(await listChatSessions())).toEqual(['A: mine']);

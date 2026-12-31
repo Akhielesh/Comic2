@@ -390,6 +390,19 @@ describe('over the live stage', () => {
     expect(stage.props!.mode).toBe('hologram');
   });
 
+  it('offers the full screen only where the browser gives it to a part of a page', async () => {
+    await open();
+    expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
+    cleanup();
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    try {
+      await open();
+      expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenEnabled');
+    }
+  });
+
   it('opens its menus inside the instrument, so they show in full screen too', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Choose a view' }));

@@ -249,11 +249,23 @@ export const TrailChart: React.FC<TrailChartProps> = ({
     return <text x={Math.min(width - w, Math.max(w, X(p[1])))} y={y} textAnchor="middle" opacity={at !== null ? 0 : 1}>{text}</text>;
   };
 
-  // The name of the line to stand against goes to the end where the price is further from it.
-  const gapAt = (part: readonly number[]) => (baseline === undefined ? 0 : Math.min(...part.filter(Number.isFinite).map((v) => Math.abs(Y(v) - Y(baseline)))));
-  const span = candles ? candles.map((c) => c.close) : (lead?.values ?? []);
-  const share = Math.max(2, Math.ceil(span.length * Math.min(1, wide(baselineName ?? '') / W)));
-  const baseRight = Boolean(baselineName) && gapAt(span.slice(-share)) > gapAt(span.slice(0, share));
+  // The name of the line to stand against goes where the chart leaves it room: at one end or the other, over it or under.
+  const spot = (() => {
+    if (!baselineName || baseline === undefined || !Number.isFinite(baseline)) return null;
+    const points = (candles ? candles.map((c) => c.close) : (lead?.values ?? [])).map((v, i) => [X(i), Y(v)] as const).filter(([, y]) => Number.isFinite(y));
+    const long = wide(baselineName) + 8;
+    const line = Y(baseline);
+    const first = line > box.y + PH / 2;
+    const free = [first, !first].flatMap((over) => [false, true].map((right) => {
+      const [a, b] = over ? [line - 17, line - 2] : [line + 2, line + 17];
+      const near = points.filter(([x]) => (right ? x >= box.x + W - long : x <= box.x + long)).map(([, y]) => y);
+      // How far the line stays from the words; below zero is how much of it runs through them.
+      const through = near.filter((y, i) => (y >= a && y <= b) || (i > 0 && Math.min(y, near[i - 1]) < a && Math.max(y, near[i - 1]) > b)).length;
+      const [high, low] = [Math.min(...near), Math.max(...near)];
+      return { over, right, room: a < box.y || b > box.y + PH ? -2 : !near.length ? 99 : through ? -through / near.length : high > b ? high - b : low < a ? a - low : 0 };
+    }));
+    return free.reduce((best, f) => (f.room > best.room ? f : best));
+  })();
 
   const cut = `${id}-trail`;
   const slot = candles ? W / n : 0;
@@ -284,7 +296,6 @@ export const TrailChart: React.FC<TrailChartProps> = ({
           {baseline !== undefined && Number.isFinite(baseline) ? (
             <g>
               <line x1={box.x} x2={box.x + W} y1={Y(baseline)} y2={Y(baseline)} stroke="var(--ds-faint)" strokeWidth="1" strokeDasharray="2 4" />
-              {baselineName ? <text x={baseRight ? box.x + W - 4 : box.x + 2} textAnchor={baseRight ? 'end' : 'start'} y={Y(baseline) + (Y(baseline) > box.y + PH / 2 ? -5 : 14)}>{baselineName}</text> : null}
             </g>
           ) : null}
 
@@ -321,14 +332,18 @@ export const TrailChart: React.FC<TrailChartProps> = ({
             </g>
           )}
 
+          {spot && baseline !== undefined ? <text data-baseline="" x={spot.right ? box.x + W - 4 : box.x + 2} textAnchor={spot.right ? 'end' : 'start'} y={Y(baseline) + (spot.over ? -5 : 14)}>{baselineName}</text> : null}
           {dots ? drawn.map((l) => l.values.map((v, i) => (Number.isFinite(v) && at !== i ? <circle key={`${l.id}:${i}`} cx={X(i)} cy={Y(v)} r={l.quiet ? 1.75 : 2.75} fill={l.color} opacity={at === null ? 1 : 0.35} /> : null))) : null}
           {lead && at === null && figures ? figures(W).map((i) => {
-            const over = lines.some((l) => l !== lead && !l.hidden && l.values[i] > lead.values[i] && Y(lead.values[i]) - Y(l.values[i]) < 22);
+            const y = Y(lead.values[i]);
+            const above = lines.filter((l) => l !== lead && !l.hidden && l.values[i] > lead.values[i] && y - Y(l.values[i]) < 22).map((l) => Y(l.values[i]));
+            // Under the point where another line runs just above it. At the foot of the chart the days stand there: then over both lines.
+            const over = above.length > 0 && y + 19 <= box.y + PH + 2;
             // A figure over a line that climbs stands a little to the left of its point, over one that falls to the right.
             const [a, b] = [Math.max(0, i - 1), Math.min(n - 1, i + 1)];
             const slope = (Y(lead.values[b]) - Y(lead.values[a])) / Math.max(1, X(b) - X(a));
             const aside = (Math.abs(slope) > 0.12 ? 12 : 0) * Math.sign(slope) * (over ? -1 : 1);
-            return Number.isFinite(lead.values[i]) ? <text key={`f${i}`} data-strong="" x={Math.min(width - 20, Math.max(20, X(i) + aside))} y={Y(lead.values[i]) + (over ? 19 : -9)} textAnchor="middle">{format(lead.values[i])}</text> : null;
+            return Number.isFinite(lead.values[i]) ? <text key={`f${i}`} data-strong="" x={Math.min(width - 20, Math.max(20, X(i) + aside))} y={over ? y + 19 : Math.min(y, ...above) - 9} textAnchor="middle">{format(lead.values[i])}</text> : null;
           }) : null}
           {named ? drawn.map((l, k) => <text key={l.id} data-strong="" x={box.x + W + 8} y={ends[k] + 4} style={{ fill: l.color, opacity: l.faint ? 0.45 : 1 }}>{l.name}{l.tag ? <tspan dx="5">{l.tag}</tspan> : null}</text>) : null}
           {extreme(top, 14)}

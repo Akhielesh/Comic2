@@ -72,7 +72,8 @@ const Figures: React.FC<{ facts: readonly (readonly [string, string | undefined]
       {known.map(([label, value]) => (
         <div key={label} className="min-w-0">
           <dt className={WIDGET_LABEL}>{label}</dt>
-          <dd className={cn('m-0', value.length > 7 ? WIDGET_VALUE : WIDGET_FIGURE)}>{value}</dd>
+          {/* A time stays on one line ("9:40 PM"); longer words wrap. */}
+          <dd className={cn('m-0', value.length > 7 ? WIDGET_VALUE : WIDGET_FIGURE, value.length <= 8 && 'w-max')}>{value}</dd>
         </div>
       ))}
     </dl>

@@ -3,7 +3,7 @@ import { sampleTripBoard } from '../../../shared/trip/sample';
 import type { TripBoardData, TripOption } from '../../../shared/trip/types';
 import { addDays, firstWhen, tripView } from '../../../shared/trip/when';
 import { formatDay, formatMoney, formatSpan } from './format';
-import { bookBy, byStop, datedLink, datedLinks, doBy, gapHome, gapLinks, gapWhen, inHomeMoney, leadDays, legLinks, legsInOrder, legView, matchWords, moneyScale, passportUntil, sortItems, stopWhen, timeScale, todayHere, withDirections } from './listModel';
+import { bookBy, byStop, datedLink, datedLinks, daysInCountry, doBy, gapHome, gapLinks, gapsAtEnd, gapWhen, inHomeMoney, leadDays, legLinks, legsInOrder, legView, matchWords, moneyScale, passportUntil, sortItems, stopWhen, timeScale, todayHere, withDirections } from './listModel';
 
 const MAY = { start: '2027-05-10', nights: 6 };
 const board = (change?: (b: TripBoardData) => void): TripBoardData => {
@@ -41,6 +41,23 @@ describe('which days belong to which stop', () => {
   });
 });
 
+describe('the same thing missing in several towns', () => {
+  it('is one line and one of the count, with a link for each town that says so', () => {
+    const b = board();
+    const of = (key: string, name: string) => ({ key: `weather-${key}`, section: 'climate' as const, placeKey: key, text: `The weather records for ${name} could not be read just now.`, links: [{ label: 'Climate by month', provider: 'Sample search', template: `https://example.com/?q=${key}` }] });
+    b.gaps = [of('lisbon', 'Lisbon'), { key: 'fares', section: 'flights', text: 'No fares were found.', links: [] }, of('porto', 'Porto')];
+    const [weather, fares, ...rest] = gapsAtEnd(b);
+    expect(rest).toEqual([]);
+    expect(fares.text).toBe('No fares were found.');
+    expect(weather.text).toBe('The weather records for Lisbon and Porto could not be read just now.');
+    expect(gapLinks(b.brief, weather, MAY).map((l) => `${l.words} ${l.href}`)).toEqual(['Lisbon: climate by month https://example.com/?q=lisbon', 'Porto: climate by month https://example.com/?q=porto']);
+    // One town alone keeps its own words.
+    b.gaps = [of('porto', 'Porto')];
+    expect(gapsAtEnd(b)).toEqual(b.gaps);
+    expect(gapLinks(b.brief, gapsAtEnd(b)[0], MAY)[0].words).toBe('Climate by month');
+  });
+});
+
 describe('dated links', () => {
   const { brief, stays, legs } = board();
   it('puts the dates in the address and in the words', () => {
@@ -52,6 +69,10 @@ describe('dated links', () => {
     const one = { links: [{ label: 'See fares', provider: 'X', template: 'https://example.com/{depart}' }] };
     expect(legLinks(one, legs[1], MAY, brief)[0].words).toBe(`See fares for ${formatDay('2027-05-14')}`);
     expect(legLinks(legs[0].options[0], legs[0], MAY, brief)[0].words).toBe(`See fares for ${formatSpan('2027-05-10', '2027-05-16')}`);
+  });
+  it('says the day home of a flight home, not the whole trip', () => {
+    const home = { links: [{ label: 'Fares', provider: 'X', template: 'https://example.com/opo/ord/{return}' }] };
+    expect(legLinks(home, legs[2], MAY, brief)[0]).toMatchObject({ href: 'https://example.com/opo/ord/2027-05-16', words: `Fares for ${formatDay('2027-05-16')}` });
   });
   it('leaves out an address that is not a web page', () => {
     expect(datedLink({ label: 'x', provider: 'x', template: 'javascript:alert(1)' }, MAY, brief)).toBeNull();
@@ -160,6 +181,17 @@ describe('book by', () => {
     // The rule the board carries comes before the words, and "arrival" is the day they land.
     const rule = (from: 'arrival' | 'departure', months: number) => passportUntil({ text: 'See the page', validity: { from, months } }, { ...MAY, lands: 1 });
     expect([rule('arrival', 3), rule('departure', 3), rule('arrival', 0)]).toEqual(['2027-08-11', '2027-08-16', '2027-05-16']);
+  });
+  it('counts it from the day they leave that country, on a trip through two', () => {
+    const { brief } = board();
+    brief.stops[1].country = 'Spain';
+    const rule = (country: string, from: 'arrival' | 'departure') => {
+      const note = { text: `${country}: valid for three months.`, validity: { from, months: 3 } };
+      return passportUntil(note, daysInCountry(note, brief, MAY));
+    };
+    // Lisbon is Portugal, May 10 to 14; Porto stands for Spain, May 14 to 16.
+    expect([rule('Portugal', 'departure'), rule('Spain', 'departure'), rule('Portugal', 'arrival'), rule('Spain', 'arrival')]).toEqual(['2027-08-14', '2027-08-16', '2027-08-10', '2027-08-14']);
+    expect(daysInCountry({ text: 'The page names no country.' }, brief, MAY)).toEqual(MAY);
   });
   it('reads the lead time the board carries before the words of the page', () => {
     const b = board();

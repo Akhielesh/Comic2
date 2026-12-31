@@ -9,7 +9,7 @@ import { WRAP_TEXT } from '../studioDesign';
 import { SourceMarks } from '../SourceLink';
 import type { TripSectionProps } from './contract';
 import { formatDay, formatSpan } from './format';
-import { datedLinks, doBy, inTimeFor, passportUntil, todayHere } from './listModel';
+import { datedLinks, daysInCountry, doBy, inTimeFor, passportUntil, todayHere } from './listModel';
 import { BODY, GROUP_HEAD, itemAnchor, Links, LIST, QUIET, quietNote, Section, SMALL_HEAD, TextButton } from './listParts';
 
 type Topic = TripNote['topic'];
@@ -104,7 +104,7 @@ export const NotesSection: React.FC<TripSectionProps> = ({ board, view, onWhen }
             <h4 className={cn(GROUP_HEAD, 'border-b border-[var(--ds-hairline)] pb-1')}>{g.head}</h4>
             <ul className={LIST}>
               {g.notes.map((n, i) => (
-                <Note key={n.key} note={n} sources={sources} last={g.notes[i - 1]?.topic} until={n.topic === 'passport' || n.validity ? passportUntil(n, view.when) : null} by={<DoBy note={n} brief={brief} when={view.when} onWhen={onWhen} />} />
+                <Note key={n.key} note={n} sources={sources} last={g.notes[i - 1]?.topic} until={n.topic === 'passport' || n.validity ? passportUntil(n, daysInCountry(n, brief, view.when)) : null} by={<DoBy note={n} brief={brief} when={view.when} onWhen={onWhen} />} />
               ))}
             </ul>
           </div>

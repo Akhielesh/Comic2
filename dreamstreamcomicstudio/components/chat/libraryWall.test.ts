@@ -4,6 +4,7 @@ import type { ChatSession } from '../../services/chatStorage';
 import type { CustomDashboard } from '../../services/customDashboards';
 import type { LibraryItem } from '../../services/chatLibrary';
 import type { Project } from '../../types';
+import type { LibraryDoc } from '../../shared/library/types';
 import { buildWall, countWall, filterWall, isFileEntry, previewOf, textPreview } from './libraryWall';
 
 const at = (day: number) => new Date(2026, 11, day, 12).getTime();
@@ -41,6 +42,12 @@ describe('the Library wall', () => {
       ['comic', 'Untitled comic', 'Published']
     ]);
     expect(countWall(wall)).toEqual({ all: 6, book: 0, document: 0, story: 0, image: 1, file: 2, board: 1, comic: 2 });
+  });
+
+  it('shows a file of a chat once when it was kept on a shelf, and the file of another chat still', () => {
+    const doc = { id: 'd1', shelf: 'document', kind: 'pdf', title: 'Hotel', chatId: 's1', originalBytes: 4, highlights: [], tags: [], createdAt: at(23), updatedAt: at(23) } as unknown as LibraryDoc;
+    const again = [...sessions, { ...sessions[0], id: 's2', turns: [{ ...sessions[0].turns[0], attachments: [{ ...sessions[0].turns[0].attachments![0], id: 'b1' }] }] }] as ChatSession[];
+    expect(buildWall({ sessions: again, shelf: [doc] }).flatMap((e) => (/^Hotel/.test(e.name) ? [[e.kind, e.name, isFileEntry(e) ? e.item.sessionId : '']] : []))).toEqual([['document', 'Hotel', ''], ['file', 'Hotel.pdf', 's2']]);
   });
 
   it('holds the news stories kept for later, with who wrote them and how far they were read', () => {

@@ -8,7 +8,12 @@
 // not. Failures seconds apart are one round (a page of cards asks for the same thing several times at once), and any
 // answer wipes the count.
 //
+// Somebody who presses "Try again" gets a real try all the same: one request may go to a resting endpoint for them, once
+// in a while for everybody together, and an answer to it ends the rest.
+//
 // In memory only: nothing is called and no timer runs, so the server can still sleep.
+
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 /** Why a request did not give an answer. */
 export type FetchFailure =
@@ -42,6 +47,8 @@ const MIN_ASKED_WAIT_MS = 5_000;
 /** An old failure says nothing about now. */
 const FORGET_MS = 30 * MIN;
 const MAX_ENDPOINTS = 500;
+/** Presses closer together than this share one try. */
+const TRIAL_GAP_MS = 10_000;
 
 interface Failing {
   rounds: number;
@@ -50,6 +57,8 @@ interface Failing {
   /** How many rests in a row it has had. */
   rests: number;
   reason: string;
+  /** When a person's press last got a try during a rest. */
+  triedAt?: number;
 }
 
 const failing = new Map<string, Failing>();
@@ -94,11 +103,21 @@ export class ProviderRestingError extends Error {
   }
 }
 
+const pressed = new AsyncLocalStorage<true>();
+/** Runs a read a person pressed for: it may try an endpoint that rests. */
+export const askedByPerson = <T>(read: () => Promise<T>): Promise<T> => pressed.run(true, read);
+
 /** Throws ProviderRestingError while an endpoint rests. */
 export const assertAwake = (url: string, now = Date.now()): void => {
   const endpoint = endpointOf(url);
   const wait = restLeft(endpoint, now);
-  if (wait > 0) throw new ProviderRestingError(endpoint, wait, failing.get(endpoint)?.reason || '');
+  if (wait <= 0) return;
+  const f = failing.get(endpoint);
+  if (f && pressed.getStore() && now - (f.triedAt ?? Number.NEGATIVE_INFINITY) >= TRIAL_GAP_MS) {
+    f.triedAt = now;
+    return;
+  }
+  throw new ProviderRestingError(endpoint, wait, f?.reason || '');
 };
 
 /** It answered. */

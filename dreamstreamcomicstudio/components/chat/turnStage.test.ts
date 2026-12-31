@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TurnLive } from '../../services/chatStreams';
 import {
-  answeredBy, aboutDuration, answerTime, deriveTurnStage, livePatchOf, liveStepsOf, openNotices, openTaskWords, receiptStepsOf, toolsLine, toolWords
+  answeredBy, aboutDuration, answerTime, deriveTurnStage, livePatchOf, liveStepsOf, openNotices, openTaskWords, receiptStepsOf, toolsLine, toolWords, writerOf
 } from './turnStage';
 
 const T0 = 1_000_000;
@@ -75,6 +75,13 @@ describe('answeredBy', () => {
     expect(answeredBy({ model: 'a/two', attempts })).toBe('Model Two');
     expect(answeredBy({ model: 'a/two' })).toBe('two');
     expect(answeredBy({})).toBe('');
+  });
+
+  it('of an answer that ended early it is the last one asked; an unwritten one has nobody', () => {
+    const attempts = [{ model: 'a/one', modelName: 'One', provider: 'p', ok: false, code: 'RATE_LIMITED' as const, ms: 1 }, { model: 'a/two', modelName: 'Model Two', provider: 'p', ok: false, code: 'MODEL_TIMEOUT' as const, ms: 1 }];
+    expect(answeredBy({ model: 'a/two', attempts, content: 'High tide is' })).toBe('Model Two');
+    expect(writerOf({ attempts, content: 'What was found', partial: true })).toBeUndefined();
+    expect(writerOf({ attempts, content: '' })).toBeUndefined();
   });
 });
 

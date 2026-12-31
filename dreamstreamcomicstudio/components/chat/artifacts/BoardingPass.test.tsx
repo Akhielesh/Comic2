@@ -76,6 +76,12 @@ describe('BoardingPass QR code', () => {
     expect(screen.getAllByText(/AAA/).length).toBeGreaterThan(0);
   });
 
+  it('keeps the time to be at the gate on one line, beside the other figures', () => {
+    render(<DensityProvider value="compact"><BoardingPass data={{ ...PASS, boardingTime: '08:35' }} /></DensityProvider>);
+    const time = screen.getByText('Boards').nextElementSibling!;
+    expect(time.textContent).toMatch(/8:35/);
+    expect(time.className).toContain('w-max');
+  });
   it('shows no QR in the compact glance', () => {
     render(
       <DensityProvider value="compact">

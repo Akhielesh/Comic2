@@ -119,6 +119,19 @@ describe('a source that fails leads to the next way', () => {
     expect(screen.cards.at(-1)?.type).toBe('next_routes');
   });
 
+  it('the card says why, so no second line under the answer does; what another tool missed is still said', async () => {
+    const down = (name: string) => tool(name, async () => ({ content: 'Nothing came back.', failure: 'provider', notice: { level: 'warn', message: `${name} did not answer just now. Try again in a moment.` } }));
+    fake.script = [asks(['get_stock', { symbol: 'NVDA' }]), { text: 'The price did not come through.' }];
+    const one = await turn('Price of NVDA?', { tools: [down('get_stock')] });
+    expect(one.next[0].reason).toBe('The market data source did not answer just now.');
+    expect(one.out.notices ?? []).toEqual([]);
+    fake.requests = [];
+    fake.script = [asks(['get_stock', { symbol: 'NVDA' }], ['get_weather', { location: 'Oslo' }]), { text: 'Neither came through.' }];
+    const two = await turn('Price of NVDA, and the weather in Oslo?', { tools: [down('get_stock'), down('get_weather')] });
+    expect(two.next[0].title).toBe('Next steps');
+    expect(two.out.notices?.map((n) => n.tool)).toEqual(['get_stock', 'get_weather']);
+  });
+
   it('a tool that breaks tells nobody a key, a full address or where files are on the server', async () => {
     const seen: string[] = [];
     const broken = tool('get_stock', async () => {

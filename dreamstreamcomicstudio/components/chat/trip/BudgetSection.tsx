@@ -10,7 +10,7 @@ import { ChildAges } from './ChildAges';
 import type { TripSectionProps } from './contract';
 import { BASIS_WORDS, formatDay, formatMoney, formatMonth, NOT_YOUR_DATES } from './format';
 import { BODY, Fact, QUIET, quietNote, Section } from './listParts';
-import { budgetLineOf, inWords, limitWords, partyWords } from './priceModel';
+import { budgetLineOf, inWords, limitWords, partInLine, partyWords } from './priceModel';
 import { nightsWords } from './railModel';
 
 /** What makes a line go up or down when the slider moves. */
@@ -99,7 +99,7 @@ export const BudgetSection: React.FC<TripSectionProps> = ({ board, view, focused
         {missing.length > 0 && (
           <p className={cn(BODY, WRAP_TEXT, 'm-0 border-t border-[var(--ds-hairline-soft)] pt-2', wide && 'col-span-full')}>
             <span className="font-medium">Not counted yet: </span>
-            {inWords(missing.map((m, i) => (i ? m.charAt(0).toLowerCase() + m.slice(1) : m)))}.
+            {inWords(missing.map((m, i) => (i ? partInLine(m) : m)))}.
           </p>
         )}
       </div>

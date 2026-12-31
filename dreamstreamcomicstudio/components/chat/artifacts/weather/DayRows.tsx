@@ -51,6 +51,8 @@ export const DayRows: React.FC<{ f: Forecast; reader: Reader; usual?: WeatherUsu
         const chance = d.precipProb !== undefined ? Math.round(d.precipProb) : null;
         const wet = [chance !== null && chance > 0 ? `${chance}%` : null, d.rainMm !== undefined && d.rainMm >= 0.1 ? reader.rain(d.rainMm) : null].filter(Boolean);
         const nowAt = i === 0 && d.date === today && !f.over ? at(Math.min(d.maxC, Math.max(d.minC, f.now.tempC))) : null;
+        // The dot reaches past the bar when it is now as cold or as warm as the day gets: the figure there keeps its distance.
+        const clear = (c: number) => (nowAt !== null && Math.abs(nowAt - at(c)) < 6 ? 12 : 6);
         return (
           <li key={d.date} className="m-0 border-t border-[var(--ds-hairline-soft)] first:border-t-0">
             <button
@@ -74,8 +76,8 @@ export const DayRows: React.FC<{ f: Forecast; reader: Reader; usual?: WeatherUsu
                 {band ? <span data-usual="" className="absolute top-1/2 block h-4 -translate-y-1/2 rounded-[var(--ds-radius-sm)] bg-ds-ink/[0.07]" style={band} /> : null}
                 <span className="absolute top-1/2 block h-2 -translate-y-1/2 rounded-full bg-[var(--ds-hue-3)]" style={{ insetInlineStart: `${at(d.minC)}%`, width: `${Math.max(1.5, at(d.maxC) - at(d.minC))}%` }} />
                 {nowAt !== null ? <span data-now="" className="absolute top-1/2 block size-3 -translate-y-1/2 rounded-full border-2 border-[var(--ds-canvas)] bg-[var(--ds-ink)]" style={{ insetInlineStart: `calc(${nowAt}% - 6px)` }} /> : null}
-                <span className={cn('absolute top-1/2 w-max -translate-y-1/2 pe-1.5 tabular-nums', WIDGET_LABEL)} style={{ insetInlineEnd: `${100 - at(d.minC)}%` }}>{reader.temp(d.minC)}</span>
-                <span className={cn('absolute top-1/2 w-max -translate-y-1/2 ps-1.5', WIDGET_VALUE)} style={{ insetInlineStart: `${Math.max(at(d.maxC), at(d.minC) + 1.5)}%` }}>{reader.temp(d.maxC)}</span>
+                <span className={cn('absolute top-1/2 w-max -translate-y-1/2 tabular-nums', WIDGET_LABEL)} style={{ insetInlineEnd: `${100 - at(d.minC)}%`, paddingInlineEnd: clear(d.minC) }}>{reader.temp(d.minC)}</span>
+                <span className={cn('absolute top-1/2 w-max -translate-y-1/2', WIDGET_VALUE)} style={{ insetInlineStart: `${Math.max(at(d.maxC), at(d.minC) + 1.5)}%`, paddingInlineStart: clear(d.maxC) }}>{reader.temp(d.maxC)}</span>
               </span>
               <span data-wide="" className={cn('truncate text-end tabular-nums', WIDGET_LABEL)}>{d.gustKph !== undefined ? `gusts ${reader.wind(d.gustKph)}` : d.windKph !== undefined ? `wind ${reader.wind(d.windKph)}` : ''}</span>
               <Icon name={shown ? 'chevron-up' : 'chevron-down'} size={16} className="text-[var(--ds-muted)]" />

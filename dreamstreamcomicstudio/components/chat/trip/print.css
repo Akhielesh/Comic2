@@ -32,6 +32,8 @@
   [data-trip-board="page"] :is([data-slot="button"], [data-slot="icon-button"], [data-slot="segmented"], [data-slot="filter-chips"], [data-press], [data-trip-slim], [data-rail], nav) { display: none !important; }
   /* The map and the pictures load when they are scrolled to. Not seen yet, they would be empty boxes. */
   [data-trip-board="page"] :is([data-trip-section="map"]:not(:has(.leaflet-container)), figure:not(:has(img, svg, blockquote))) { display: none !important; }
+  /* And the words of an item take the place its picture would have had. */
+  [data-trip-board="page"] [data-photo]:not(:has(> figure img)) { grid-template: "head" "facts" "points" "foot" / minmax(0, 1fr); }
   /* A row that slides sideways on a screen goes on underneath. */
   [data-trip-board="page"] [class*="overflow-x-auto"] { flex-wrap: wrap; overflow: visible; }
   [data-trip-board="page"] * { animation: none !important; transition: none !important; }

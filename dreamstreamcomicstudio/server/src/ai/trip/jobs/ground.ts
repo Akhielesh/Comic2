@@ -207,7 +207,8 @@ export const transitFacts = (env: { brief: Pick<TripBrief, 'refuse'>; book: Pick
           who: single && main.agency ? main.agency : name,
           minutes: r.minutes,
           stops: r.rides.length - 1,
-          ...(r.fare ? { price: { low: r.fare.amount, currency: r.fare.currency, per: 'person', trip: 'one way', when: on.day } } : {}),
+          // A fare off the usual timetable is for no one day: the line beside it says which day it was read for.
+          ...(r.fare ? { price: { low: r.fare.amount, currency: r.fare.currency, per: 'person', trip: 'one way', ...(on.exact ? { when: on.day } : {}) } } : {}),
           ...(single && main.everyMinutes ? { runs: `Every ${main.everyMinutes} minutes ${on.at ? 'at that hour' : 'in the morning'}` } : {}),
           ...(r.leaves ? { leaves: r.leaves } : {}),
           ...(on.exact ? {} : { cons: [`Typical schedule, read for ${niceDay(on.day)}`] }),
@@ -494,11 +495,13 @@ const run = async (env: TripEnv): Promise<TripJobResult> => {
     const batches = Array.from({ length: Math.ceil(docs.length / 3) }, (_, i) => docs.slice(i * 3, i * 3 + 3));
     await Promise.all(
       batches.map(async (batch) => {
-        const facts = await within<Pulled<Fact & { town: string }>[], Pulled<Fact & { town: string }>[]>(
-          env.pull(aroundSpec(new Map(batch.map(({ s, doc }) => [doc.url, placeEnd(s)]))), batch.map((b) => b.doc)), []
+        const facts = await within<Pulled<Fact & { town: string }>[], Pulled<Fact & { town: string }>[] | null>(
+          env.pull(aroundSpec(new Map(batch.map(({ s, doc }) => [doc.url, placeEnd(s)]))), batch.map((b) => b.doc)), null
         );
         for (const { doc } of batch) pages.add(pageKey(doc.url));
-        for (const f of facts) out.set(f.town, [...(out.get(f.town) ?? []), f]);
+        // A guide that was read and names no way is not one that could not be read.
+        if (facts) for (const { s } of batch) out.set(s.key, out.get(s.key) ?? []);
+        for (const f of facts ?? []) out.set(f.town, [...(out.get(f.town) ?? []), f]);
       })
     );
     return out;
@@ -601,7 +604,7 @@ const run = async (env: TripEnv): Promise<TripJobResult> => {
     const facts = towns.get(stop.key) ?? [];
     const ways = mergeWays(facts).filter((w) => !refused(brief, w.mode));
     if (!ways.length) {
-      gaps.push({ key: `ground-in-${slug(stop.key)}-gap`, section: 'ground', placeKey: stop.key, text: `No guide could be read about getting around ${stop.name}.`, links: [mapLink(stop), directionsLink(null, stop, 'transit')] });
+      gaps.push({ key: `ground-in-${slug(stop.key)}-gap`, section: 'ground', placeKey: stop.key, text: towns.has(stop.key) ? `The guide to ${stop.name} was read, but it names no way of getting around clearly enough to show.` : `No guide could be read about getting around ${stop.name}.`, links: [mapLink(stop), directionsLink(null, stop, 'transit')] });
       continue;
     }
     const liked = (w: Way) => (brief.prefer?.includes(w.mode) ? 0 : 1);

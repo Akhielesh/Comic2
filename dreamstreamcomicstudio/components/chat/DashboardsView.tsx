@@ -2,8 +2,9 @@
 //
 // Keep it sleepable (CLAUDE.md): no tile reads on a timer. A tile reads when it first comes on screen, when it is
 // refreshed or edited, and on a return (focus, the tab visible again) once its data is older than its kind goes stale.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { OPEN_DASHBOARD_EVENT, consumePendingOpenDashboard, listDashboards } from '../../services/customDashboards';
+import { tripIdsOn } from '../../services/board/tripBoard';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { BoardView } from './board/BoardView';
 import { useBoardOwner } from './board/useBoardOwner';
@@ -31,7 +32,8 @@ const firstBoard = (): string | null => {
 
 export interface DashboardsViewProps {
   sidebarControl?: React.ReactNode;
-  onAsk?: (text: string) => void;
+  /** A question for the chat. `tripIds`: the trips on the board it was asked on, whose own chat can change them. */
+  onAsk?: (text: string, tripIds: string[]) => void;
 }
 
 export const DashboardsView: React.FC<DashboardsViewProps> = ({ sidebarControl, onAsk }) => {
@@ -63,8 +65,10 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({ sidebarControl, 
     return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, onOpen);
   }, []);
 
+  const ask = useMemo(() => onAsk && ((text: string) => onAsk(text, board ? tripIdsOn(board) : [])), [onAsk, board]);
+
   // The next account gets a board view of its own: no half-typed command, open form or loaded inbox is carried over.
-  return <BoardView key={owner} boards={boards} board={board} onSwitch={setOpenId} sidebarControl={sidebarControl} onAsk={onAsk} />;
+  return <BoardView key={owner} boards={boards} board={board} onSwitch={setOpenId} sidebarControl={sidebarControl} onAsk={ask} />;
 };
 
 export default DashboardsView;

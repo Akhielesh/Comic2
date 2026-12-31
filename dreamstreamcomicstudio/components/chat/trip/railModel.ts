@@ -3,7 +3,7 @@
 import type { ClimateWeek, TripBoardData, TripBrief, TripMonthPrice, TripWhen } from '../../../shared/trip/types';
 import { addDays, clampWhen, daysBetween, endOf, eventsFor, monthOf, monthsBetween, priceForMonth, weekOf, type EventView, type TripView } from '../../../shared/trip/when';
 import { parseDate } from '../artifacts/kit/timeAxis';
-import { formatMoney, monthBasis } from './format';
+import { formatMoney, formatMonth, monthBasis } from './format';
 import { degreeWords, type TempUnit } from './temperature';
 
 // ----------------------------------------------------------------- days ------
@@ -36,6 +36,10 @@ export const addMonths = (day: string, n: number): string => {
   const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
 };
+
+/** "live price. All of April from $1,570, estimate": the bars stand for months, and the fare of these very days for itself. */
+export const fareNote = ({ fare, flight }: Pick<TripView, 'fare' | 'flight'>, planned: number): string =>
+  !fare ? '' : fare === flight || !flight ? monthBasis(fare, planned) : `${monthBasis(fare, planned)}. All of ${formatMonth(flight.month)} from ${formatMoney(flight.low, flight.currency)}, ${monthBasis(flight, planned)}`;
 
 // ----------------------------------------------------------------- rail ------
 
@@ -119,7 +123,7 @@ export const stayValueText = (view: TripView, unit: TempUnit, planned: number, w
     stayWords(view.when),
     nightsWords(view.when.nights),
     c ? `${c.from === 'forecast' ? 'forecast' : 'usually'} ${degreeWords(c.highC.mid, unit)}` : null,
-    view.flight ? `flights from ${formatMoney(view.flight.low, view.flight.currency)}, ${monthBasis(view.flight, planned)}` : without
+    view.fare ? `flights from ${formatMoney(view.fare.low, view.fare.currency)}, ${monthBasis(view.fare, planned)}` : without
   ]
     .filter(Boolean)
     .join(', ');
@@ -143,6 +147,7 @@ export const rainWords = (share: number): string => {
 };
 
 /** What that comes to on the days they are there. Too little for one whole day is likely dry, never a promise. */
-export const wetWords = (wetDays: number, days: number): string => (wetDays > 0 ? `about ${wetDays} of your ${days} days` : 'likely dry');
+/** `town`: on a trip with several, the days are those there and not the whole trip. */
+export const wetWords = (wetDays: number, days: number, town?: string): string => (wetDays > 0 ? `about ${wetDays} of ${town ? `${days} days in ${town}` : `your ${days} days`}` : 'likely dry');
 
 export const sameMonth = (a: string, b: string): boolean => monthOf(a) === monthOf(b);

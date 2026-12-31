@@ -3,6 +3,7 @@
 //
 // A thing they asked for never disappears quietly: it is on the board with a source, or it is a gap with a link.
 
+import { FREE_TO_ENTER } from '../../../../../shared/trip/free.js';
 import type { TripBrief, TripGap, TripImage, TripPlace, TripSight } from '../../../../../shared/trip/types.js';
 import { slug } from '../../../lib/travel/names.js';
 import { articleFor, picturesFor, wikidataLinks, WIKIPEDIA_CREDIT, type Article, type PictureWish } from '../../../lib/travel/wikimediaPhotos.js';
@@ -14,7 +15,7 @@ import type { TripEnv, TripJob } from '../contract.js';
 import { mapLink, placeWords } from '../links.js';
 import type { PullDoc } from '../pull.js';
 import { inTime, onMap, tellingWords } from '../reviews.js';
-import { bookPoint, chooseSights, FREE_TO_ENTER, freeWhen, howManyAt, isAvoided, isFree, isWish, line, saysBook, sightOf, ticketPrice, visitMinutes, wishName, type Chosen } from './sightRead.js';
+import { bookPoint, chooseSights, freeWhen, howManyAt, isAvoided, isFree, isWish, line, saysBook, sightOf, ticketPrice, visitMinutes, wishName, type Chosen } from './sightRead.js';
 
 /** Searches are shared by the whole trip: this many are ours. */
 const MAX_SEARCHES = 3;

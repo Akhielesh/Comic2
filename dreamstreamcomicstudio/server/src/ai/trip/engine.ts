@@ -237,6 +237,8 @@ const NIGHT_PARTS: ReadonlySet<TripSectionKey> = new Set<TripSectionKey>(['fligh
 const NIGHTS_MS = 10_000;
 /** A rate for a price in a currency nobody expected. */
 const RATES_MS = 1_800;
+/** The helpers are done, and what the trip adds up to is not on the board yet. */
+const ADDING_UP = 'Adding up what was priced.';
 const ROUGH_NOTE = 'A first order from what is in. It settles when the journeys are known.';
 
 /** More than a note and a few links to look for oneself. */
@@ -313,15 +315,21 @@ export const runTripWith = async (args: Record<string, unknown>, deps: TripRunDe
     const late: Landed[] = [];
     const board = (): TripBoardData => ({ ...merge(start, [...running.flatMap((r) => r.landed ?? []), ...late], gapsNow()), days, status: TRIP_SECTIONS.map(statusOf) });
 
+    /**
+     * Every helper may be done while the cost and what is missing for the whole trip are still to come. Until the last board
+     * something is always open on it: a page keeps a finished board, and would keep one without them.
+     */
+    const unfinished = (b: TripBoardData): TripBoardData =>
+      b.status.some((s) => s.state === 'waiting' || s.state === 'working') ? b : { ...b, status: b.status.map((s) => (s.key === 'money' ? { ...s, state: 'working', note: ADDING_UP } : s)) };
     /** The board as it can be shown now. With the sights in there are days to look at, long before the last fare. */
     const shown = (): TripBoardData => {
       const { board: clean } = checkBoard(board());
-      if (planned || !clean.sights.length) return honest(clean);
+      if (planned || !clean.sights.length) return unfinished(honest(clean));
       try {
         const rough = roughDays(clean, when);
         return honest({ ...clean, days: rough, status: clean.status.map((s) => (s.key === 'days' ? { ...s, state: 'working', note: ROUGH_NOTE } : s)) });
       } catch {
-        return honest(clean);
+        return unfinished(honest(clean));
       }
     };
 

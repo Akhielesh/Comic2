@@ -9,6 +9,7 @@ vi.mock('../../../services/reader/openFile', () => ({ openInReader: async (reque
 
 import { __dropAllAtHand, putAtHand } from '../../../services/chatFiles/hand';
 import type { AttachedReading } from '../../../services/chatFiles/types';
+import { packWords } from '../../../services/chatFiles/words';
 import type { ChatAttachment, ChatTurn } from '../../../services/chatStorage';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { FileCitesProvider } from './FileCites';
@@ -76,6 +77,13 @@ describe('a place in a file', () => {
     show('`[Lease.pdf, p. 12]` and [Lease.pdf, p. 12](https://example.com).');
     expect(screen.queryByRole('button')).toBeNull();
   });
+  it('is a mark too for a file sent before messages kept what was read of it, once its words are there', () => {
+    const { file: _none, ...sentBefore } = lease;
+    show('Sixty days of written notice [Lease.pdf, p. 12].', turns(sentBefore));
+    expect(screen.queryByRole('button')).toBeNull();
+    act(() => void putAtHand('old:a1', { read, outline: [], words: { total: 24, sections: [{ label: 'Page 1', at: 'p:1', text: 'A lease.' }, { label: 'Page 12', at: 'p:12', text: 'Sixty days of written notice.' }] } }));
+    expect(screen.getByRole('button', { name: 'Open Lease.pdf, Page 12' })).toHaveTextContent('p. 12');
+  });
   it('names the file when the chat has more than one', () => {
     words();
     show('Here [Lease.pdf, p. 12].', turns(lease, { ...lease, id: 'a2', name: 'Plan.pdf', file: { ...lease.file!, key: 'k2', name: 'Plan.pdf' } }));
@@ -87,5 +95,15 @@ describe('a place in a file', () => {
     expect(screen.queryByRole('button')).toBeNull();
     act(() => void putAtHand('k1', { read, outline: [], words: { total: 1, sections: [{ label: 'Termination', at: 'b:h1', text: 'Sixty days.' }] } }));
     expect(screen.getByRole('button', { name: 'Open Deed.docx, Termination' })).toBeInTheDocument();
+  });
+  it('has the words of an older file brought back when an answer names one of its places', async () => {
+    const sections: [{ label: string; at: string; text: string }] = [{ label: 'Costs, rows 1 to 9', at: 'x:Costs!A1:C9', text: 'What\tEuros\nEnding early\t450' }];
+    // The test page's own Blob cannot be read as a stream.
+    vi.stubGlobal('Blob', (await import('node:buffer')).Blob);
+    const packed = await packWords({ total: 1, sections }, 10_000);
+    const book: ChatAttachment = { ...lease, name: 'Costs.xlsx', dataUrl: '', file: { key: 'k3', name: 'Costs.xlsx', kind: 'sheet', part: 'whole', read: { state: 'read', label: 'Excel spreadsheet', size: 10, words: packed } } };
+    show('Ending early is 450 euros [Costs.xlsx, Costs, B2].', turns(book));
+    expect(await screen.findByRole('button', { name: 'Open Costs.xlsx, Costs, B2' })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

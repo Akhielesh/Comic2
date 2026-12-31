@@ -72,6 +72,9 @@ describe('composeBudget', () => {
     b.days = [{ key: 'd', n: 1, title: 't', items: ['a', 'b'].map((ref) => ({ key: ref, part: 'morning' as const, kind: 'sight' as const, ref, title: ref })) }];
     expect(line(b, 'tickets')).toMatchObject({ how: '2 people, 1 sight in the plan', low: Math.round((20 / 0.87) * 100) / 100 });
     expect(composeBudget(b, when)!.missing).toContain('Tickets for 1 more sight without a published price');
+    // Nobody pays there, so nothing is missing.
+    b.sights[1].pros = [{ text: 'Free to enter', src }];
+    expect(composeBudget(b, when)!.missing.join()).not.toMatch(/Tickets/);
   });
 
   it('gives food only from prices on the board, as an estimate that says how', () => {

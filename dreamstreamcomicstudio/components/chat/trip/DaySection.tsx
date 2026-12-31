@@ -5,7 +5,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Bike, Bus, CalendarDays, Car, Check, ChevronDown, Footprints, MessageSquare, Plane, Ship, TrainFront } from 'lucide-react';
 import type { TripBoardData, TripMode, TripPlace } from '../../../shared/trip/types';
 import { legView, matchWords, MAYBE_LATER, nightsAt, visitsOf } from './listModel';
-import { addDays, roomFits } from '../../../shared/trip/when';
+import { addDays, bedWhen, roomFits } from '../../../shared/trip/when';
 import { cn } from '../../../lib/utils';
 import { Button, Collapse, LiveDot, Popover, PopoverContent, PopoverTrigger, Textarea } from '../../ds';
 import { useWidgetView } from '../artifacts/kit';
@@ -144,7 +144,7 @@ const Stop: React.FC<Shared & { stop: DayItemView; part: string | null; n?: numb
                   </span>
                 ) : null}
                 {food && picky ? <span className="min-w-0">{MATCH_WORDS[food.match]}</span> : null}
-                {price ? <PriceLine price={price} sources={board.sources} board={board} prefix={fare?.month ? `In ${formatMonth(fare.month)}` : undefined} stale={fare ? fare.stale : !!stop.stay && roomFits(price, board.brief, stop.stay.placeKey, view.when) === false} /> : null}
+                {price ? <PriceLine price={price} sources={board.sources} board={board} prefix={fare?.month ? `In ${formatMonth(fare.month)}` : undefined} stale={fare ? fare.stale : !!stop.stay && roomFits(price, board.brief, stop.stay.placeKey, bedWhen(view.when)) === false} /> : null}
               </div>
               {stop.note ? <p className={cn(BODY, WRAP_TEXT, 'm-0')}>{stop.note}</p> : null}
               {note && !open ? <p className={cn(BODY, WRAP_TEXT, 'm-0')}><span className="text-[var(--ds-muted)]">Your note: </span>{note}</p> : null}

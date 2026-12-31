@@ -74,7 +74,7 @@ const Glance: React.FC<Shown & { save: TripSaveState | null }> = ({ board, when,
   const { showAll } = useCardFrame();
   const { brief } = board;
   const { picked } = edits;
-  const view = useMemo(() => tripView(board, when, picked), [board, when, picked]);
+  const view = useMemo(() => tripView(board, when, picked, edits.hidden), [board, when, picked, edits.hidden]);
   const progress = progressOf(board);
   const cut = cutParts(board);
   const next = useMemo(() => (progress ? null : nextStep(board, view.when, edits.hidden, todayHere())), [progress, board, view.when, edits.hidden]);

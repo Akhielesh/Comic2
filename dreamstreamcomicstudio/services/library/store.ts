@@ -514,7 +514,7 @@ async function open(id: string, options: { onProgress?: (percent: number) => voi
     } catch (err) {
       if (err instanceof LibraryError || (err as Error)?.name === 'AbortError') throw err;
       if (err instanceof ApiError && err.status === 404) throw new LibraryError('gone', 'This is not in your library any more.');
-      if ((err instanceof ApiError && err.status === 0) || err instanceof TypeError) throw new LibraryError('offline', 'This was not opened on this device before, so it needs a connection.');
+      if ((err instanceof ApiError && err.status === 0) || err instanceof TypeError) throw new LibraryError('offline', 'This is not on this device yet, so it needs a connection. Try again in a moment.');
       throw new LibraryError('failed', 'This could not be opened right now. Try again in a moment.');
     }
     still(asked);

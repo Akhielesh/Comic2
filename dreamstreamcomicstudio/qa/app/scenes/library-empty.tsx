@@ -10,7 +10,7 @@ import type { QaAppScene } from '../index';
 
 const noop = () => undefined;
 const Toggle = (
-  <IconButton label="Show sidebar">
+  <IconButton label="Show chats">
     <PanelLeftOpen />
   </IconButton>
 );

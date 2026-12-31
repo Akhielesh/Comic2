@@ -32,6 +32,12 @@ describe('the goal at a glance', () => {
     expect(text()).toMatch(/4\.5 km, 3 weeks behind the plan|4\.5 km, \d+ (days|weeks) behind the plan/);
     expect(JSON.parse(localStorage.getItem('ds.goal.v1')!).run.log).toEqual([{ day: '2027-02-20', value: 4.5 }]);
   });
+  it('keeps the day of a step on the line of the step where a row is as tall as a finger', () => {
+    render(<GoalTracker data={goal} />);
+    const row = screen.getByRole('checkbox', { name: 'Race' }).closest('li')!;
+    expect(row.textContent).toContain('by ');
+    expect(row.className).toContain('coarse:items-center');
+  });
   it('without dates counts the steps, and says so when all are done', () => {
     glance({ id: 'x', title: 'Tidy up', milestones: [{ id: 'a', title: 'Kitchen' }, { id: 'b', title: 'Hall' }] });
     expect(text()).toContain('0 of 2 steps done.');

@@ -22,8 +22,10 @@ export const Place: React.FC<{ plan: Plan }> = ({ plan: { ev } }) => {
   const far = farPlace(ev);
   return place ? (
     <Line icon="pin">
-      <span dir="auto">{place}</span>
-      {far ? <> <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(far)}`} target="_blank" rel="noopener noreferrer" className={cn(LINK, 'ms-2 inline-block text-[var(--ds-muted)]')}>The way in Google Maps</a></> : null}
+      <span className="flex min-w-0 flex-wrap gap-x-3">
+        <span dir="auto" className="min-w-0">{place}</span>
+        {far ? <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(far)}`} target="_blank" rel="noopener noreferrer" className={cn(LINK, 'text-[var(--ds-muted)]')}>The way in Google Maps</a> : null}
+      </span>
     </Line>
   ) : null;
 };

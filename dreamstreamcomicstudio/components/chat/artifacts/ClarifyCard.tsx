@@ -8,7 +8,7 @@ import { ACCENT_SOFT_BG, FADE_IN, FOCUS_RING, PRESS, RADIUS_CONTROL, TRANSITION,
 import { SettledArtifactLine, requestSettleFocus } from './CalendarEventDraft';
 import type { ArtifactTurn } from './ChatArtifacts';
 import { WordButton } from './learn/parts';
-import { Surface, useWidgetView } from './kit';
+import { Surface, SurfaceBody, useWidgetView } from './kit';
 
 // A question that is answered with a press.
 //
@@ -189,53 +189,57 @@ const ClarifyForm: React.FC<{ data: ClarifyArtifact; turn?: ArtifactTurn }> = ({
   if (only)
     return (
       <Surface tone="plain">
-        <p className={cn(WIDGET_LEAD, 'font-semibold')}>{only.prompt}</p>
-        {data.intro ? <p className={cn('m-0', WIDGET_LABEL)}>{data.intro}</p> : null}
-        <div className="mt-2.5"><Ask q={only} label={only.prompt} answer={answers[only.id] ?? NONE} onChange={(a) => change(0, a)} onDone={(a) => done(0, a)} /></div>
-        {/* A single choice goes out by itself: the button is for words, for several choices, and for a chat that is still busy. */}
-        {only.type !== 'single' || message.answered || waiting || sent ? (
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">{button}<p role="status" className={cn('m-0 min-w-0', WIDGET_LABEL)}>{status}</p></div>
-        ) : null}
+        <SurfaceBody>
+          <p className={cn(WIDGET_LEAD, 'font-semibold')}>{only.prompt}</p>
+          {data.intro ? <p className={cn('m-0', WIDGET_LABEL)}>{data.intro}</p> : null}
+          <div className="mt-2.5"><Ask q={only} label={only.prompt} answer={answers[only.id] ?? NONE} onChange={(a) => change(0, a)} onDone={(a) => done(0, a)} /></div>
+          {/* A single choice goes out by itself: the button is for words, for several choices, and for a chat that is still busy. */}
+          {only.type !== 'single' || message.answered || waiting || sent ? (
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">{button}<p role="status" className={cn('m-0 min-w-0', WIDGET_LABEL)}>{status}</p></div>
+          ) : null}
+        </SurfaceBody>
       </Surface>
     );
 
   return (
     <Surface tone="plain">
-      {data.title || data.intro ? (
-        <div className="mb-1.5">
-          {data.title ? <h3 className={cn('m-0', WIDGET_TITLE)}>{data.title}</h3> : null}
-          {data.intro ? <p className={cn('m-0', WIDGET_LABEL)}>{data.intro}</p> : null}
-        </div>
-      ) : null}
-      <ol ref={list} className="m-0 list-none p-0">
-        {questions.map((q, i) => {
-          const words = said(q);
-          if (i === open)
+      <SurfaceBody>
+        {data.title || data.intro ? (
+          <div className="mb-1.5">
+            {data.title ? <h3 className={cn('m-0', WIDGET_TITLE)}>{data.title}</h3> : null}
+            {data.intro ? <p className={cn('m-0', WIDGET_LABEL)}>{data.intro}</p> : null}
+          </div>
+        ) : null}
+        <ol ref={list} className="m-0 list-none p-0">
+          {questions.map((q, i) => {
+            const words = said(q);
+            if (i === open)
+              return (
+                <li key={q.id || i} data-open="" className={cn('py-2', FADE_IN)}>
+                  <p className={cn('m-0 mb-2 font-semibold', WIDGET_BODY)}>{q.prompt}{q.type === 'multi' ? <span className={cn('font-normal', WIDGET_LABEL)}> Pick any that fit.</span> : null}</p>
+                  <Ask q={q} label={q.prompt} answer={answers[q.id] ?? NONE} onChange={(a) => change(i, a)} onDone={(a) => done(i, a)} />
+                  {q.type === 'single' && !answers[q.id]?.text && q.required ? null : (
+                    <WordButton className="mt-1" onClick={() => go(i, answers)}>{words ? 'Next' : q.required ? 'Leave it for now' : 'Skip'}</WordButton>
+                  )}
+                </li>
+              );
             return (
-              <li key={q.id || i} data-open="" className={cn('py-2', FADE_IN)}>
-                <p className={cn('m-0 mb-2 font-semibold', WIDGET_BODY)}>{q.prompt}{q.type === 'multi' ? <span className={cn('font-normal', WIDGET_LABEL)}> Pick any that fit.</span> : null}</p>
-                <Ask q={q} label={q.prompt} answer={answers[q.id] ?? NONE} onChange={(a) => change(i, a)} onDone={(a) => done(i, a)} />
-                {q.type === 'single' && !answers[q.id]?.text && q.required ? null : (
-                  <WordButton className="mt-1" onClick={() => go(i, answers)}>{words ? 'Next' : q.required ? 'Leave it for now' : 'Skip'}</WordButton>
-                )}
+              <li key={q.id || i}>
+                <button type="button" aria-label={words ? `${q.prompt} ${words}. Change it` : q.prompt} onClick={() => { moved.current = true; setOpen(i); }} className={cn('-mx-2 flex w-[calc(100%+1rem)] flex-wrap items-baseline gap-x-2 px-2 py-1.5 text-left can-hover:hover:bg-[var(--ds-hover)] coarse:min-h-11', RADIUS_CONTROL, TRANSITION, FOCUS_RING)}>
+                  <span className={words ? WIDGET_LABEL : WIDGET_BODY}>{words ? q.prompt : <span className="text-[var(--ds-muted)]">{q.prompt}</span>}</span>
+                  {words ? <span className={cn('min-w-0 font-semibold', WIDGET_BODY)}>{words}</span> : null}
+                </button>
               </li>
             );
-          return (
-            <li key={q.id || i}>
-              <button type="button" aria-label={words ? `${q.prompt} ${words}. Change it` : q.prompt} onClick={() => { moved.current = true; setOpen(i); }} className={cn('-mx-2 flex w-[calc(100%+1rem)] flex-wrap items-baseline gap-x-2 px-2 py-1.5 text-left can-hover:hover:bg-[var(--ds-hover)] coarse:min-h-11', RADIUS_CONTROL, TRANSITION, FOCUS_RING)}>
-                <span className={words ? WIDGET_LABEL : WIDGET_BODY}>{words ? q.prompt : <span className="text-[var(--ds-muted)]">{q.prompt}</span>}</span>
-                {words ? <span className={cn('min-w-0 font-semibold', WIDGET_BODY)}>{words}</span> : null}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      {message.answered || sent ? (
-        <div className={cn('mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1', FADE_IN)}>
-          {button}
-          <p role="status" className={cn('m-0 min-w-0 flex-1 basis-40', WIDGET_LABEL)}>{status || `${message.answered} of ${questions.length} answered`}</p>
-        </div>
-      ) : null}
+          })}
+        </ol>
+        {message.answered || sent ? (
+          <div className={cn('mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1', FADE_IN)}>
+            {button}
+            <p role="status" className={cn('m-0 min-w-0 flex-1 basis-40', WIDGET_LABEL)}>{status || `${message.answered} of ${questions.length} answered`}</p>
+          </div>
+        ) : null}
+      </SurfaceBody>
     </Surface>
   );
 };

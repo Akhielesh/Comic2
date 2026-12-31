@@ -17,7 +17,7 @@ const APRIL = { start: '2027-04-23', nights: 6 };
 class FakeObserver {
   static all: FakeObserver[] = [];
   targets: Element[] = [];
-  constructor(readonly fire: (e: unknown[]) => void, readonly opts?: { root?: Element | null }) { FakeObserver.all.push(this); }
+  constructor(readonly fire: (e: unknown[]) => void, readonly opts?: { root?: Element | null; rootMargin?: string }) { FakeObserver.all.push(this); }
   observe(el: Element) { this.targets.push(el); }
   unobserve() { /* not used */ }
   disconnect() { this.targets = []; }
@@ -83,6 +83,27 @@ describe('the board as a page', () => {
     expect(words(slim)).toContain('May 11 to 17');
     // Below the fold is not "scrolled away".
     act(() => rail.fire([{ isIntersecting: false, boundingClientRect: { bottom: 3000 }, rootBounds: { top: 0 } }]));
+    expect(slim).toHaveAttribute('inert');
+  });
+
+  it('keeps them in reach also after a jump right past the slider, where the board opens above it on a low screen', () => {
+    render(<Host />);
+    const slim = document.querySelector('[data-trip-slim]')!;
+    const rail = FakeObserver.all.find((o) => o.targets.length === 1 && o.targets[0].contains(document.querySelector('[role="slider"]')) && !o.targets[0].hasAttribute('data-trip-section'))!;
+    // As a browser does it: heard of at the start, and then only when it comes into sight or leaves it.
+    const below = Number(rail.opts?.rootMargin?.split(' ')[2]?.replace('px', '') ?? 0);
+    let seen: boolean | null = null;
+    const standsAt = (top: number) => {
+      const isIntersecting = top + 800 > 0 && top < 390 + below;
+      if (isIntersecting === seen) return;
+      seen = isIntersecting;
+      act(() => rail.fire([{ isIntersecting, boundingClientRect: { bottom: top + 800 }, rootBounds: { top: 0 } }]));
+    };
+    standsAt(900);
+    expect(slim).toHaveAttribute('inert');
+    standsAt(-1500);
+    expect(slim).not.toHaveAttribute('inert');
+    standsAt(900);
     expect(slim).toHaveAttribute('inert');
   });
 
@@ -233,12 +254,70 @@ describe('the digest in an answer', () => {
   it('leads every part with the first choice, its price, how it is known and where it was read', () => {
     render(<Host mode="card" at={{ start: '2027-06-28', nights: 6 }} />);
     const row = (name: string) => words(document.querySelector(`[data-trip-row="${name}"]`));
-    expect(row('legs')).toContain('Chicago to Lisbon: United Airlines, 4:30 PM to 10 AM next day, 11 h 30 min. $890 per person');
+    // The flight the day plan goes by, and the way home of the same airline.
+    expect(row('legs')).toContain('Chicago to Lisbon: TAP Air Portugal, 6:05 PM to 8:15 AM next day, 8 h 10 min. $1,012 per person');
+    expect(row('legs')).toContain('Porto to Chicago: TAP Air Portugal');
     expect(row('legs')).not.toContain('not for your dates');
     expect(row('stays')).toContain('Lisbon: Sample guesthouse in Alfama, Alfama, 8.7 of 10 on Sample reviews. €110 to €160 a night, reported');
     expect(row('food')).toContain('Porto: Sample tavern, Portuguese, ask before you go');
     expect(row('budget')).toContain('so far. At least');
     expect(within(document.querySelector<HTMLElement>('[data-trip-row="legs"]')!).getAllByRole('link')[0]).toHaveAttribute('rel', expect.stringContaining('noopener'));
+  });
+
+  it('says that no fare was found, with the way to the fares of these days', () => {
+    const board = sampleTripBoard();
+    board.monthPrices = [];
+    const out = board.legs.find((l) => l.from === board.brief.origin!.key)!;
+    out.options = [{ key: 'any', mode: 'flight', name: 'Flights ORD to LIS, any airline', src: [], pros: [], cons: [], links: [{ label: 'Fares', provider: 'Sample fares', template: 'https://fares.example.com/{depart}/{return}' }] }];
+    render(<Host mode="card" board={board} at={{ start: '2027-06-28', nights: 6 }} />);
+    const row = document.querySelector<HTMLElement>('[data-trip-row="legs"]')!;
+    expect(words(row)).toContain('Flights ORD to LIS, any airline, no price or time found');
+    const link = row.querySelector('a[href="https://fares.example.com/2027-06-28/2027-07-04"]');
+    expect(words(link)).toMatch(/^Fares for Jun(e)? 28 to Jul(y)? 4/);
+  });
+
+  it('forgets no town of a long trip: every one has its line, and what is too many is named', () => {
+    const tour = (n: number) => {
+      const b = sampleTripBoard();
+      const [lisbon] = b.brief.stops;
+      b.brief.stops = Array.from({ length: n }, (_, i) => ({ ...lisbon, key: `t${i + 1}`, name: `Town ${i + 1}`, nights: 1 }));
+      b.brief.nights = n;
+      b.stays = b.brief.stops.map((s) => ({ ...b.stays[0], key: `bed-${s.key}`, placeKey: s.key, name: `Inn of ${s.name}` }));
+      b.food = b.brief.stops.map((s) => ({ ...b.food[0], key: `eat-${s.key}`, placeKey: s.key, name: `Kitchen of ${s.name}` }));
+      const [way] = b.legs;
+      const keys = [b.brief.origin!, ...b.brief.stops, b.brief.origin!];
+      b.legs = keys.slice(1).map((to, i) => ({ ...way, key: `leg-${i}`, kind: 'main' as const, from: keys[i].key, to: to.key, fromName: keys[i].name, toName: to.name, options: way.options.map((o) => ({ ...o, key: `${o.key}-${i}` })) }));
+      return b;
+    };
+    const row = (name: string) => words(document.querySelector(`[data-trip-row="${name}"]`));
+    const { unmount } = render(<Host mode="card" board={tour(4)} />);
+    expect(row('legs')).toContain('Town 4 to Chicago:');
+    expect(row('stays')).toContain('Inn of Town 4');
+    expect(row('food')).toContain('Kitchen of Town 4');
+    expect(row('stays')).not.toContain('In the full list');
+    unmount();
+    render(<Host mode="card" board={tour(8)} />);
+    expect(row('stays')).toContain('In the full list: Town 7 and Town 8.');
+    expect(row('food')).toContain('In the full list: Town 7 and Town 8.');
+    expect(row('legs')).toContain('In the full list: Town 6 to Town 7, Town 7 to Town 8 and Town 8 to Chicago.');
+  });
+
+  it('names a town that has nothing to sleep in, once the search is over', () => {
+    const { unmount } = render(<Host mode="card" />);
+    expect(words(document.querySelector('[data-trip-row="stays"]'))).toContain('No place to stay found in Porto.');
+    unmount();
+    const looking = sampleTripBoard();
+    looking.status = looking.status.map((s) => (s.key === 'stays' ? { ...s, state: 'working' } : s));
+    render(<Host mode="card" board={looking} />);
+    expect(words(document.querySelector('[data-trip-row="stays"]'))).not.toContain('No place to stay found');
+  });
+
+  it('counts in "not found" only what its list holds', () => {
+    const b = sampleTripBoard();
+    b.gaps.push({ key: 'rooms', section: 'stays', placeKey: 'lisbon', text: 'No hostels were found in Lisbon.', links: [] });
+    render(<Host mode="card" board={b} />);
+    fireEvent.click(screen.getByRole('button', { name: '1 not found' }));
+    expect(document.querySelectorAll('[data-trip-section="gaps"] li[class*="grid"]')).toHaveLength(1);
   });
 
   it('opens one part at a time in its place, and folds it again', async () => {

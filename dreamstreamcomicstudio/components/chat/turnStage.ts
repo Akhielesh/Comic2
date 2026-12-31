@@ -2,7 +2,7 @@
 // TurnLive), the steps so far and the clock go in; one line comes out. TurnActivity draws it.
 import type { AgentActivityStep, CapabilityNotice, ChatToolEvent } from '../../apiTypes';
 import type { TurnLive } from '../../services/chatStreams';
-import type { ChatFailureCode, ChatOpenTask, ChatStatusEvent } from '../../shared/chatStream';
+import type { ChatAttempt, ChatFailureCode, ChatOpenTask, ChatStatusEvent } from '../../shared/chatStream';
 import type { ChatTurn } from '../../services/chatStorage';
 import { prettyModelLabel } from '../../services/modelCatalog';
 import { MISSED_WORDS, MODEL_HEALTH_RULES } from '../../shared/modelHealth';
@@ -331,8 +331,15 @@ export const openNotices = (notices: readonly CapabilityNotice[] | undefined, ev
   return (notices || []).filter((n) => !(n.tool === 'run_python' && n.level === 'error' && lastRun?.ok));
 };
 
+/**
+ * The attempt whose words are on screen: the one that answered, or, of an answer that ended early, the last model asked.
+ * Undefined when nobody wrote it (`partial`: only what was found is there).
+ */
+export const writerOf = (turn: Pick<ChatTurn, 'attempts'> & Partial<Pick<ChatTurn, 'content' | 'partial'>>): ChatAttempt | undefined =>
+  turn.attempts?.find((a) => a.ok) ?? (turn.content?.trim() && !turn.partial ? turn.attempts?.[turn.attempts.length - 1] : undefined);
+
 /** Who wrote the shown answer, under the name the person saw while it was being written ('' when not known). */
-export const answeredBy = (turn: Pick<ChatTurn, 'model' | 'attempts'>): string => {
-  const named = turn.attempts?.find((a) => a.ok)?.modelName;
+export const answeredBy = (turn: Pick<ChatTurn, 'model' | 'attempts'> & Partial<Pick<ChatTurn, 'content' | 'partial'>>): string => {
+  const named = writerOf(turn)?.modelName;
   return named || (turn.model ? prettyModelLabel(turn.model) : '');
 };

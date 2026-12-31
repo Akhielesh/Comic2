@@ -191,3 +191,25 @@ it('a chat deleted on the other device leaves the list here, and is not sent bac
   expect(cloud.rows).toHaveLength(1);
   expect((await listChatSessions()).map((s) => s.title)).toEqual(['Tides']);
 });
+
+it('on a new device "New chat" stays open when the chats arrive', async () => {
+  cleanup();
+  idb.reset();
+  localStorage.clear();
+  sessionStorage.clear();
+  setLocalOwner(U);
+  let arrive = () => {};
+  cloud.selectGate = new Promise((r) => { arrive = r; });
+  render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+  await screen.findByRole('button', { name: 'send' });
+  press('show chats');
+  fireEvent.click((await screen.findAllByRole('button', { name: /^New chat/ }))[0]);
+  await flush();
+  await act(async () => { arrive(); });
+  cloud.selectGate = undefined;
+  await flush();
+  // The new chat is still the one that is open, and the chat of the other device is in the list.
+  expect([...document.querySelectorAll('ol li')].map((li) => li.textContent)).toEqual([]);
+  press('show chats');
+  expect((await screen.findAllByText('Tides')).length).toBeGreaterThan(0);
+});

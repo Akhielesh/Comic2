@@ -115,15 +115,18 @@ const placeIn = <F extends Citable>(file: F, place: string, before?: string): Fo
   return { file, at, said: label, label, sections: found };
 };
 
-const inFiles = <F extends Citable>(words: string, files: readonly F[]): FoundPlace<F> | null => {
-  const text = words.trim();
-  const plain = fold(text);
-  // The longest name first: "Report (2).pdf" before "Report". A name may hold commas itself.
-  const named = files
+/** The files the words may begin with, the longest name first: "Report (2).pdf" before "Report". A name may hold commas itself. */
+const namedFirst = <F extends Citable>(words: string, files: readonly F[]): { file: F; name: string }[] => {
+  const plain = fold(words);
+  return files
     .flatMap((file) => [...new Set([fold(file.name), fold(withoutEnding(file.name))])].map((name) => ({ file, name })))
     .filter(({ name }) => name && plain.startsWith(name))
     .sort((a, b) => b.name.length - a.name.length);
-  for (const { file, name } of named) {
+};
+
+const inFiles = <F extends Citable>(words: string, files: readonly F[]): FoundPlace<F> | null => {
+  const text = words.trim();
+  for (const { file, name } of namedFirst(text, files)) {
     // The same cut in the words as they were written: folding only ever shortens.
     for (let cut = name.length; cut <= text.length; cut += 1) {
       if (fold(text.slice(0, cut)) !== name) continue;
@@ -156,6 +159,12 @@ export const placesCited = <F extends Citable>(words: string, files: readonly F[
   return out;
 };
 
+/** The files these brackets name whose words are not at hand: whether they have such a place is not known before they are. */
+export const citedUnread = <F extends Citable>(words: string, files: readonly F[]): F[] => {
+  const named = words.split(/\s*;\s*/).flatMap((part) => namedFirst(part, files).slice(0, 1).map((n) => n.file));
+  return [...new Set(named)].filter((file) => file.sections() === null);
+};
+
 const QUOTE_CHARS = 380;
 const SHOW_CHARS = 160;
 
@@ -168,12 +177,14 @@ export const asWritten = (words: string): string => words.replace(/ ?\[note [^\]
  * `at`: the stretch they were found in, when the place has several ("pp. 3 to 5", a heading that comes back).
  */
 export const wordsBehind = (place: Pick<FoundPlace<Citable>, 'sections'>, claim: string): { quote: string; show: string; at?: string } | null => {
-  // A line of a page ends where the paper did, not where the sentence does; a row of a sheet is a line.
-  const texts = place.sections.map((s) => (/^[xl]:/.test(s.at) ? s.text : s.text.replace(/([^\n])\n(?!\n)/g, '$1 ')));
+  // A line of a page ends where the paper did, not where the sentence does; a row of a sheet and a point of a slide are lines.
+  const points = place.sections.every((s) => s.at.startsWith('s:'));
+  const texts = place.sections.map((s) => (points || /^[xl]:/.test(s.at) ? s.text : s.text.replace(/([^\n])\n(?!\n)/g, '$1 ')));
   // A line with # ends a passage: words of two places, or two sentences, are not run together.
   const quote = passageFor(texts.join('\n#\n'), claim ? [claim] : [], QUOTE_CHARS);
   if (!quote) return null;
-  const sentences = claim && matchedRun(quote, claim) ? sentencesOf(quote).map((s) => quote.slice(s.at, s.end)) : [];
+  const matched = claim && matchedRun(quote, claim);
+  const sentences = !matched ? [] : points ? texts.flatMap((t) => t.split('\n')) : sentencesOf(quote).map((s) => quote.slice(s.at, s.end));
   const show = (sentences.length ? passageFor(sentences.join('\n#\n'), [claim], SHOW_CHARS) : '').replace(/^…|…$/g, '');
   const own = show && texts.length > 1 ? texts.findIndex((t) => t.replace(/\s+/g, ' ').includes(show)) : -1;
   return { quote, show, ...(own >= 0 ? { at: place.sections[own].at } : {}) };

@@ -134,9 +134,9 @@ export const openBookInReader = ({ url, title, author, name, format, licence, so
  */
 export const claimLibraryItems = (): (() => void) => {
   const take = (event: Event): void => {
-    const { id, at, highlightId, chatId } = (event as CustomEvent<OpenItemRequest>).detail;
+    const { id, title, at, highlightId, chatId } = (event as CustomEvent<OpenItemRequest>).detail;
     event.preventDefault();
-    void openInReader({ name: '', source: { from: 'library', itemId: id }, ...(at ? { at } : {}), ...(highlightId ? { highlightId } : {}), ...(chatId ? { chatId } : {}) });
+    void openInReader({ name: '', source: { from: 'library', itemId: id }, ...(title ? { about: { title } } : {}), ...(at ? { at } : {}), ...(highlightId ? { highlightId } : {}), ...(chatId ? { chatId } : {}) });
   };
   window.addEventListener(OPEN_ITEM_EVENT, take);
   return () => window.removeEventListener(OPEN_ITEM_EVENT, take);

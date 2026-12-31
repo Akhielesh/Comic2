@@ -219,14 +219,15 @@ describe('Japan and Korea from Austin, message by message', () => {
     // The bus is the quickest way that was read, so it is in the plan and in the money.
     expect(legOf(april, 'Tokyo', 'Hakone').options.map((o) => o.mode)).toEqual(['bus', 'train', 'car']);
     expect(plan(april)).toEqual([
-      'Fly to Tokyo', 'Arrive in Tokyo', 'Easy day: Senso Sample Temple', 'Bus to Hakone', 'Train to Kyoto', 'Fox Sample Shrine and Golden Sample Temple', 'Travel to Seoul by way of ICN', 'Palace Sample Seoul', 'Hanok Sample Village', 'Home to Austin'
+      'Fly to Tokyo', 'Arrive in Tokyo', 'Easy day: Senso Sample Temple', 'Bus to Hakone', 'Train to Kyoto', 'Fox Sample Shrine and Golden Sample Temple', 'Fly to Seoul', 'Palace Sample Seoul', 'Hanok Sample Village', 'Home to Austin'
     ]);
     // A page says that every bowl of one kitchen has sesame oil: it is no table for them. One with sesame in some of it says so.
     expect(april.board.food.map((f) => f.name)).toEqual(expect.arrayContaining(['Midori Sample Table', 'Tofu Sample House', 'Temple Sample Food']));
     expect(april.board.food.map((f) => f.name)).not.toEqual(expect.arrayContaining(['Goma Sample Kitchen']));
     expect(april.board.food.map((f) => f.name)).not.toEqual(expect.arrayContaining(['Grill Sample Seoul']));
     expect(named(april.board.food, 'Tofu Sample House').cons.map((c) => c.text)).toEqual(['The tofu comes with a sesame sauce.']);
-    for (const f of april.board.food) expect(f).toMatchObject({ match: 'ask', matchWhy: expect.stringContaining('Nothing was checked for "allergic to sesame"') });
+    // Of that one something was read, so it is not called unchecked.
+    for (const f of april.board.food) expect(f).toMatchObject({ match: 'ask', matchWhy: expect.stringContaining(f.name === 'Tofu Sample House' ? 'A page says it cooks with sesame.' : 'Nothing was checked for "allergic to sesame"') });
     expect(april.board.phrase).toMatchObject({ lang: 'ja-JP', machine: true, means: expect.stringMatching(/serious allergy to sesame/) });
     // The weather and the days of that month.
     expect(high(april, 0)).toBeCloseTo(19, 0);

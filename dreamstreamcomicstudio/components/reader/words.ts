@@ -56,7 +56,8 @@ const WORDS: Record<ReaderTrouble, (facts: Facts) => TroubleWords> = {
   unsafe: () => ({ title: 'This file was not opened', say: 'It is built in a way that can harm a device. Only open it if you know who made it.', steps: ['close'] }),
   empty: () => ({ title: 'This file is empty', say: 'There is nothing in it to read. Ask for it again, or open another copy.', steps: ['page', 'close'] }),
   gone: () => ({ title: 'This file is no longer there', say: 'It was removed, or its link has run out. Open it again from where it came from.', steps: ['page', 'close'] }),
-  offline: () => ({ title: 'You are offline', say: 'This file is not on this device yet. Connect, then try again.', steps: ['again'] }),
+  // Only the browser knows that somebody is offline. A file that did not come while it says otherwise may be the site's fault.
+  offline: () => ({ title: globalThis.navigator?.onLine === false ? 'You are offline' : 'The connection did not work', say: 'This file is not on this device yet. Check your connection, then try again.', steps: ['again'] }),
   refused: ({ page }) => ({ title: 'The site did not let this file be opened here', say: page === false ? 'Open it where it came from, or try again.' : 'Open its page in a new tab instead.', steps: ['page', 'again'] }),
   slow: (facts) => ({ title: 'This file is taking too long', say: againOr(facts), steps: facts.download === false ? ['again', 'page'] : ['again', 'download'] }),
   failed: (facts) => ({ title: 'This file could not be opened', say: againOr(facts), steps: ['again', 'download', 'page'] })

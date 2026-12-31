@@ -1,6 +1,7 @@
 // What the trip map draws, worked out from the board: which places have a position, their numbers in the day plan, the
 // line of each day, the journeys between towns, and what cannot be shown. Pure, so the map only has to draw it.
 import type { TripBoardData, TripFood, TripMode, TripPlace, TripSight, TripStay, TripWhen } from '../../../shared/trip/types';
+import { wayTaken } from '../../../shared/trip/way';
 import { stopWhen, type TripView } from '../../../shared/trip/when';
 import { skippedOn } from './listModel';
 import { nightsWords } from './railModel';
@@ -115,7 +116,7 @@ export const tripMapModel = (board: TripBoardData, view: TripView, edits: Pick<T
   for (const leg of board.legs) {
     // A town the trip is too short for keeps its pin, but nobody travels there.
     if (leg.kind === 'local' || skippedOn(leg, view.when, brief)) continue;
-    const way = leg.options.find((o) => edits.picked.has(o.key)) ?? leg.options.find((o) => !edits.hidden.has(o.key));
+    const way = wayTaken(board, leg, edits.picked, edits.hidden) ?? leg.options.find((o) => !edits.hidden.has(o.key));
     if (!way) continue;
     const from = endOfLeg(leg.from, leg.fromName, brief, way.mode === 'flight');
     const to = endOfLeg(leg.to, leg.toName, brief, way.mode === 'flight');

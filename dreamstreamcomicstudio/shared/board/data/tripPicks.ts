@@ -3,7 +3,7 @@
 // Every row it writes has an id made from what the row is about, so pressing the button again changes those rows and
 // never adds them twice. What the person booked, timed, priced or moved by hand is theirs from then on.
 import type { TripBoardData, TripLeg, TripMode, TripWhen } from '../../trip/types.js';
-import { addDays, convert, endOf, legWhen, nightless, plannedDays, stopWhen } from '../../trip/when.js';
+import { addDays, bedWhen, convert, endOf, legWhen, nightless, plannedDays, stopWhen } from '../../trip/when.js';
 import { daysBetween } from './dates.js';
 import { sameValue } from './rows.js';
 import { bySchedule } from './trip.js';
@@ -73,7 +73,8 @@ const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { sto
     }
   }
   for (const s of b.stays.filter((x) => picked.has(x.key))) {
-    const own = daysAt(b, s.placeKey, when);
+    // Whoever lands before dawn checks in the day before.
+    const own = daysAt(b, s.placeKey, bedWhen(when));
     if (!own || (known && !own.nights)) {
       done.add(s.key);
       left.push(s.name);

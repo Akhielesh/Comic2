@@ -154,6 +154,11 @@
   translate: -50% 0;
   white-space: nowrap;
 }
+/* A line that falls to its point runs past the figure over it: the figure keeps a rim of the card's own colour. */
+.glance-mark[data-over-line] {
+  text-shadow: 2px 0 var(--ds-surface), -2px 0 var(--ds-surface), 0 2px var(--ds-surface), 0 -2px var(--ds-surface),
+    1px 1px var(--ds-surface), -1px 1px var(--ds-surface), 1px -1px var(--ds-surface), -1px -1px var(--ds-surface);
+}
 .glance-label {
   display: flex;
   min-width: 0;

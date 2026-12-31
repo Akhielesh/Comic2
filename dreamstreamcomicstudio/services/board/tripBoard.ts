@@ -110,6 +110,9 @@ export const tripBoardFor = (tripId: string): { datasetId: string; board?: Board
   const d = datasetFor(tripId);
   return d ? { datasetId: d.id, board: findDashboardByKey(boardKey(tripId)) } : null;
 };
+/** The trips a board shows. */
+export const tripIdsOn = (board: Pick<Board, 'tiles'>): string[] =>
+  board.tiles.flatMap((t) => (t.tool === TRIP_TILE && tripDataset(t.datasetId)?.data.tripId) || []);
 /** Open the trip's board. False when it has none any more. */
 export const openTripBoard = (tripId: string): boolean => {
   const board = findDashboardByKey(boardKey(tripId));
@@ -145,7 +148,10 @@ const keep = (raw: TripBoardData): TripSave => {
 
   if (board) {
     // Its name follows the plan until the person gives it one of their own.
-    const renamed = !!before && board.name === (before.brief.title.trim() || tripPlaces(before.brief)).slice(0, 60) && board.name !== title;
+    const old = before && (before.brief.title.trim() || tripPlaces(before.brief)).slice(0, 60);
+    const renamed = !!old && board.name === old && old !== title;
+    // So does the tile's: the page that says the trip's name has to say the board's, or the head says it a second time.
+    const named = (b: Board, from: string, to: string): Board => ({ ...b, tiles: b.tiles.map((t) => (t.datasetId === datasetId && t.label === from ? { ...t, label: to } : t)) });
     // The tile was taken off, and the trip was asked for again. Everything else on the board stays.
     const back = holds(board, datasetId) ? null : commitOps(board.id, [{ op: 'add', tile: { ...tripTile(datasetId, title), by: 'ai' }, index: 0 }], { by: 'ai', label: 'Put the trip back' });
     if (back && !back.ok) {
@@ -154,8 +160,9 @@ const keep = (raw: TripBoardData): TripSave => {
     }
     const now = getDashboard(board.id)!;
     const purpose = newPurpose(now, data());
-    const after: Board = { ...now, ...(renamed ? { name: title } : {}), ...(purpose ? { purpose } : {}) };
-    if ((renamed || purpose) && !saveBoard(after, { auto: true })) {
+    const relabelled = !!old && old !== title && now.tiles.some((t) => t.datasetId === datasetId && t.label === old);
+    const after: Board = { ...(relabelled ? named(now, old!, title) : now), ...(renamed ? { name: title } : {}), ...(purpose ? { purpose } : {}) };
+    if ((renamed || relabelled || purpose) && !saveBoard(after, { auto: true })) {
       if (back?.entry) undoChange(board.id, back.entry.id);
       takeBack();
       return { status: 'storage', board, created: false };
@@ -167,7 +174,7 @@ const keep = (raw: TripBoardData): TripSave => {
         if (!last || last.locked || !takeBack()) return false;
         if (back?.entry) undoChange(board.id, back.entry.id);
         const left = getDashboard(board.id);
-        if (left && renamed && left.name === title) saveBoard({ ...left, name: board.name }, { auto: true });
+        if (left && (renamed || relabelled)) saveBoard({ ...(relabelled ? named(left, title, old!) : left), ...(renamed && left.name === title ? { name: board.name } : {}) }, { auto: true });
         followDates(datasetId);
         return true;
       }

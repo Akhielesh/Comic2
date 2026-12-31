@@ -63,6 +63,7 @@ const Warning: React.FC<{ w: WeatherWarning; f: Forecast; reader: Reader; start:
 
 const VISIBLE = (km: number): string => (km < 1 ? 'fog' : km < 4 ? 'poor' : km < 10 ? 'fair' : 'clear');
 
+// A detail is one short line: it stands in the sentence's room, which on a phone holds about forty-five letters.
 const factsOf = (data: WeatherArtifact | undefined, f: Forecast, r: Reader): GlanceFact[] => {
   const { now } = f;
   const feels = feelsOf(now);
@@ -70,15 +71,15 @@ const factsOf = (data: WeatherArtifact | undefined, f: Forecast, r: Reader): Gla
   const air = data?.airQuality;
   const pollen = data?.pollen;
   if (Math.abs(feels - now.tempC) >= 1) out.push({ id: 'feels', label: 'Feels like', value: r.temp(feels), icon: <Icon name="temperature" size={15} />, detail: feels < now.tempC ? 'The wind takes warmth away from the skin.' : 'Damp air keeps sweat from cooling you.' });
-  if (now.humidity !== undefined) out.push({ id: 'damp', label: 'Humidity', value: `${Math.round(now.humidity)}%`, note: now.dewPointC !== undefined ? dewWords(now.dewPointC, now.tempC) : undefined, icon: <Icon name="humidity" size={15} />, detail: now.dewPointC !== undefined ? `Dew point ${r.temp(now.dewPointC)}: the lower it is, the drier the air feels.` : undefined });
+  if (now.humidity !== undefined) out.push({ id: 'damp', label: 'Humidity', value: `${Math.round(now.humidity)}%`, note: now.dewPointC !== undefined ? dewWords(now.dewPointC, now.tempC) : undefined, icon: <Icon name="humidity" size={15} />, detail: now.dewPointC !== undefined ? `Dew point ${r.temp(now.dewPointC)}. The lower, the drier.` : undefined });
   if (now.windKph !== undefined) out.push({ id: 'wind', label: 'Wind', value: r.wind(now.windKph), note: now.windDir !== undefined ? `from the ${fromWords(now.windDir)}` : undefined, icon: <Icon name="wind" size={15} />, detail: now.windGustKph !== undefined ? `Gusts reach ${r.wind(now.windGustKph)}.` : undefined });
   if (now.cloudCover !== undefined) out.push({ id: 'cloud', label: 'Cloud', value: `${Math.round(now.cloudCover)}%`, note: 'of the sky', icon: <Icon name="cloud" size={15} />, share: now.cloudCover / 100 });
   if (now.visibilityKm !== undefined) out.push({ id: 'see', label: 'You can see', value: r.units.wind === 'mph' ? `${Math.round(now.visibilityKm * 0.621371)} miles` : `${Math.round(now.visibilityKm)} km`, note: VISIBLE(now.visibilityKm), icon: <Icon name="eye" size={15} /> });
-  if (now.pressureHpa !== undefined) out.push({ id: 'pressure', label: 'Pressure', value: `${Math.round(now.pressureHpa)} hPa`, icon: <Icon name="gauge" size={15} />, detail: 'The average at sea level is 1013 hPa. Below it, weather tends to be unsettled.' });
-  if (air?.usAqi !== undefined) out.push({ id: 'air', label: 'Air', value: airWords(air.usAqi).split(' for ')[0].replace(/^./, (c) => c.toUpperCase()), note: `index ${Math.round(air.usAqi)}`, icon: <Icon name="air-quality" size={15} />, detail: `${air.pm25 !== undefined ? `Fine dust ${Math.round(air.pm25)} micrograms in a cubic metre. ` : ''}US index ${Math.round(air.usAqi)} of 500: ${airWords(air.usAqi)}.`, state: air.usAqi > 150 ? 'error' : air.usAqi > 100 ? 'attention' : undefined });
+  if (now.pressureHpa !== undefined) out.push({ id: 'pressure', label: 'Pressure', value: `${Math.round(now.pressureHpa)} hPa`, icon: <Icon name="gauge" size={15} />, detail: 'Below 1013 hPa, weather is often unsettled.' });
+  if (air?.usAqi !== undefined) out.push({ id: 'air', label: 'Air', value: airWords(air.usAqi).split(' for ')[0].replace(/^./, (c) => c.toUpperCase()), note: `index ${Math.round(air.usAqi)}`, icon: <Icon name="air-quality" size={15} />, detail: `US index, 0 to 500.${air.pm25 !== undefined ? ` Fine dust ${Math.round(air.pm25)} µg/m³.` : ''}`, state: air.usAqi > 150 ? 'error' : air.usAqi > 100 ? 'attention' : undefined });
   if (pollen?.level || pollen?.grass !== undefined || pollen?.tree !== undefined || pollen?.weed !== undefined) {
     const kinds = ([['grass', pollen.grass], ['trees', pollen.tree], ['weeds', pollen.weed]] as const).filter(([, v]) => v !== undefined && v > 0);
-    out.push({ id: 'pollen', label: 'Pollen', value: pollen.level ? pollen.level.charAt(0).toUpperCase() + pollen.level.slice(1).toLowerCase() : 'Measured', icon: <Icon name="leaf" size={15} />, detail: kinds.length ? `Grains in a cubic metre: ${kinds.map(([k, v]) => `${k} ${Math.round(v!)}`).join(', ')}.` : 'Hardly any pollen in the air.' });
+    out.push({ id: 'pollen', label: 'Pollen', value: pollen.level ? pollen.level.charAt(0).toUpperCase() + pollen.level.slice(1).toLowerCase() : 'Measured', icon: <Icon name="leaf" size={15} />, detail: kinds.length ? `Grains per m³: ${kinds.map(([k, v]) => `${k} ${Math.round(v!)}`).join(', ')}.` : 'Hardly any pollen in the air.' });
   }
   return out;
 };

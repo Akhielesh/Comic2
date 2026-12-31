@@ -74,7 +74,7 @@ const WithShelf: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 const Toggle = (
-  <IconButton label="Show sidebar">
+  <IconButton label="Show chats">
     <PanelLeftOpen />
   </IconButton>
 );

@@ -4,6 +4,8 @@ export const OPEN_ITEM_EVENT = 'dreamstream:library-open';
 
 export interface OpenItemRequest {
   id: string;
+  /** What it is called, for the bar over the page while the file comes. */
+  title?: string;
   /** Where to open it (`ReadingPlace.at`); where the reading stopped when left out. */
   at?: string;
   /** A highlight to go to and show. */

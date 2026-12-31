@@ -1,6 +1,7 @@
 // @vitest-environment node
 // NVIDIA answers appear word by word, and a refused key says so. The network is a fake.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chatFailureCode, partialResultOf } from './errors.js';
 import { nvidiaProvider } from './nvidia.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -28,5 +29,12 @@ describe('NVIDIA text', () => {
     await expect(nvidiaProvider.generateTextStream!(REQ, { apiKey: 'nvapi-test', byok: true }, () => undefined)).rejects.toMatchObject({ vendorStatus: 401, publicCode: 'PROVIDER_KEY_REJECTED' });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"slow down"}', { status: 429, headers: { 'retry-after': '7' } })));
     await expect(nvidiaProvider.generateText({ ...REQ, retries: 1 }, { apiKey: 'nvapi-test', byok: true })).rejects.toMatchObject({ vendorStatus: 429, retryAfterSec: 7 });
+  });
+
+  it('a safety stop part-way fails with the words that came before it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sse(word('Hello '), word('there', 'content_filter'), '[DONE]')));
+    const err = await nvidiaProvider.generateTextStream!(REQ, { apiKey: 'nvapi-test', byok: true }, () => undefined).catch((e) => e);
+    expect(chatFailureCode(err)).toBe('REFUSED');
+    expect(partialResultOf(err)).toMatchObject({ text: 'Hello there', finishReason: 'cut' });
   });
 });

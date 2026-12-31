@@ -1,6 +1,7 @@
 // Reading and choosing sights: what a guide's listing says about tickets, time and booking, and which listings fit
 // the person. Pure, so every rule here is tested on plain text.
 
+import { FREE_TO_ENTER } from '../../../../../shared/trip/free.js';
 import type { TripBrief, TripPlace, TripSight } from '../../../../../shared/trip/types.js';
 import type { Listing } from '../../../lib/travel/wikivoyage.js';
 import { nameWords, sameName } from '../../../lib/travel/names.js';
@@ -37,7 +38,6 @@ export const sentencesOf = (text: string): string[] => {
 
 /** A visitor from abroad pays this one, whatever a resident pays. */
 const VISITOR = /\b(foreign\w*|tourists?|non-?residents?|international|overseas)\b/i;
-export const FREE_TO_ENTER = 'Free to enter';
 const FULL = /\b(adults?|general|regular|standard|full price|entry|entrance|admission)\b/i;
 /** Not the price of one grown visitor walking in. */
 const REDUCED = /\b(child\w*|kids?|students?|seniors?|pensioners?|concessions?|reduced|discount\w*|residents?|locals?|nationals?|citizens?|domestic|youth|teens?|infants?|famil(?:y|ies)|groups?|under[- ]?\d+|over[- ]?\d+|aged?|years?|guides?|guided|audio\w*|parking|camera|locker|deposit|taxi|bus|per hour)\b/i;

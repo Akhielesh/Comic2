@@ -37,7 +37,7 @@ export const WhenYouLand: React.FC<{ board: TripBoardData; leg: TripLeg; landing
   const page = pageOf(board, leg);
   const lands = `You land at ${hour} on ${formatDay(at.slice(0, 10), 'weekday')}${landing.others && !landing.picked ? ` with ${landing.flight}` : ''}.`;
   const words = said?.state === 'asking' ? 'Checking what runs at that hour.'
-    : !rides ? 'Whether trains and buses still run at that hour was not checked.'
+    : !rides ? `Whether trains and buses ${isLate(at) ? 'still ' : ''}run at that hour was not checked.`
     : !rides.length ? `The timetable gives ${board.brief.refuse?.length ? 'nothing you would take' : 'no train or bus'} at that hour. Plan on a taxi or a ride.`
     : far ? `The first ride in the timetable leaves at ${formatLocal(first)}. Until then, plan on a taxi or a ride.`
     : 'At that hour the timetable gives:';

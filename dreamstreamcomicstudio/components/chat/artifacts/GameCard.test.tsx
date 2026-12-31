@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Dialog, DialogContent, DialogTitle } from '../../ds/Dialog';
 import { GameCard } from './GameCard';
 import { DensityProvider } from './kit';
 import { addTile, gridOf, move, slideTiles, type Tile } from './games/logic';
@@ -72,6 +73,25 @@ describe('GameCard', () => {
     expect(screen.getByText('Waiting for you')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Go on' }));
     expect(screen.queryByText('Waiting for you')).toBeNull();
+  });
+
+  it('can be played and left on the whole screen where the card itself stands in a dialog', () => {
+    // No whole screen for a part of a page here, as in some phone browsers: the board lies over the page.
+    render(
+      <Dialog open>
+        <DialogContent aria-describedby={undefined}><DialogTitle>A sample</DialogTitle><DensityProvider value="detailed"><GameCard data={{ game: 'memory' }} /></DensityProvider></DialogContent>
+      </Dialog>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play on the whole screen' }));
+    const leave = screen.getByRole('button', { name: 'Leave the whole screen' });
+    // An open dialog takes every press from the page; what lies over it must take them back.
+    expect(document.body.style.pointerEvents).toBe('none');
+    expect(leave.closest<HTMLElement>('[style*="pointer-events"]')?.style.pointerEvents).toBe('auto');
+    expect(leave.closest('[role="dialog"]')).toHaveAccessibleName('Find the pairs');
+    fireEvent.click(leave);
+    expect(screen.getByRole('dialog', { name: 'A sample' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Play on the whole screen' })).toBeInTheDocument();
   });
 
   it('slides the tiles, takes a move back and keeps the game for the next visit', () => {

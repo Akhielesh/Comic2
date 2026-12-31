@@ -31,7 +31,7 @@ import { cn } from '../../lib/utils';
 import { DIALOG_TITLE, OVERLAY, SCRIM } from '../chat/studioDesign';
 import { Z } from './recipes';
 import { IconButton } from './IconButton';
-import { NO_OVERLAY, useOpenState, useOverlayLayer, type OverlayState } from './overlayLayer';
+import { NO_OVERLAY, useHandBack, useOpenState, useOverlayLayer, type OverlayState } from './overlayLayer';
 import { useReducedMotion } from './useReducedMotion';
 import { useBackLayer } from '../comicstudio/mobile/backStack';
 
@@ -110,7 +110,7 @@ export interface DialogContentProps extends React.ComponentPropsWithoutRef<typeo
 }
 
 export const DialogContent = /* @__PURE__ */ React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, DialogContentProps>(function DialogContent(
-  { className, children, size = 'default', hideClose = false, closeLabel = 'Close', scrimClassName, onEscapeKeyDown, ...props },
+  { className, children, size = 'default', hideClose = false, closeLabel = 'Close', scrimClassName, onEscapeKeyDown, onCloseAutoFocus, ...props },
   ref
 ) {
   const motion = dialogMotion(useReducedMotion());
@@ -118,6 +118,7 @@ export const DialogContent = /* @__PURE__ */ React.forwardRef<React.ElementRef<t
   const close = React.useCallback(() => setOpen(false), [setOpen]);
   useOverlayLayer(open, close, { onEscapeKeyDown });
   useBackLayer(open, close, 'ds-dialog');
+  const handBack = useHandBack(open, onCloseAutoFocus);
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay data-slot="dialog-scrim" className={cn(DIALOG_SCRIM, motion.scrim, scrimClassName)}>
@@ -126,6 +127,7 @@ export const DialogContent = /* @__PURE__ */ React.forwardRef<React.ElementRef<t
           data-slot="dialog-content"
           className={cn(DIALOG_PANEL, DIALOG_SIZE[size], motion.panel, className)}
           onEscapeKeyDown={onEscapeKeyDown}
+          onCloseAutoFocus={handBack}
           {...props}
         >
           {children}

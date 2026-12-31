@@ -9,6 +9,7 @@ import type {
   ClimateWeek, TripBoardData, TripBrief, TripBudget, TripBudgetLine, TripDay, TripEvent, TripLeg, TripLink, TripMonthMood, TripMonthPrice, TripOption, TripPlace,
   TripPrice, TripRate, TripSpread, TripWhen
 } from './types.js';
+import { wayTaken } from './way.js';
 
 const DAY_MS = 86_400_000;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -137,6 +138,12 @@ export const stopWhen = (brief: Stops, placeKey: string, when: TripWhen): TripWh
   return { start: addDays(trip.start, from), nights: edges[at + 1] - from };
 };
 
+/** The dates as the rooms count them: whoever lands at 1 AM sleeps that night too, so the room is booked from the day before. */
+export const bedWhen = (when: TripWhen): TripWhen => {
+  const { early, lands = 0, ...trip } = when;
+  return !early ? when : lands > 1 ? { ...trip, lands: lands - 1 } : trip;
+};
+
 /**
  * Why a stop has no night of its own on these dates. `lands`: its only night is spent on the way there, so they are in
  * the town for a day. `short`: the trip has fewer nights than towns, and this one does not fit: it has no dates at all.
@@ -257,7 +264,12 @@ const MAYBE_HOURS = 8;
 export interface Landing {
   /** Days after leaving that they land at the first stop. Null: it may be the next day, and nothing here says so for certain. */
   days: number | null;
+  /** "01:21", when they land after midnight and before the day begins: a bed that night is booked from the day before. */
+  early?: string;
 }
+/** Who lands before this goes to bed first. */
+const DAWN = '05:00';
+export const landsAtNight = (option: Pick<TripOption, 'arrives'> | null | undefined): boolean => !!option?.arrives && option.arrives.slice(11, 16) < DAWN;
 
 /** By the times on the ticket; else by the hours on the way and the two clocks. */
 export const landsAfter = (option: TripOption, from: TripPlace, to: TripPlace, day: string): number | null => {
@@ -275,16 +287,25 @@ export const landsAfter = (option: TripOption, from: TripPlace, to: TripPlace, d
 };
 
 /**
- * On which day they land at the first stop. The way they picked says so, or all the ways do; when they differ, the day
- * plan does, if it has the first room on a later day. Null when the board has no way there yet.
+ * On which day they land at the first stop, by the way the plan takes: the one they picked, or the one that suits them
+ * best. When that one does not say, all the others do together, or the day plan, if it has the first room on a later
+ * day. Null when the board has no way there yet.
  */
-export const landingOf = (board: Pick<TripBoardData, 'brief'> & Partial<Pick<TripBoardData, 'legs' | 'days'>>, day: string, picks?: ReadonlySet<string>): Landing | null => {
+export const landingOf = (board: Pick<TripBoardData, 'brief'> & Partial<Pick<TripBoardData, 'legs' | 'days'>>, day: string, picks?: ReadonlySet<string>, hidden?: ReadonlySet<string>): Landing | null => {
   const { origin, stops } = board.brief;
   const first = stops[0];
   if (!origin || !first) return null;
-  const options = (board.legs ?? []).filter((l) => l.kind !== 'local' && l.from === origin.key && l.to === first.key).flatMap((l) => l.options).filter((o) => !board.brief.refuse?.includes(o.mode));
+  const legs = board.legs ?? [];
+  const ways = legs.filter((l) => l.kind !== 'local' && l.from === origin.key && l.to === first.key);
+  const options = ways.flatMap((l) => l.options).filter((o) => !board.brief.refuse?.includes(o.mode));
   if (!options.length) return null;
   const chosen = options.filter((o) => picks?.has(o.key));
+  // Several picks are not one way yet.
+  const taken = chosen.length > 1 ? null : wayTaken({ brief: board.brief, legs }, ways.find((l) => l.options.length)!, picks, hidden);
+  const lands = taken && landsAfter(taken, origin, first, day);
+  if (lands !== null) {
+    return { days: lands, ...(lands > 0 && landsAtNight(taken) ? { early: taken!.arrives!.slice(11, 16) } : {}) };
+  }
   const days = [...new Set((chosen.length ? chosen : options).map((o) => landsAfter(o, origin, first, day)))];
   if (days.length === 1) return { days: days[0] };
   const bed = (board.days ?? []).filter((d) => d.placeKey === first.key && d.items.some((i) => i.kind === 'stay')).map((d) => d.n);
@@ -462,6 +483,16 @@ const priceOn = (board: Pick<TripBoardData, 'monthPrices' | 'brief'>, what: Trip
   return fits ? price : { ...price, stale: true };
 };
 
+/** The lowest fare there and home read for these very days: the one the total counts. Without one, what the month costs, which may be for a cheaper day. */
+const fareOn = (board: Pick<TripBoardData, 'legs' | 'brief'>, when: TripWhen, month: MonthPriceView | null): MonthPriceView | null => {
+  const home = board.brief.origin?.key;
+  const read = (board.legs ?? []).filter((l) => l.kind === 'main' && l.from === home).flatMap((leg) => leg.options.flatMap(({ mode, price }) =>
+    mode === 'flight' && price && tripKind(price.covers) === 'round' && (!month || (price.currency === month.currency && price.per === month.per))
+      && fareFits(price, legWhen(board.brief, leg, when).start, when.nights, board.brief.nights) ? [price] : []));
+  const [best] = read.sort((a, b) => a.low - b.low);
+  return best ? { ...best, what: 'flight', month: monthOf(when.start) } : month;
+};
+
 export interface BudgetPick {
   names: string[];
   /** Why the line keeps its range although something was picked. */
@@ -538,7 +569,7 @@ const weakest = (list: TripBudgetLine['basis'][]): TripBudgetLine['basis'] => li
 
 const isRooms = (l: TripBudgetLine): boolean => l.scales === 'month-stay' || l.key === 'stays' || (l.scales === 'nights' && /\b(?:rooms?|stays?|places? to stay|hotels?)\b/i.test(l.label));
 /** Nights that need a room: the ones on the way there do not. */
-const roomNights = (when: TripWhen): number => Math.max(0, when.nights - (when.lands ?? 0));
+const roomNights = (when: TripWhen): number => Math.max(0, when.nights - (bedWhen(when).lands ?? 0));
 
 /** How often a price is paid, in words. */
 const paidBy = ({ per, covers }: Pick<TripPrice, 'per' | 'covers'>, brief: TripBrief, nights: number): string =>
@@ -653,7 +684,8 @@ export const flightsFor = (board: BudgetBoard, when: TripWhen): Counted | null =
  * costs in the month of each night, else a room on this board seen for other nights, else another month. A town nobody
  * gave a price for is named. `skip` leaves out the towns whose room was picked.
  */
-export const roomsFor = (board: BudgetBoard, when: TripWhen, skip: ReadonlySet<string> = NOTHING): Counted | null => {
+export const roomsFor = (board: BudgetBoard, trip: TripWhen, skip: ReadonlySet<string> = NOTHING): Counted | null => {
+  const when = bedWhen(trip);
   const { brief } = board;
   const { stops } = brief;
   const split = stops.length < 2 || !!nightEdges(brief, when);
@@ -735,8 +767,9 @@ const bigParts = ({ lines, missing }: Pick<TripBudget, 'lines' | 'missing'>): st
 };
 
 /** A line with what they picked in it: its own price where the range was, when that price is for these dates. */
-const withPicks = (line: BudgetLineView, board: BudgetBoard, currency: string, when: TripWhen, picks: ReadonlySet<string>): BudgetLineView => {
+const withPicks = (line: BudgetLineView, board: BudgetBoard, currency: string, trip: TripWhen, picks: ReadonlySet<string>): BudgetLineView => {
   const { brief } = board;
+  const when = isRooms(line) ? bedWhen(trip) : trip;
   const src = (more: string[]) => [...new Set([...more, ...(line.src ?? [])])];
   const placed = (sum: Sum, names: string[], price: TripPrice[], more: Partial<BudgetPick> = {}): BudgetLineView => {
     const { notForMonth: _m, seenFor: _s, ...rest } = line;
@@ -834,14 +867,15 @@ export const budgetFor = (board: BudgetBoard, when: TripWhen, picks: ReadonlySet
       return seenFor ? { ...line, seenFor } : line;
     }
     const rooms = isRooms(line);
-    const nights = rooms ? roomNights(when) : when.nights;
+    // They eat there from the day they land. A flight that takes two days leaves fewer of them than there are nights.
+    const nights = rooms ? roomNights(when) : line.key === 'food' ? Math.min(when.nights, when.nights + 1 - (when.lands ?? 0)) : when.nights;
     if (!nights) return { ...line, how: 'no night in a room', low: 0, high: 0 };
     const share = nights / Math.max(1, brief.nights);
     // "7 nights, one room" is written for the trip as it was planned.
     const howLong = (n: number): string => line.how.replace(/^\d+ nights?\b/, nightWords(n)).replace(/\bfor \d+ days?\b/, `for ${n} ${n === 1 ? 'day' : 'days'}`);
     if (line.scales === 'nights') {
       const priced = rooms ? (board.stays ?? []).filter((s) => s.price?.per === 'night' && s.price.when) : [];
-      const old = priced.length > 0 && priced.every((s) => roomFits(s.price!, brief, s.placeKey, when) === false) ? priced[0].price!.when : undefined;
+      const old = priced.length > 0 && priced.every((s) => roomFits(s.price!, brief, s.placeKey, bedWhen(when)) === false) ? priced[0].price!.when : undefined;
       const slept = rooms ? Math.max(1, Math.round(Number(/^\d+/.exec(line.how)?.[0] ?? nights) * share)) : nights;
       return { ...line, how: howLong(slept), low: line.low * share, high: line.high * share, ...(old ? { seenFor: old } : {}) };
     }
@@ -917,6 +951,8 @@ export interface TripView {
   /** At the first stop. */
   daylight: number | null;
   flight: MonthPriceView | null;
+  /** The fare the sum of the trip begins with: read for these very days, else the month's. Two dates are compared by it. */
+  fare: MonthPriceView | null;
   stay: MonthPriceView | null;
   budget: BudgetView | null;
   events: EventView[];
@@ -925,13 +961,14 @@ export interface TripView {
   landing?: Landing;
 }
 
-/** Everything the board shows for one choice of dates, with what they picked when it is given. */
-export const tripView = (board: TripBoardData, choice: TripWhen, picks?: ReadonlySet<string>): TripView => {
+/** Everything the board shows for one choice of dates, with what they picked and what they put away when it is given. */
+export const tripView = (board: TripBoardData, choice: TripWhen, picks?: ReadonlySet<string>, hidden?: ReadonlySet<string>): TripView => {
   const plain = clampWhen(board.brief, choice);
-  const landing = landingOf(board, plain.start, picks);
-  const when: TripWhen = landing?.days ? { ...plain, lands: landing.days } : plain;
+  const landing = landingOf(board, plain.start, picks, hidden);
+  const when: TripWhen = landing?.days ? { ...plain, lands: landing.days, ...(landing.early ? { early: true } : {}) } : plain;
   const first = board.brief.stops[0];
   const month = monthOf(when.start);
+  const flight = priceOn(board, 'flight', when);
   return {
     when,
     end: endOf(when),
@@ -939,7 +976,8 @@ export const tripView = (board: TripBoardData, choice: TripWhen, picks?: Readonl
     // A town the trip is too short for has no days there, so it has no weather either.
     climate: board.brief.stops.map((s) => (nightless(board.brief, s.key, when) === 'short' ? null : climateFor(board, s.key, stopWhen(board.brief, s.key, when)))).filter((c): c is ClimateView => !!c),
     daylight: first ? daylightHours(first.lat, when.start) : null,
-    flight: priceOn(board, 'flight', when),
+    flight,
+    fare: fareOn(board, when, flight),
     stay: priceOn(board, 'stay', when),
     budget: budgetFor(board, when, picks),
     events: eventsFor(board.events, when),
@@ -967,7 +1005,7 @@ export const compareViews = (board: TripBoardData, a: TripView, b: TripView): Tr
   const out: TripDiff[] = [];
   const push = (d: Omit<TripDiff, 'change'>) => out.push({ ...d, change: d.b - d.a });
   for (const what of ['flight', 'stay'] as const) {
-    const [pa, pb] = [a[what], b[what]];
+    const [pa, pb] = what === 'flight' ? [a.fare, b.fare] : [a.stay, b.stay];
     if (!pa || !pb || pa.per !== pb.per) continue;
     const moved = convert(pb.low, pb.currency, pa.currency, board.rates);
     if (moved === null) continue;
@@ -1006,8 +1044,10 @@ export interface TripSuggestion {
   than?: ClimateView;
   /** Weather on a trip with several stops, when only this one gains by it. */
   placeKey?: string;
-  /** Weather: the chosen dates are already about as good as any. Nothing to press. */
+  /** The chosen dates are already about as good as any, or already cost less. Nothing to press. */
   already?: true;
+  /** Cheapest: the fare read for the chosen dates, when no month is expected to be lower. */
+  own?: MonthPriceView;
 }
 
 /**
@@ -1048,7 +1088,10 @@ export const suggestWhen = (board: TripBoardData, nights = board.brief.nights, n
   if (best && best.length > 1) {
     const low = best.reduce((x, y) => (y.price.low < x.price.low ? y : x));
     const dearest = Math.max(...best.map((p) => p.price.low));
-    if (low.price.low < dearest) out.push({ kind: 'cheapest', when: inMonth(low.month), month: low.month, price: low.price });
+    // A month nobody should move to: the fare found for their own days is lower than the lowest month.
+    const mine = now ? fareOn(board, now, priceOn(board, 'flight', now)) : null;
+    const own = mine && mine.currency === low.price.currency && mine.per === low.price.per && mine.low < low.price.low ? mine : null;
+    if (low.price.low < dearest) out.push({ kind: 'cheapest', when: inMonth(low.month), month: low.month, price: low.price, ...(own ? { own, already: true as const } : {}) });
   }
 
   // Weather: the best stay of the whole window, a week at a time, every stop weighed by its nights.

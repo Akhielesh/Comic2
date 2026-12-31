@@ -43,7 +43,7 @@ const StepRow: React.FC<{ m: GoalMilestone; at?: number; today: number; unit?: s
   const late = !done && due !== null && due < today;
   const when = done ? (at ? `done ${dateText(dayNumber(localDay(at))!, today)}` : 'done') : due === null ? null : late ? `was due ${dateText(due, today)}` : due === today ? 'today' : `by ${dateText(due, today)}`;
   return (
-    <li {...link.bind} className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 py-1.5 transition-opacity duration-[var(--ds-motion-fast)] motion-reduce:transition-none', link.dim && 'opacity-60')}>
+    <li {...link.bind} className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 py-1.5 coarse:items-center transition-opacity duration-[var(--ds-motion-fast)] motion-reduce:transition-none', link.dim && 'opacity-60')}>
       <Checkbox checked={done} onCheckedChange={(on) => onToggle(on === true)} label={<span className={cn('transition-colors duration-[var(--ds-motion-medium)]', done && 'text-[var(--ds-muted)]')}>{m.title}</span>} description={[m.value !== undefined && !m.title.includes(String(m.value)) ? amount(m.value, unit) : null, m.notes].filter(Boolean).join('. ') || undefined} />
       {when ? <span className={cn('pt-px text-right tabular-nums', WIDGET_LABEL_SIZE, late ? STATUS_INK.attention : 'text-[var(--ds-muted)]')}>{when}</span> : null}
     </li>
@@ -159,17 +159,19 @@ export const GoalTracker: React.FC<{ data: GoalTrackerArtifact }> = ({ data }) =
   if (compact)
     return (
       <Surface tone="plain">
-        <LinkGroup>
-          <div className="grid gap-2">
-            <PeekLine><span className="font-semibold">{data.title}.</span> {say}</PeekLine>
-            {graphic}
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <div className="min-w-0 flex-1 basis-52">{nextLine}</div>
-              {writing ? null : counts ? <WordButton icon="pencil" onClick={() => setWriting(true)}>Write down where you are</WordButton> : next ? <WordButton icon="check" onClick={() => tick(next.id, true)}>Done with it</WordButton> : null}
+        <SurfaceBody>
+          <LinkGroup>
+            <div className="grid gap-2">
+              <PeekLine><span className="font-semibold">{data.title}.</span> {say}</PeekLine>
+              {graphic}
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <div className="min-w-0 flex-1 basis-52">{nextLine}</div>
+                {writing ? null : counts ? <WordButton icon="pencil" onClick={() => setWriting(true)}>Write down where you are</WordButton> : next ? <WordButton icon="check" onClick={() => tick(next.id, true)}>Done with it</WordButton> : null}
+              </div>
+              {writing && counts ? <div className={FADE_IN}><Write label={data.metric!.label} unit={unit} today={today} onSave={write} onClose={() => setWriting(false)} /></div> : null}
             </div>
-            {writing && counts ? <div className={FADE_IN}><Write label={data.metric!.label} unit={unit} today={today} onSave={write} onClose={() => setWriting(false)} /></div> : null}
-          </div>
-        </LinkGroup>
+          </LinkGroup>
+        </SurfaceBody>
       </Surface>
     );
 

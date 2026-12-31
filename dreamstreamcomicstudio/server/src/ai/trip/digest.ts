@@ -5,12 +5,13 @@
 import { childrenInWords } from '../../../../shared/trip/ages.js';
 import type { TripBoardData, TripFood, TripPoint, TripPrice, TripSectionKey, TripSource, TripWhen } from '../../../../shared/trip/types.js';
 import { withoutLent } from '../../../../shared/trip/lent.js';
+import { wayTaken } from '../../../../shared/trip/way.js';
 import { fillLink, startRange, tripView } from '../../../../shared/trip/when.js';
 import { hasFoodRule, partlyKnown } from '../../lib/travel/diet.js';
 import { needsAccess } from './access.js';
 import { dayWords, monthWords } from './brief.js';
 import { NOT_ANSWERED } from './contract.js';
-import { bestOption, minutesWords } from './days.js';
+import { minutesWords } from './days.js';
 
 /** The contract's limit for the whole text. */
 export const DIGEST_CHARS = 9_000;
@@ -49,7 +50,7 @@ const MATCH: Record<TripFood['match'], string> = {
   all: 'the whole kitchen fits their diet', marked: 'marks dishes that fit their diet', said: 'a page or review says it can cook for them', ask: 'nothing says it fits their diet: they must ask first'
 };
 /** The part of a kitchen's reason that must reach the answer: what nobody checked, and whom to ask. */
-const warnings = (f: TripFood): string => (f.matchWhy?.match(/\b(?:Nothing (?:was checked|says|about)|Confirm with)\b[^.]*\./g) ?? []).join(' ').replace(/\.$/, '');
+const warnings = (f: TripFood): string => (f.matchWhy?.match(/\b(?:Nothing (?:was checked|says|about)|A page says it cooks with|Confirm with)\b[^.]*\./g) ?? []).join(' ').replace(/\.$/, '');
 const NAMES: Record<TripSectionKey, string> = {
   climate: 'Weather', flights: 'Flights', ground: 'Trains, buses and rides', stays: 'Places to stay', food: 'Food', sights: 'Sights', calendar: 'Holidays and events', entry: 'Entry rules and advice', money: 'Money', news: 'News', photos: 'Photos', days: 'Day plan'
 };
@@ -84,7 +85,7 @@ const written = (board: TripBoardData, when: TripWhen, size: { chars: number; ga
   }
   if (view.flight) facts.flights.push(line(`Fares for ${view.flight.month.length === 7 ? monthWords(view.flight.month) : 'this month of the year'}: ${priceWords(view.flight)}`, view.flight.src));
   for (const leg of board.legs) {
-    const best = bestOption(leg, brief);
+    const best = wayTaken(board, leg);
     const options = best ? [best, ...leg.options.filter((o) => o !== best)] : leg.options;
     // A way with only a name and links says nothing the answer could use: its section names the hole instead.
     options.filter((o) => o.minutes || o.price || o.runs || o.pros.length || o.cons.length).slice(0, leg.kind === 'local' ? 2 : 3).forEach((o) => {

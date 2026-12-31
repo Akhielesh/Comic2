@@ -28,7 +28,7 @@ import type { ChatTurnFailure } from './chatErrors';
 import { mergeChats } from './chatMerge';
 import type { LibraryRef } from './library/reference';
 import type { FileRef } from './reader/askAbout';
-import { pullBodies, pullManifest, pullOne, pushSession, pushProject, readSyncBase, removeRemote, REMOVED_HERE, syncDecision, writeSyncBase } from './chatSync';
+import { allowBack, pullBodies, pullManifest, pullOne, pushSession, pushProject, readSyncBase, removeRemote, REMOVED_HERE, syncDecision, writeSyncBase } from './chatSync';
 import { getLocalOwner, getUnownedDataOwner } from './localOwner';
 
 const DB_NAME = 'dreamstream_chat';
@@ -720,8 +720,19 @@ const deletedThisSession = new Set<string>();
 /** Ids of sessions/projects deleted during this browsing session (resurrection guard). */
 export const wasDeletedThisSession = (id: string): boolean => deletedThisSession.has(id);
 
-export const deleteChatSession = async (id: string): Promise<void> => {
+/** Deletes still being written: one that is undone at once waits for its own. */
+const deleting = new Map<string, Promise<void>>();
+
+export const deleteChatSession = (id: string): Promise<void> => {
   deletedThisSession.add(id);
+  const run = deleteSessionRow(id).finally(() => {
+    if (deleting.get(id) === run) deleting.delete(id);
+  });
+  deleting.set(id, run);
+  return run;
+};
+
+const deleteSessionRow = async (id: string): Promise<void> => {
   try {
     // Only the current owner's chat (a stale screen after an account switch can't delete another's).
     const existing = await runTransaction<ChatSession | undefined>('readonly', (store) => store.get(id));
@@ -730,6 +741,16 @@ export const deleteChatSession = async (id: string): Promise<void> => {
     /* ignore */
   }
   void removeRemote('session', id, currentUser()).catch(() => {});
+};
+
+/** Undo of a delete: the chat as it was, on this device at once and in the account when the delete there has ended. */
+export const restoreChatSession = async (session: ChatSession): Promise<void> => {
+  await deleting.get(session.id);
+  deletedThisSession.delete(session.id);
+  const saved = await putSession({ ...session, updatedAt: Date.now() });
+  await allowBack('session', session.id, saved?.owner);
+  // Deleted again meanwhile: it stays gone.
+  if (saved && pushable(saved.owner) && !deletedThisSession.has(session.id)) sendSession(saved.row);
 };
 
 // --- Projects (folders) ------------------------------------------------------
@@ -787,6 +808,13 @@ export const deleteChatProject = async (id: string): Promise<void> => {
   void removeRemote('project', id, currentUser()).catch(() => {});
 };
 
+/** Undo of a project's delete. Its chats are filed in it again by the caller, who knows which ones they were. */
+export const restoreChatProject = async (project: ChatProject): Promise<void> => {
+  deletedThisSession.delete(project.id);
+  await allowBack('project', project.id, currentUser());
+  await saveChatProject({ ...project, updatedAt: Date.now() });
+};
+
 /**
  * Two-way sync with Supabase (no-op until the chat_sync table exists or while signed out). Call on
  * startup, in the background, after listing.
@@ -795,17 +823,19 @@ export const deleteChatProject = async (id: string): Promise<void> => {
  * this device lacks or that changed remotely, and uploads only for rows that changed here — a mount
  * with nothing new moves no bodies either way. Which side changed is judged against the sync base
  * (chatSync `syncDecision`), so an edit from a device whose clock runs behind still arrives.
+ *
+ * True when the account answered and everything it holds is here; false when it could not be asked, or a body did not come.
  */
-export const syncFromCloud = async (): Promise<void> => {
+export const syncFromCloud = async (): Promise<boolean> => {
   // Read before the account is: what it held then and holds no more was deleted, not merely sent a moment ago.
   const heldOwner = getLocalOwner();
   const held = heldOwner ? readSyncBase(heldOwner) : {};
   const manifest = await pullManifest();
-  if (!manifest) return;
+  if (!manifest) return false;
   const owner = manifest.userId.toLowerCase();
   // This device's chat data belongs to whoever owns it now (services/localOwner). If that
   // isn't the signed-in user (mid-switch, another tab's session), touch nothing.
-  if (getLocalOwner() !== owner) return;
+  if (getLocalOwner() !== owner) return false;
   let allSessions: ChatSession[] = [];
   let allProjects: ChatProject[] = [];
   try {
@@ -920,6 +950,7 @@ export const syncFromCloud = async (): Promise<void> => {
     for (const key of forgotten) delete left[key];
     writeSyncBase(owner, left);
   }
+  return !toPull.length || Boolean(bodies);
 };
 
 /**

@@ -3,6 +3,7 @@
  * on a visible tab read nothing; it reads on Refresh, and on a return (focus, visibility, scrolling into view) once its
  * snapshot is older than the cadence, only while it is on screen. A failed read keeps the last snapshot and says so.
  */
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { installInViewObserver } from '../../ds/ds.testkit';
 const api = vi.hoisted(() => ({ refreshArtifact: vi.fn() }));
 vi.mock('../../../services/chatApi', () => api);
 
-import { LiveMonitorCard, cadenceLabel } from './LiveMonitorCard';
+import { LiveMonitorCard, cadenceLabel, watchedName } from './LiveMonitorCard';
 import { DensityProvider } from './kit';
 
 const NOW = Date.parse('2026-11-26T12:00:00Z');
@@ -141,10 +142,17 @@ describe('LiveMonitorCard: sleepable', () => {
   it('a failed first snapshot says so, not that an old one is showing', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     api.refreshArtifact.mockRejectedValueOnce(new Error('upstream down'));
-    render(<LiveMonitorCard data={monitor({ artifact: undefined, asOf: undefined })} renderEmbedded={embedded} />);
+    const { container } = render(<LiveMonitorCard data={monitor({ artifact: undefined, asOf: undefined })} renderEmbedded={embedded} />);
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     await flush();
-    expect(screen.getByText('Couldn’t load the first snapshot.')).toBeInTheDocument();
-    expect(screen.getByText('The first snapshot didn’t load. Try again.')).toBeInTheDocument();
+    expect(screen.getByText('There was no answer yet.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing came back yet. Try again, or come back to it later.')).toBeInTheDocument();
+    // Nothing is on its way any more, and it does not look as if it were.
+    expect(container.querySelector('[data-slot="skeleton"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again: TEST monitor' }));
+    await flush();
+    expect(api.refreshArtifact).toHaveBeenLastCalledWith('get_stock', { symbol: 'TEST' }, { asked: true });
+    expect(screen.getByTestId('embedded')).toBeInTheDocument();
   });
 
   it('a monitor whose source keeps failing asks again only once per cadence, however often you come back', async () => {
@@ -201,6 +209,22 @@ describe('LiveMonitorCard: sleepable', () => {
     await act(async () => { finish({ artifacts: [quote(3)], asOf: new Date(Date.now()).toISOString() }); });
     expect(screen.getByTestId('embedded')).toHaveTextContent('price 3');
     expect(document.activeElement).toBe(button);
+  });
+
+  it('has a name in plain words when it was given none', () => {
+    expect(watchedName('get_weather', { location: 'Bergen, Norway' })).toBe('Weather: Bergen, Norway');
+    expect(watchedName('get_stock', {})).toBe('Stock price');
+    vi.stubGlobal('IntersectionObserver', undefined);
+    render(<LiveMonitorCard data={monitor({ label: undefined })} renderEmbedded={embedded} />);
+    expect(screen.getByRole('button', { name: 'Refresh Stock price: TEST' })).toBeInTheDocument();
+  });
+
+  it('marks what holds the card inside, so a board takes its frame off within the frame of the tile', () => {
+    render(<LiveMonitorCard data={monitor()} renderEmbedded={(a) => <div data-surface="">{embedded(a)}</div>} />);
+    const holder = screen.getByTestId('embedded').closest('[data-surface]')!.parentElement!;
+    expect(holder).toHaveAttribute('data-holds-card');
+    // The rule that takes it off is in the style sheet of the tile and goes by this name.
+    expect(readFileSync('components/chat/board/boardTile.css', 'utf8')).toContain('.board-bare-card [data-holds-card] > [data-surface]');
   });
 
   it('cadence words', () => {

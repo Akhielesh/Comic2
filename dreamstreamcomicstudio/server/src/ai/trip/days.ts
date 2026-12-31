@@ -9,9 +9,10 @@ import type {
   TripBoardData, TripBrief, TripDay, TripDayItem, TripFood, TripGap, TripLeg, TripMode, TripNote, TripOption, TripPart, TripPlace, TripSight, TripStay, TripWhen
 } from '../../../../shared/trip/types.js';
 import { openOn, type OpenSpan } from '../../../../shared/trip/openingHours.js';
-import { addDays, daysBetween, eventsFor, landsAfter, roomsTaken } from '../../../../shared/trip/when.js';
-import { kmBetween } from '../../lib/airports.js';
-import { foodRules, hasFoodRule, mustConfirm, partlyKnown } from '../../lib/travel/diet.js';
+import { EXTRA_MINUTES, wayTaken } from '../../../../shared/trip/way.js';
+import { addDays, daysBetween, eventsFor, landsAfter, landsAtNight, roomsTaken } from '../../../../shared/trip/when.js';
+import { airportByCode, kmBetween } from '../../lib/airports.js';
+import { foodRules, hasFoodRule, heldAgainst, mustConfirm, partlyKnown } from '../../lib/travel/diet.js';
 import { MAX_LINE_STOPS, roadLines, roadTimes, type RoadPoint } from '../../lib/travel/osrm.js';
 import { coerceJsonOrNull } from '../jsonCoerce.js';
 import { orStop } from './env.js';
@@ -26,21 +27,11 @@ type Board = Pick<TripBoardData, 'brief' | 'legs' | 'sights' | 'food' | 'stays' 
 
 // ------------------------------------------------------------- journeys ------
 
-/** What a way of travelling costs beyond its own minutes, for choosing one: airports, a car to hire, a ride to find. */
-const EXTRA_MINUTES: Partial<Record<TripMode, number>> = { flight: 150, car: 60, taxi: 20, rideshare: 20, bike: 60 };
 /** Longer than this door to door, and the day holds nothing else. */
 const HALF_DAY_MINUTES = 330;
 /** The same when nobody published a time: only used to leave room, never shown. */
 const HALF_DAY_KM = 250;
 const HALF_DAY_FLIGHT_KM = 900;
-
-/** The way they would most likely go: never one they ruled out, never a boat nobody sells while there is another, first the ones they asked for, then the quickest. */
-export const bestOption = (leg: TripLeg, brief: Pick<TripBrief, 'prefer' | 'refuse'>): TripOption | null => {
-  const open = leg.options.filter((o) => !brief.refuse?.includes(o.mode));
-  const cost = (o: TripOption) =>
-    (o.offSale ? 1_000_000 : 0) + (brief.prefer?.includes(o.mode) ? 0 : 100_000) + (o.minutes ?? 9_000) + (EXTRA_MINUTES[o.mode] ?? 0) + ((o.mode === 'taxi' || o.mode === 'rideshare') && (o.km ?? 0) > 100 ? 120 : 0);
-  return open.reduce<TripOption | null>((best, o) => (!best || cost(o) < cost(best) ? o : best), null);
-};
 
 /** The journey between two places: this way round, or else the same one the other way. */
 export const legBetween = (legs: TripLeg[], from: string, to: string): TripLeg | undefined => {
@@ -63,7 +54,7 @@ interface Journey {
   onTheWay?: true;
   /** What the clock and the airport do to this journey, in one or two sentences. */
   land?: string;
-  /** The airport is another town's: "JTR". */
+  /** The airport is another town's: "Thira". */
   via?: string;
 }
 
@@ -104,7 +95,10 @@ const landingOf = (j: Journey, from: TripPlace, to: TripPlace, day: string): Pic
   if (leaves) said.unshift(`${leaves.name} (${leaves.iata}) is about ${Math.round(leaves.km)} km from ${from.name} in a straight line: plan the way there first.`);
   const port = to.airport && to.airport.km >= FAR_AIRPORT_KM ? to.airport : undefined;
   if (port) said.push(`${port.name} (${port.iata}) is about ${Math.round(port.km)} km from ${to.name} in a straight line, so there is a second journey after the flight.`);
-  return { ...(air ? { air } : {}), ...(said.length ? { land: said.join(' ') } : {}), ...(port ? { via: port.iata } : {}) };
+  // Incheon is far out and still Seoul's own: nobody goes to Seoul by way of it.
+  const town = port && (airportByCode(port.iata)?.city ?? port.name);
+  const own = !!port && [town!, port.name].some((name) => plain(name).includes(plain(to.name)));
+  return { ...(air ? { air } : {}), ...(said.length ? { land: said.join(' ') } : {}), ...(port && !own ? { via: town } : {}) };
 };
 
 /** By the clocks on the ticket they land on an earlier date than they left on: eastwards across the date line. */
@@ -115,7 +109,7 @@ const minuteOf = (local: string): number => Number(local.slice(11, 13)) * 60 + N
 
 const journey = (board: Board, from: TripPlace | undefined, to: TripPlace, day: string, toName = to.name): Journey => {
   const leg = from && legBetween(board.legs, from.key, to.key);
-  const best = leg ? bestOption(leg, board.brief) : null;
+  const best = leg ? wayTaken(board, leg) : null;
   // The same way turned round, or a ticket for another day, says how long it takes and not when it leaves.
   const timed = best?.departs?.slice(0, 10) === day && !!best.arrives && leg?.from === from?.key;
   const option = best && !timed ? { ...best, departs: undefined, arrives: undefined } : best;
@@ -366,10 +360,10 @@ const servesAt = (f: TripFood, hour: number, day: number, openAt: OpenAt): boole
   const spans = openAt(f, day) ?? [...(f.hours ?? '').matchAll(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/g)].map((m) => [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])]).map(([from, to]) => ({ from, to: to <= from ? to + 1_440 : to }));
   return (!spans.length && !openAt(f, day)) || minutesOpen(spans, at) >= 60;
 };
-/** The kitchen for a meal: one that fits what they eat, then near, then well liked. Each is used once. */
+/** The kitchen for a meal: one that fits what they eat, then near, then well liked. Each is used once. One that a page says cooks with what they leave out is on the board, with those words, and nobody is sent there. */
 const pickMeal = (food: TripFood[], used: Set<string>, near: Spot | undefined, hour: number, day: number, diet: boolean, openAt: OpenAt): TripFood | null => {
   const cost = (f: TripFood) => (diet ? MATCH_KM[f.match] : 0) + (located(near) && located(f) ? kmBetween(near, f) : 2.5) - (f.rating ? f.rating.value / f.rating.outOf : 0);
-  const open = food.filter((f) => !used.has(f.key) && servesAt(f, hour, day, openAt) && !(located(near) && located(f) && kmBetween(near, f) > MEAL_KM));
+  const open = food.filter((f) => !used.has(f.key) && !heldAgainst(f.matchWhy) && servesAt(f, hour, day, openAt) && !(located(near) && located(f) && kmBetween(near, f) > MEAL_KM));
   const best = open.reduce<TripFood | null>((a, f) => (!a || cost(f) < cost(a) ? f : a), null);
   if (best) used.add(best.key);
   return best;
@@ -402,7 +396,8 @@ type Block =
   | { is: 'travel'; part: TripPart; journey: Journey }
   | { is: 'visit'; visit: Visit }
   | { is: 'rest'; part: TripPart; rest: Rest; tip?: TripNote }
-  | { is: 'stay'; part: TripPart; stop: number };
+  /** `early`: they land after midnight and before dawn, so the bed is the one of the night before. */
+  | { is: 'stay'; part: TripPart; stop: number; early?: boolean };
 
 export interface DraftDay {
   n: number;
@@ -496,7 +491,7 @@ export const composeDays = (board: Board, when: TripWhen): Draft => {
         const late = lands[woke] && !(inTown(ways[woke])?.includes('midday') ?? true);
         // Whoever landed in the evening feels the clock and the height on the day after.
         const rest = since === (lands[woke] ? air[woke] : 1) ? rests[woke] : late && since === air[woke] + 1 ? restFor(woke ? stops[woke - 1] : origin, stops[woke], woke === 0, when) : null;
-        if (lands[woke] && since === air[woke]) blocks.push({ is: 'stay', part: 'morning', stop: woke });
+        if (lands[woke] && since === air[woke]) blocks.push({ is: 'stay', part: 'morning', stop: woke, early: landsAtNight(ways[woke].option) });
         // The only full day at a place is not spent resting: it just holds a little less.
         const spare = nights[woke] > 2;
         if (rest && spare) {
@@ -655,7 +650,7 @@ const itemsOf = (d: DraftDay, draft: Draft, board: Board): Placed[] => {
       out.push({ part: b.part, kind: 'travel', ...(b.journey.leg ? { ref: b.journey.leg.key } : {}), title: journeyTitle(b.journey), ...(note ? { note } : {}) });
     } else if (b.is === 'stay') {
       const stay = draft.stayAt[b.stop];
-      if (stay) out.push({ part: b.part, kind: 'stay', ref: stay.key, title: stay.name, note: `One place to stay here. Pick another and the plan still holds.${b.part === 'morning' ? ` The night before is on the way, so you need the room from day ${d.n}.` : ''}`, ...spot(stay) });
+      if (stay) out.push({ part: b.part, kind: 'stay', ref: stay.key, title: stay.name, note: `One place to stay here. Pick another and the plan still holds.${b.early ? ` You land before dawn, so you need the room from day ${d.n - 1}.` : b.part === 'morning' ? ` The night before is on the way, so you need the room from day ${d.n}.` : ''}`, ...spot(stay) });
     } else if (b.is === 'rest') {
       out.push({ part: b.part, kind: 'free', title: 'Rest after the journey', note: b.rest.note });
       if (b.tip) out.push({ part: b.part, kind: 'tip', ref: b.tip.key, title: 'About the height', note: b.tip.text.length > 220 ? `${b.tip.text.slice(0, 219).trimEnd()}…` : b.tip.text });
@@ -667,7 +662,8 @@ const itemsOf = (d: DraftDay, draft: Draft, board: Board): Placed[] => {
         return !spans || minutesOpen(spans, hours) >= Math.min(s.minutes ?? 60, 60);
       };
       const late = b.visit.sights.filter((s) => parts.includes('evening') && !open(s, [9 * 60, 18 * 60]) && open(s, PART_HOURS.evening));
-      const first = b.visit.sights.filter((s) => !late.includes(s) && !open(s, [12.5 * 60, 22 * 60]));
+      // After lunch a day goes on at half past one: a market open until two is a thing for the morning.
+      const first = b.visit.sights.filter((s) => !late.includes(s) && !open(s, [parts.includes('afternoon') ? PART_HOURS.afternoon[0] : 12.5 * 60, 22 * 60]));
       const sights = [...first, ...b.visit.sights.filter((s) => !late.includes(s) && !first.includes(s))];
       if (parts.includes('midday')) {
         const early = !parts.includes('morning') ? 0 : parts.includes('afternoon') ? Math.max(beforeLunch(sights), Math.min(first.length, 2)) : sights.length;

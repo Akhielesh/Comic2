@@ -47,7 +47,7 @@ const written = (d: TripDiff, unit: TempUnit): { a: number; b: number; change: n
 const cautionFor = (d: TripDiff, a: TripView, b: TripView): string | undefined => {
   if (d.like) return undefined;
   if (d.what === 'flight' || d.what === 'stay') {
-    const [pa, pb] = [a[d.what], b[d.what]];
+    const [pa, pb] = d.what === 'flight' ? [a.fare, b.fare] : [a.stay, b.stay];
     if (pa?.stale || pb?.stale) return pa?.stale && pb?.stale ? 'Both were seen for other dates' : 'One was seen for other dates';
     return pa && pb && pa.basis !== pb.basis ? `One is ${asKnown(pa.basis)}, the other ${asKnown(pb.basis)}` : 'The two do not cover the same thing';
   }
@@ -68,7 +68,7 @@ export const compareRows = (board: TripBoardData, a: TripView, b: TripView, unit
     if (!d) return [];
     const w = written(d, unit);
     if (!w.change) return [];
-    const per = what === 'flight' ? a.flight : what === 'stay' ? a.stay : null;
+    const per = what === 'flight' ? a.fare : what === 'stay' ? a.stay : null;
     const caution = cautionFor(d, a, b);
     return [{
       key: what,
@@ -108,7 +108,7 @@ export const compareSentence = (board: TripBoardData, a: TripView, b: TripView, 
   const name = nameOf(b, a);
   const total = of('total');
   const flight = of('flight');
-  const cost = total ? `costs ${total} in all` : flight ? `costs ${flight} for ${a.flight?.per === 'person' ? 'each flight ticket' : 'the flights'}` : null;
+  const cost = total ? `costs ${total} in all` : flight ? `costs ${flight} for ${a.fare?.per === 'person' ? 'each flight ticket' : 'the flights'}` : null;
   const warm = of('high') ? `is ${of('high')}` : null;
   const rain = of('rain') ? `${of('rain')} rainy ${/^1 /.test(of('rain')!) ? 'day' : 'days'}` : null;
   const parts = [cost, warm].filter(Boolean);
@@ -122,7 +122,7 @@ export const compareSentence = (board: TripBoardData, a: TripView, b: TripView, 
 
 /** What could not be compared, and why. */
 export const compareGaps = (a: TripView, b: TripView): string | null => {
-  const none = [a, b].filter((v) => !v.flight).map((v) => formatMonth(v.month));
+  const none = [a, b].filter((v) => !v.fare).map((v) => formatMonth(v.month));
   if (!none.length) return null;
   return `No fare was found for ${[...new Set(none)].join(' or ')}, so flights are not compared.`;
 };

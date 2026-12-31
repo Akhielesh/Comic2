@@ -12,7 +12,7 @@ const MEANS: [RegExp, string][] = [
   [/^(CPIAUCSL|CPIAUCNS)|consumer price|\bCPI\b|inflation/i, 'How much more the usual shopping of a household costs than a year before.'],
   [/^CPILFESL|core/i, 'Inflation without food and energy, whose prices jump around the most.'],
   [/^PCEPI|\bPCE\b|personal consumption/i, 'Inflation as the US central bank prefers to measure it, by what people really buy.'],
-  [/^PPI|producer price|wholesale price/i, 'What companies pay each other for goods and services, before they reach a shop.'],
+  [/^PPI|producer price|wholesale price/i, 'What companies charge each other, before things reach a shop.'],
   [/^UNRATE|unemployment/i, 'The share of people who want to work, looked for a job and have none.'],
   [/^PAYEMS|jobs|payroll|employment/i, 'How many paid jobs were added in a month, farms left out.'],
   [/^ICSA|jobless|claims/i, 'How many people asked for unemployment money for the first time in a week.'],

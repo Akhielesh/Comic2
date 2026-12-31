@@ -5,7 +5,7 @@ import { massWords, type SolvedDesign } from '../../../../shared/design3d/solve'
 import type { CheckLevel } from '../../../../shared/design3d/engines';
 import { cn } from '../../../../lib/utils';
 import { IconButton } from '../../../ds';
-import { FOCUS_RING, HOVER_ROW, OVERLINE } from '../../studioDesign';
+import { FOCUS_RING, HOVER_ROW, WIDGET_LABEL } from '../../studioDesign';
 import { massOfAll, massShare, orderedParts, shareWords, type PartOrder } from './uiModel';
 import { LEVEL_WORD, LevelIcon } from './uiLevels';
 
@@ -34,8 +34,8 @@ export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hid
       <div key={section.name ?? 'all'} className="mb-2 d3-last-flush">
         {section.name && (
           <div className="mb-1 flex min-w-0 items-baseline justify-between gap-2">
-            <h4 className={cn(OVERLINE, 'min-w-0 truncate')}>{section.name}</h4>
-            <span className="shrink-0 text-[11px] leading-4 tabular-nums text-[var(--ds-muted)]">
+            <h4 className={cn(WIDGET_LABEL, 'min-w-0 truncate')}>{section.name}</h4>
+            <span className="shrink-0 text-xs leading-4 tabular-nums text-[var(--ds-muted)]">
               {section.parts.length} {section.parts.length === 1 ? 'part' : 'parts'}, {massWords(section.mass)}
             </span>
           </div>

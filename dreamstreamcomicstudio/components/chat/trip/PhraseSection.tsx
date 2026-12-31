@@ -6,14 +6,15 @@ import { cn } from '../../../lib/utils';
 import { announce, Button, Dialog, DialogContent, DialogTitle } from '../../ds';
 import { CANVAS_BG, FONT_DISPLAY, WRAP_TEXT } from '../studioDesign';
 import type { TripSectionProps } from './contract';
-import { BODY, QUIET, Section } from './listParts';
+import { gapsOnCard } from './listModel';
+import { BODY, GapLines, QUIET, Section } from './listParts';
 
 const NO_COPY = 'This browser did not allow copying. Select the words and copy them, or show them full screen.';
 
 /** The longest word decides how large the words can be: a phone held at arm's length, and nothing cut. */
 const shownSize = (text: string): string => (text.length > 150 ? 'text-[clamp(1.5rem,6.5vmin,3rem)]' : text.length > 80 ? 'text-[clamp(1.75rem,8vmin,4rem)]' : 'text-[clamp(2rem,10vmin,5rem)]');
 
-export const PhraseSection: React.FC<TripSectionProps> = ({ board, mode }) => {
+export const PhraseSection: React.FC<TripSectionProps> = ({ board, view, mode }) => {
   const phrase = board.phrase;
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -65,6 +66,7 @@ export const PhraseSection: React.FC<TripSectionProps> = ({ board, mode }) => {
         </Button>
       </div>
       {refused ? <p className={cn(BODY, WRAP_TEXT, 'm-0 mt-1.5')}>{NO_COPY}</p> : null}
+      <GapLines gaps={gapsOnCard(board)} brief={board.brief} when={view.when} />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           hideClose

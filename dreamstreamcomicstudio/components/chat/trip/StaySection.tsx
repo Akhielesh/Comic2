@@ -3,13 +3,13 @@
 import React, { useMemo } from 'react';
 import { Check } from 'lucide-react';
 import type { TripBoardData, TripPoint, TripSource, TripStay, TripWhen } from '../../../shared/trip/types';
-import { addDays, endOf, manyRooms, roomFits, type TripView } from '../../../shared/trip/when';
+import { addDays, bedWhen, endOf, manyRooms, roomFits, type TripView } from '../../../shared/trip/when';
 import { cn } from '../../../lib/utils';
 import { Button, FilterChips, FILTER_CHIP, FILTER_CHIP_ON, Segmented } from '../../ds';
 import { NumberRoll, useMeasure, useWidgetView } from '../artifacts/kit';
 import { CHIP_VARIANT, FOCUS_RING, WRAP_TEXT } from '../studioDesign';
 import type { TripEdits, TripSectionProps } from './contract';
-import { formatDay, formatMoney, formatMonth, formatRange, formatSpan, monthBasis, NOT_YOUR_DATES, PER_WORDS, seenFor } from './format';
+import { formatDay, formatLocal, formatMoney, formatMonth, formatRange, formatSpan, monthBasis, NOT_YOUR_DATES, PER_WORDS, seenFor } from './format';
 import { awayFrom, byStop, datedLinks, daysAt, gapLinks, gapsInList, heard, inHomeMoney, MAYBE_LATER, itemSrc, nightsAt, placeName, sortItems, stopWhen, type SortKey } from './listModel';
 import { AskMore, AwayLine, BODY, DoorLine, Fact, Facts, GapLines, HomeMoney, Item, ITEM_LIST, lackWords, Links, LIST, ListHead, mostHave, NotFound, Points, PriceFigure, priceNotes, PutAway, QUIET, quietNote, RatingLine, Section, SMALL_HEAD, SORT_WORDS, Sources, TextButton, useFew, useReorder } from './listParts';
 import { NoNight } from './NoNight';
@@ -24,6 +24,8 @@ const NONE = { pros: 'Nothing found', cons: 'No complaints found' };
 const FirstNight: React.FC<{ view: TripView; when: TripWhen }> = ({ view, when }) => {
   const words = view.landing?.days === null ? MAYBE_LATER
     : !view.when.lands ? null
+      // Whoever lands at 1 AM goes to bed first, and that bed belongs to the night before.
+      : view.landing?.early ? `You land at ${formatLocal(`${addDays(view.when.start, view.when.lands)}T${view.landing.early}`)} on ${formatDay(addDays(view.when.start, view.when.lands), 'weekday')}. To have a bed when you arrive, book from ${formatDay(addDays(view.when.start, view.when.lands - 1), 'weekday')}: that night is counted here.`
       : when.start > view.when.start ? `You land on ${formatDay(when.start, 'weekday')}, so the first night here is that one.`
         : `You land on ${formatDay(addDays(view.when.start, view.when.lands), 'weekday')}. The night before is spent on the way.`;
   return words ? <p className={cn(BODY, WRAP_TEXT, 'm-0 mt-0.5 max-w-[68ch] tabular-nums')}>{words}</p> : null;
@@ -76,6 +78,8 @@ const spaced = (words: readonly React.ReactNode[]): React.ReactNode => {
 
 export const StaySection: React.FC<TripSectionProps> = ({ board, view, edits, mode, focused, onFocusItem, onWhen }) => {
   const { brief, sources } = board;
+  // Counted in beds, which is a night more for whoever lands before dawn.
+  const beds = bedWhen(view.when);
   const [sort, setSort] = useWidgetView<SortKey>('trip-stay-sort', 'fit');
   const [stop, setStop] = useWidgetView<string>('trip-stay-stop', 'all');
   const [look, setLook] = useWidgetView<'list' | 'table'>('trip-stay-look', 'list');
@@ -91,7 +95,7 @@ export const StaySection: React.FC<TripSectionProps> = ({ board, view, edits, mo
 
   if (!board.stays.length) {
     const none = quietNote({ board }, 'stays', 'No places to stay were found.');
-    return none ? <Section name="stays" title="Where to stay" said={none}><DatedGaps board={board} when={view.when} /></Section> : null;
+    return none ? <Section name="stays" title="Where to stay" said={none}><DatedGaps board={board} when={beds} /></Section> : null;
   }
 
   const sorts: SortKey[] = ['fit', ...(kept.filter((s) => s.price).length > 1 ? (['price'] as const) : []), ...(kept.filter((s) => s.rating).length > 1 ? (['rating'] as const) : [])];
@@ -99,7 +103,7 @@ export const StaySection: React.FC<TripSectionProps> = ({ board, view, edits, mo
   // A room price is one town's price: with several towns, say which.
   const town = brief.stops.length > 1 ? brief.stops.find((s) => s.key === month?.placeKey)?.name : undefined;
   const pricedMonths = board.monthPrices.some((p) => p.what === 'stay');
-  const groups = byStop(shown, brief, view.when);
+  const groups = byStop(shown, brief, beds);
   const unpicked = !kept.some((s) => edits.picked.has(s.key));
   const spoken = (s: TripStay): boolean => { const said = heard(s); return said.pros.length + said.cons.length > 0; };
   // A place may show how many reviews it has and none of their words: then it is the words that are missing.
@@ -111,7 +115,7 @@ export const StaySection: React.FC<TripSectionProps> = ({ board, view, edits, mo
   const faulted = mostHave(kept, (s) => heard(s).cons.length);
   // Every price on the list is from other nights: said once over it, and the links do the rest.
   const old = kept.filter((s) => s.price);
-  const allOld = old.length > 0 && old.every((s) => staleRoom(s, s.placeKey, board, view.when));
+  const allOld = old.length > 0 && old.every((s) => staleRoom(s, s.placeKey, board, beds));
   // The same room and the same taxes on every price are said once too.
   const covers = old.length > 1 && old.every((s) => s.price!.covers === old[0].price!.covers) ? old[0].price!.covers : undefined;
   const everyPrice = covers ? <span key="covers">{`Every price: ${covers}.`}</span> : null;
@@ -139,7 +143,7 @@ export const StaySection: React.FC<TripSectionProps> = ({ board, view, edits, mo
       }
     >
       {look === 'table' && kept.length > 1 ? (
-        <SideBySide stays={sorted} board={board} when={view.when} edits={edits} />
+        <SideBySide stays={sorted} board={board} when={beds} edits={edits} />
       ) : (
         <PhotoSet label="Pictures of the places to stay" photos={pictures}>
           {canFilter ? (
@@ -151,15 +155,15 @@ export const StaySection: React.FC<TripSectionProps> = ({ board, view, edits, mo
           <div ref={list} className="space-y-7">
             {groups.map((g) => (
               <div key={`${g.key}-${g.when.start}`}>
-                {brief.stops.length > 1 && g.name ? <ListHead name={g.again ? `${g.name} again` : g.name}>{nightsAt(brief, g.key, view.when)}</ListHead> : null}
+                {brief.stops.length > 1 && g.name ? <ListHead name={g.again ? `${g.name} again` : g.name}>{nightsAt(brief, g.key, beds)}</ListHead> : null}
                 {g.when.nights < 1 ? <NoNight brief={brief} placeKey={g.key} view={view} onWhen={onWhen} /> : g.key === brief.stops[0]?.key && !g.again ? <FirstNight view={view} when={g.when} /> : null}
-                {g.again ? <SameAgain stays={g.items} placeKey={g.key} board={board} when={g.when} trip={view.when} /> : (
+                {g.again ? <SameAgain stays={g.items} placeKey={g.key} board={board} when={g.when} trip={beds} /> : (
                   <ul className={ITEM_LIST}>
                     {g.items.map((stay) => {
                       const away = awayFrom(stay, board, edits.picked);
-                      const stale = staleRoom(stay, g.key, board, view.when);
+                      const stale = staleRoom(stay, g.key, board, beds);
                       const said = heard(stay);
-                      const links = datedLinks(stay.links, g.name ? daysAt(brief, g.key, view.when) : g.when, brief, view.when);
+                      const links = datedLinks(stay.links, g.name ? daysAt(brief, g.key, beds) : g.when, brief, beds);
                       return (
                         <Item
                           key={stay.key} itemKey={stay.key} name={stay.name} meta={metaOf(stay)} image={stay.image} note={stay.note} edits={edits} focused={focused} onFocusItem={onFocusItem}
@@ -182,7 +186,7 @@ export const StaySection: React.FC<TripSectionProps> = ({ board, view, edits, mo
                     })}
                   </ul>
                 )}
-                {g.again ? null : <GapLines gaps={gapsInList(board, 'stays', [...new Set(g.items.map((i) => i.placeKey))])} brief={brief} when={view.when} />}
+                {g.again ? null : <GapLines gaps={gapsInList(board, 'stays', [...new Set(g.items.map((i) => i.placeKey))])} brief={brief} when={beds} />}
               </div>
             ))}
           </div>

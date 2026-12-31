@@ -85,6 +85,22 @@ describe('published hours', () => {
     expect(readOpenWeek('Fr-Mo 18:00-02:00')!.days[0]).toEqual([{ from: 1080, to: 1560 }]);
     for (const raw of ['sunrise-sunset', 'Mo-Fr by appointment', 'Dec 25 off', '', undefined]) expect(readOpenWeek(raw)).toBeNull();
   });
+  it('reads the same hours in the words of a travel guide', () => {
+    const same = (guide: string, map: string) => expect(readOpenWeek(guide), guide).toEqual(readOpenWeek(map));
+    same('Daily 10:00-16:00', 'Mo-Su 10:00-16:00');
+    same('daily 9AM-5:30PM', 'Mo-Su 09:00-17:30');
+    same('10:00–18:00 daily.', 'Mo-Su 10:00-18:00');
+    same('M-F 9AM-5PM, Sa Su closed', 'Mo-Fr 09:00-17:00; Sa Su off');
+    same('M-F 9AM-5PM', 'Mo-Fr 09:00-17:00');
+    same('Tu-Su 10 a.m.-noon, W closed', 'Tu-Su 10:00-12:00; We off');
+    same('Monday-Friday: 08:30-16:00; Sat 10:00-14:00', 'Mo-Fr 08:30-16:00; Sa 10:00-14:00');
+    same('6PM-midnight', '18:00-24:00');
+    same('Daily 24 hours', '24/7');
+    expect(readOpenWeek('Daily 10:00-16:00')).not.toBeNull();
+    expect(readOpenWeek('M-F 9AM-5PM')!.days.map((d) => d.length)).toEqual([1, 1, 1, 1, 1, 0, 0]);
+    // More than days and times is still nobody's to guess.
+    for (const raw of ['Daily 9AM-5PM, last entry 4PM', 'Daily dawn-dusk', 'Apr-Oct daily 10:00-16:00', 'M-F by appointment', '9-5', 'Daily from 10:00']) expect(readOpenWeek(raw), raw).toBeNull();
+  });
   it('takes the holiday rule on a holiday, and is not sure without one', () => {
     expect(openOn('Mo-Su 09:00-17:00; PH off', DAY, true)).toEqual({ spans: [] });
     expect(openOn('Mo-Su 09:00-17:00', DAY, true)).toEqual({ spans: [{ from: 540, to: 1020 }], unsure: true });

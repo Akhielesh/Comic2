@@ -9,6 +9,7 @@ import { NO_EDITS, type TripEdits, type TripSectionProps } from './contract';
 import { DatesSection } from './DatesSection';
 import { DaySection } from './DaySection';
 import { formatDay } from './format';
+import { gapsAtEnd, gapsInList } from './listModel';
 import { coverOf, photosOf, PhotoSection } from './PhotoSection';
 import { PhraseSection } from './PhraseSection';
 
@@ -167,6 +168,21 @@ describe('What it looks like', () => {
   });
 });
 
+describe('what the card for the waiter leaves out', () => {
+  const left = { key: 'phrase-left', section: 'food' as const, placeKey: 'lisbon', text: 'The card for the waiter does not say "no dragon fruit". Tell the kitchen yourself.', links: [] };
+  it('stands under the card, where the person who holds it out reads it, and not a second time with the kitchens', () => {
+    const board = make((b) => { b.gaps = [left]; });
+    render(<PhraseSection {...props(board)} />);
+    expect(screen.getByRole('region', { name: 'What to say in Portuguese' })).toHaveTextContent('does not say "no dragon fruit"');
+    expect(gapsInList(board, 'food', ['lisbon'])).toEqual([]);
+    expect(gapsAtEnd(board)).toEqual([]);
+  });
+  it('stands with the kitchens when there is no card', () => {
+    const board = make((b) => { b.gaps = [left]; delete b.phrase; });
+    expect(gapsInList(board, 'food', ['lisbon'])).toHaveLength(1);
+  });
+});
+
 describe('the phrase full screen', () => {
   it('gives the keyboard back to the button that opened it', async () => {
     render(<PhraseSection {...props()} />);
@@ -198,11 +214,11 @@ describe('Day by day', () => {
   });
 
   it('does not say the way and its time twice', () => {
-    const board = make((b) => { const leg = b.legs.find((l) => l.key === b.days[0].items[0].ref)!; b.days[0].items[0].note = `${leg.options[0].name}, 9 h 5 min. It leaves before the morning of this day.`; });
+    const board = make((b) => { const leg = b.legs.find((l) => l.key === b.days[0].items[0].ref)!; b.days[0].items[0].note = `${leg.options[1].name}, 9 h 5 min. It leaves before the morning of this day.`; });
     const { container } = render(<DaySection {...props(board)} />);
     const first = container.querySelector('[data-trip-stop]')!;
     expect(text(first)).toContain('It leaves before the morning of this day.');
-    expect(text(first).split(board.legs.find((l) => l.key === board.days[0].items[0].ref)!.options[0].name)).toHaveLength(2);
+    expect(text(first).split(board.legs.find((l) => l.key === board.days[0].items[0].ref)!.options[1].name)).toHaveLength(2);
   });
 
   it('gives a flight the fare of the month on the slider, as the list of ways does', () => {

@@ -201,20 +201,22 @@ export const SportsBoardCard: React.FC<{ data: SportsBoardArtifact }> = ({ data 
     if (run.length > 1 && data.team)
       return (
         <Surface tone="plain">
-          <LinkGroup>
-            <div className="grid gap-2">
-              <PeekLine>{matchSentence(data, now)}</PeekLine>
-              <SeasonStrip run={run} left={left} words={words} label={`${data.team}, match by match`} />
-              <p className={cn('m-0', WIDGET_BODY)}>
-                {[place >= 0 ? `${ordinal(place + 1)} with ${table[place].points} points.` : null, streak ? `${streak}.` : last ? `Last time: ${midSentence(outcome(last, data.team).replace(/^./, (c) => c.toLowerCase()))}.` : null, met.length ? metWords(met[met.length - 1], now) : null].filter(Boolean).join(' ')}
-              </p>
-              {missing ? <p className={cn('m-0', WIDGET_LABEL)}>{missing} <QuietLink href={data.official.url}>{`Latest on ${data.official.name}`}</QuietLink></p> : null}
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <GlanceMeta items={[data.league, data.season, ...readItems(data.source, now)]} />
-                {showAll ? <Button size="sm" variant="ghost" onClick={showAll} className="-mx-3">{table.length ? 'Matches and table' : 'All matches'}</Button> : null}
+          <SurfaceBody>
+            <LinkGroup>
+              <div className="grid gap-2">
+                <PeekLine>{matchSentence(data, now)}</PeekLine>
+                <SeasonStrip run={run} left={left} words={words} label={`${data.team}, match by match`} />
+                <p className={cn('m-0', WIDGET_BODY)}>
+                  {[place >= 0 ? `${ordinal(place + 1)} with ${table[place].points} points.` : null, streak ? `${streak}.` : last ? `Last time: ${midSentence(outcome(last, data.team).replace(/^./, (c) => c.toLowerCase()))}.` : null, met.length ? metWords(met[met.length - 1], now) : null].filter(Boolean).join(' ')}
+                </p>
+                {missing ? <p className={cn('m-0', WIDGET_LABEL)}>{missing} <QuietLink href={data.official.url}>{`Latest on ${data.official.name}`}</QuietLink></p> : null}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <GlanceMeta items={[data.league, data.season, ...readItems(data.source, now)]} />
+                  {showAll ? <Button size="sm" variant="ghost" onClick={showAll} className="-mx-3">{table.length ? 'Matches and table' : 'All matches'}</Button> : null}
+                </div>
               </div>
-            </div>
-          </LinkGroup>
+            </LinkGroup>
+          </SurfaceBody>
         </Surface>
       );
     return (

@@ -389,5 +389,10 @@ const servedWith = (text: string, food: RegExp): 'all' | 'some' | null => {
   return some ? 'some' : null;
 };
 
+/** Said of a kitchen when a page names what they leave out in its food. */
+export const cooksWithWords = (open: OpenRule[]): string => `A page says it cooks with ${open.map((o) => o.foods).join(' and ')}.`;
+/** That sentence again, read back out of why a kitchen is here. */
+export const heldAgainst = (why: string | undefined): string | null => /\bA page says it cooks with [^.]+/.exec(why ?? '')?.[0] ?? null;
+
 /** A place to ask for which the map or a page said something, only not enough. "Nothing says" would be wrong of it. */
 export const partlyKnown = (why: string | undefined): boolean => /OpenStreetMap: |\bListed by |: "/.test(why ?? '');

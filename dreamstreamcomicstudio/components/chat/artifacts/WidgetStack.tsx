@@ -129,7 +129,7 @@ export const WidgetStack: React.FC<WidgetStackProps> = ({ data, renderEmbedded }
         {failed.length ? <p role="status" className={cn(WIDGET_LABEL_SIZE, STATUS_INK.attention, 'mt-1')}>{`${listWords(failed)} ${FAILED}`}</p> : null}
         <div id={panel}>
           {chosen ? (
-            <section key={open} aria-label={nameOf(open)} className={cn('mt-3 border-0 border-t border-solid border-[var(--ds-hairline)] pt-3 [&>[data-surface]]:[--widget-pad:0px]', FADE_IN, TRANSITION, chosen.busy && 'opacity-60')}>
+            <section key={open} aria-label={nameOf(open)} className={cn('mt-3 border-0 border-t border-solid border-[var(--ds-hairline)] pt-3 [&>[data-surface]]:[--widget-pad:0px] [&>[data-surface]>[data-surface-body]:not(:last-child)]:pb-3', FADE_IN, TRANSITION, chosen.busy && 'opacity-60')}>
               <LiveDataContext.Provider value={{ canRefresh: !!chosen.item.origin, refreshing: !!chosen.busy, asOf: chosen.asOf, refresh: async (patch) => void (await again(open, chosen.item, patch)), error: chosen.failed ? `${nameOf(open)} ${FAILED}` : undefined }}>
                 {/* A view of its own: two cards in here may both have an "open" or a "sort". */}
                 <WidgetViewProvider><DensityProvider value="detailed">{renderEmbedded(chosen.item)}</DensityProvider></WidgetViewProvider>

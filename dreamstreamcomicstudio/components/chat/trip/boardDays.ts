@@ -2,6 +2,7 @@
 // true of that date can be said on the day itself: a place that is closed on a Monday, a public holiday, the forecast
 // once there is one. Facts are looked up on the item the plan points at and never repeated here.
 import type { TripBoardData, TripDay, TripDayItem, TripFood, TripForecastDay, TripImage, TripLeg, TripLink, TripMode, TripOption, TripPart, TripPlace, TripPoint, TripPrice, TripSight, TripStay } from '../../../shared/trip/types';
+import { wayTaken } from '../../../shared/trip/way';
 import { addDays, eventsFor, plannedDays, type EventView, type TripView } from '../../../shared/trip/when';
 import type { TripEdits } from './contract';
 import { formatClock, formatDay, formatMinutes, formatSpan, formatTimes } from './format';
@@ -24,7 +25,7 @@ export interface DayItemView {
   food?: TripFood;
   stay?: TripStay;
   leg?: TripLeg;
-  /** For a leg: the way they picked, else the first one. */
+  /** For a leg: the way the trip goes by, their pick first. */
   option?: TripOption;
   /** When in the day. A ticket's own clock knows it better than the plan, and so does a suggested hour. */
   part: TripPart;
@@ -103,7 +104,7 @@ const journeyNote = (note: string, ways: readonly TripOption[], option: TripOpti
   return ways.some((w) => note.startsWith(w.name)) ? '' : note;
 };
 
-const viewItem = (item: TripDayItem, date: string, board: TripBoardData, view: TripView, edits: Pick<TripEdits, 'picked'>): DayItemView => {
+const viewItem = (item: TripDayItem, date: string, board: TripBoardData, view: TripView, edits: Pick<TripEdits, 'picked' | 'hidden'>): DayItemView => {
   const ref = item.ref;
   const base = { item, part: item.part, title: item.title, ...(item.note ? { note: item.note } : {}), key: ref ?? item.key, links: [] as DatedLink[], src: [] as string[] };
   if (!ref) return base;
@@ -134,7 +135,7 @@ const viewItem = (item: TripDayItem, date: string, board: TripBoardData, view: T
   }
   const leg = board.legs.find((l) => l.key === ref);
   if (leg) {
-    const option = leg.options.find((o) => edits.picked.has(o.key)) ?? leg.options[0];
+    const option = wayTaken(board, leg, edits.picked, edits.hidden) ?? leg.options[0];
     // The leg itself cannot be picked, only a way of doing it: the marks stay on the plan's own item.
     if (!option) return { ...base, key: item.key, leg };
     const { note: written, ...rest } = base;
@@ -142,6 +143,31 @@ const viewItem = (item: TripDayItem, date: string, board: TripBoardData, view: T
     return { ...rest, ...(note ? { note } : {}), key: item.key, leg, option, name: option.name, minutes: option.minutes, price: option.price, ...(option.departs?.slice(0, 10) === date && option.arrives ? { clock: formatTimes(option.departs, option.arrives), part: partOf(option.departs) ?? item.part } : {}), links: legLinks(option, leg, view.when, board.brief), src: option.src };
   }
   return base;
+};
+
+/** The plan's own words beside a bed nobody chose yet. */
+const NOT_CHOSEN = /^One place to stay here\. Pick another and the plan still holds\.\s*/;
+
+/**
+ * The bed they picked in a town stands in the plan where the plan's own was. The way to it and the way on from it were
+ * measured from the other one, so neither is said.
+ */
+const withTheirBeds = (items: readonly TripDayItem[], board: TripBoardData, picked: ReadonlySet<string>): TripDayItem[] => {
+  const planned = items.map((item) => (item.kind === 'stay' ? board.stays.find((s) => s.key === item.ref) : undefined));
+  const theirs = planned.map((p) => {
+    const chosen = p ? board.stays.filter((s) => s.placeKey === p.placeKey && picked.has(s.key)) : [];
+    return chosen.length === 1 ? chosen[0] : undefined;
+  });
+  const moved = (at: number): boolean => !!theirs[at] && theirs[at] !== planned[at];
+  return items.map((item, at) => {
+    const bed = theirs[at];
+    const { hop, note: written, ...rest } = item;
+    const note = bed ? written?.replace(NOT_CHOSEN, '') : written;
+    return {
+      ...rest, ...(note ? { note } : {}), ...(hop && !moved(at) && !moved(at - 1) ? { hop } : {}),
+      ...(bed && moved(at) ? { ref: bed.key, title: bed.name } : {})
+    };
+  });
 };
 
 // -------------------------------------------------------------- times ------
@@ -196,6 +222,11 @@ export const dayTimes = (day: Pick<DayView, 'date' | 'items' | 'air'>, board: Tr
     const spans = raw ? hoursOn(raw, { start: day.date, nights: 0 }, board, v.sight?.placeKey ?? v.food?.placeKey ?? placeKey)?.days[0]?.spans : undefined;
     const needs = v.food ? MEAL : v.minutes ?? VISIT;
     const early = at + (v.item.hop?.minutes ?? 0);
+    // There are hours and nobody can say what they are on this day: the visit keeps its room, and no clock is put on it.
+    if (raw && !spans) {
+      at = early + needs;
+      continue;
+    }
     const from = spans ? spans.map((s) => quarter(Math.max(early, s.from))).find((t, i) => t + (v.food ? 60 : needs) <= spans[i].to) : quarter(early);
     if (from === undefined || from > LATEST || from - early > WAIT || from + needs > home) continue;
     out.set(v.item.key, v.sight?.minutes ? { from, to: from + needs } : { from });
@@ -230,7 +261,7 @@ export const dayPlan = (board: TripBoardData, view: TripView, edits: Pick<TripEd
     free(next, day.n - 1);
     next = Math.max(next, day.n + 1);
     const date = addDays(when.start, day.n - 1);
-    const all = [...day.items]
+    const all = withTheirBeds(day.items, board, edits.picked)
       .map((item, at) => ({ item: viewItem(item, date, board, view, edits), at }))
       .sort((a, b) => PART_ORDER.indexOf(a.item.part) - PART_ORDER.indexOf(b.item.part) || a.at - b.at)
       .map(({ item }) => item);

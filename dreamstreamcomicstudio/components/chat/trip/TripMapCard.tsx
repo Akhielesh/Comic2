@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import type { TripBoardData, TripImage, TripPoint, TripRating } from '../../../shared/trip/types';
-import { roomFits, type TripView } from '../../../shared/trip/when';
+import { bedWhen, roomFits, type TripView } from '../../../shared/trip/when';
 import { openInAppleMapsUrl, openInMapsUrl } from '../../../services/basemap';
 import { cn } from '../../../lib/utils';
 import { Button, IconButton, RevealImage } from '../../ds';
@@ -27,11 +27,12 @@ const TEXT = cn(BODY, WRAP_TEXT, 'm-0');
 /** What a kitchen says about the diet, in the words of the food list. */
 const MATCH = { all: 'The whole kitchen fits your diet', marked: 'Marks the dishes that fit your diet', said: 'Said to cook for your diet', ask: 'Ask about your diet before you go' } as const;
 
+/** On a low screen the card is hardly higher than a wide photo, and its name matters more. */
 const Photo: React.FC<{ image?: TripImage; banner: boolean; onMissing(): void }> = ({ image, banner, onMissing }) => {
   const src = safePictureSrc((banner ? image?.url : undefined) ?? image?.thumb ?? image?.url);
   if (!image || !src) return null;
   return (
-    <div onErrorCapture={onMissing} className={cn('relative overflow-hidden bg-[var(--ds-well)]', banner ? 'aspect-[21/9] w-full' : cn('size-16 shrink-0', RADIUS_CONTROL))}>
+    <div onErrorCapture={onMissing} className={cn('relative overflow-hidden bg-[var(--ds-well)]', banner ? 'aspect-[21/9] w-full compact-h:hidden' : cn('size-16 shrink-0', RADIUS_CONTROL))}>
       <RevealImage src={src} alt={image.alt} revealKey={src} referrerPolicy="no-referrer" fallback={null} />
     </div>
   );
@@ -90,10 +91,12 @@ export const TripMapCard: React.FC<TripMapCardProps> = ({ spot, model, board, vi
   const { stay, food, sight } = spot;
   const thing = (stay ?? food ?? sight)!;
   const [stop] = spot.on;
-  const here = daysAt(brief, spot.placeKey, view.when);
+  // A bed counts the night they land in, too.
+  const trip = stay ? bedWhen(view.when) : view.when;
+  const here = daysAt(brief, spot.placeKey, trip);
   const day = stop ? { start: stop.day.date, nights: 1 } : here;
   // The map's own links open the place itself, so a list link that only does the same is left out.
-  const links = datedLinks(thing.links, stay ? here : day, brief, view.when).filter((l) => !/^https:\/\/(?:www\.google\.[a-z.]+\/maps\/search|maps\.apple\.com)/.test(l.href));
+  const links = datedLinks(thing.links, stay ? here : day, brief, trip).filter((l) => !/^https:\/\/(?:www\.google\.[a-z.]+\/maps\/search|maps\.apple\.com)/.test(l.href));
   const base = homeBase(model, spot.placeKey, edits.picked);
   const before = stop ? model.days.find((d) => d.day.n === stop.day.n)?.hops.find((h) => h.to.key === spot.key) : undefined;
   const image = noPhoto ? undefined : thing.image;
@@ -139,9 +142,9 @@ export const TripMapCard: React.FC<TripMapCardProps> = ({ spot, model, board, vi
           {food.matchWhy ? <span className="text-[var(--ds-muted)]">. <Fact src={food.src} sources={board.sources} fact={matchWords(food.matchWhy)}>{matchWords(food.matchWhy)}</Fact></span> : null}
         </p>
       ) : null}
-      {thing.price ? <p className="m-0"><PriceLine price={thing.price} sources={board.sources} board={board} stale={!!stay && roomFits(thing.price, brief, spot.placeKey, view.when) === false} /></p> : stay ? <p className={cn(TEXT, 'text-[var(--ds-muted)]')}>No price found{links.length && here?.nights ? '. The link opens on your dates' : ''}</p> : null}
+      {thing.price ? <p className="m-0"><PriceLine price={thing.price} sources={board.sources} board={board} stale={!!stay && roomFits(thing.price, brief, spot.placeKey, trip) === false} /></p> : stay ? <p className={cn(TEXT, 'text-[var(--ds-muted)]')}>No price found{links.length && here?.nights ? '. The link opens on your dates' : ''}</p> : null}
       <Rating rating={stay?.rating ?? food?.rating} board={board} />
-      {stay ? <p className={cn(TEXT, 'tabular-nums text-[var(--ds-muted)]')}>{nightsAt(brief, spot.placeKey, view.when).replace(/^./, (c) => c.toUpperCase())}</p> : null}
+      {stay ? <p className={cn(TEXT, 'tabular-nums text-[var(--ds-muted)]')}>{nightsAt(brief, spot.placeKey, trip).replace(/^./, (c) => c.toUpperCase())}</p> : null}
       {stop?.item.hours ? (
         <p className={cn(TEXT, 'tabular-nums', stop.item.hours.closed && 'font-medium')}><Fact src={thing.src} sources={board.sources} fact={stop.item.hours.text}>{stop.item.hours.text}</Fact> on {formatDay(stop.day.date, 'weekday').replace(/ /g, '\u00a0')}</p>
       ) : <VisitHours hours={food?.hours ?? sight?.hours} visits={brief.stops.filter((s) => s.key === spot.placeKey)} when={view.when} board={board} placeKey={spot.placeKey} />}

@@ -48,7 +48,7 @@ describe('StudioViewHeader', () => {
   it('the sidebar toggle stays reachable and labelled', () => {
     const onToggle = vi.fn();
     render(<StudioViewHeader title="Home" sidebarOpen={false} onToggleSidebar={onToggle} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show chats' }));
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 

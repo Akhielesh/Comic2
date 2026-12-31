@@ -133,12 +133,14 @@ describe('the way from the airport at the hour they land', () => {
 
   it('reads the same weekday of another week when the timetable is not out, and tells the hours on their own day', async () => {
     const late = new Date(Date.parse(`${start}T00:00:00Z`) + 140 * 86_400_000).toISOString().slice(0, 10);
-    g.transit.mockImplementation(async (_a: unknown, _b: unknown, at: Date) => [{ minutes: 32, leaves: new Date(at.getTime() + 60_000).toISOString(), rides: [{ mode: 'metro', minutes: 20, line: 'Red Line' }] }]);
+    g.transit.mockImplementation(async (_a: unknown, _b: unknown, at: Date) => [{ minutes: 32, leaves: new Date(at.getTime() + 60_000).toISOString(), rides: [{ mode: 'metro', minutes: 20, line: 'Red Line' }], fare: { amount: 2, currency: 'EUR' } }]);
     const far = { ...trip, brief: { ...trip.brief, windowTo: new Date(Date.parse(late) + 30 * 86_400_000).toISOString().slice(0, 10) }, when: { start: late, nights: 6 } };
     const { body } = await send({ trip: far, legs: [{ key: arrive, at: `${late}T23:40`, figures: false }] });
     expect(landed().toISOString() < `${late}T00:00`).toBe(true);
     expect(landed().getUTCDay()).toBe(new Date(`${late}T12:00:00Z`).getUTCDay());
-    expect(body.legs[0]).toMatchObject({ hour: 'typical', ways: [{ leaves: `${late}T23:41` }] });
+    expect(body.legs[0]).toMatchObject({ hour: 'typical', ways: [{ leaves: `${late}T23:41`, price: { low: 2, basis: 'reported' } }] });
+    // Its fare is the usual one, so it names no day and is never "not for your dates".
+    expect(body.legs[0].ways[0].price.when).toBeUndefined();
   });
 
   it('takes an hour only for a way from an airport, only around the trip, and only when it is one', async () => {

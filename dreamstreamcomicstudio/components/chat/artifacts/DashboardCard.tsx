@@ -131,7 +131,7 @@ const Todo: React.FC<{ w: DashboardWidget; ticks: Ticks; onTick: (id: string, do
     <>
       <ul className="m-0 grid list-none gap-2 p-0">
         {shown.map((it) => (
-          <li key={it.id} className="flex items-start justify-between gap-3">
+          <li key={it.id} className="flex items-start justify-between gap-3 coarse:items-center">
             <Checkbox checked={it.done} onCheckedChange={(on) => onTick(it.id, on)} label={<span className={cn(TRANSITION, it.done && cn('line-through', MUTED))}>{it.text}</span>} />
             {it.meta ? <span className={cn('shrink-0 leading-5', WIDGET_CAPTION)}>{it.meta}</span> : null}
           </li>

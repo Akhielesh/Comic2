@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleTripBoard } from './sample';
 import {
-  addDays, budgetFor, clampWhen, climateFor, comfortOf, compareViews, convert, daylightHours, dayOfYear, daysBetween, endOf, eventsFor, fareFits, fillLink, firstWhen, isDay,
+  addDays, bedWhen, budgetFor, clampWhen, climateFor, comfortOf, compareViews, convert, daylightHours, dayOfYear, daysBetween, endOf, eventsFor, fareFits, fillLink, firstWhen, isDay,
   dayOnTrip, landingOf, legWhen, monthsBetween, nightless, nightsUntil, plannedDays, priceForMonth, roomFits, startRange, stopWhen, suggestWhen, tooShortFor, tripKind, tripView, weekOf
 } from './when';
 import type { TripBoardData, TripMonthPrice } from './types';
@@ -104,6 +104,15 @@ describe('prices', () => {
 });
 
 describe('budgetFor', () => {
+  it('counts meals from the day they land', () => {
+    const b = board();
+    b.budget!.lines.push({ key: 'food', label: 'Food', basis: 'estimate', scales: 'nights', src: [], how: `4 people, two meals a day for ${b.brief.nights} days, at the prices of 7 places on this board`, low: 600, high: 1200 });
+    const food = (lands: number) => budgetFor(b, { start: '2027-06-28', nights: b.brief.nights, lands })!.lines.find((l) => l.key === 'food')!;
+    expect(food(1)).toMatchObject({ low: 600, high: 1200, how: expect.stringContaining(`for ${b.brief.nights} days`) });
+    // Two days on the way leave one day less on the ground than there are nights.
+    expect(food(2)).toMatchObject({ low: 600 * (b.brief.nights - 1) / b.brief.nights, how: expect.stringContaining(`for ${b.brief.nights - 1} days`) });
+  });
+
   it('moves the lines that depend on the month and on the nights', () => {
     const v = budgetFor(board(), when('2027-04-10', 3))!;
     const line = (key: string) => v.lines.find((l) => l.key === key)!;
@@ -174,6 +183,8 @@ describe('a fare asked for one day', () => {
   it('is not compared like for like with a fare for the chosen days', () => {
     const b = live();
     b.monthPrices.push({ ...b.monthPrices[0], month: '2027-07', low: 990, when: '2027-07-12' });
+    // The way there without a fare of its own: with one, that is the fare of the 28th.
+    b.legs[0].options.forEach((o) => { if (o.mode === 'flight') delete o.price; });
     const diff = (x: string, y: string) => compareViews(b, tripView(b, when(x)), tripView(b, when(y))).find((d) => d.what === 'flight')!;
     expect(diff('2027-06-28', '2027-07-12').like).toBe(true);
     expect(diff('2027-06-28', '2027-07-20').like).toBe(false);
@@ -250,6 +261,21 @@ describe('suggestWhen', () => {
     const best = s.find((x) => x.kind === 'weather')!;
     expect(best.climate!.wetShare).toBeLessThan(0.15);
   });
+  it('sends nobody to a cheaper month that costs more than the fare found for their own days', () => {
+    const b = board();
+    const way = b.legs.find((l) => l.kind === 'main' && l.from === b.brief.origin!.key)!;
+    const flight = way.options.find((o) => o.mode === 'flight')!;
+    const read = (low: number) => Object.assign(flight, { price: { low, currency: 'USD', per: 'person', basis: 'live', covers: 'round trip', when: '2027-05-10', src: flight.src } });
+    const now = when('2027-05-10', b.brief.nights);
+    read(480);
+    expect(suggestWhen(b, now.nights, now).find((x) => x.kind === 'cheapest')).toMatchObject({ month: '2027-03', price: { low: 520 }, own: { low: 480, basis: 'live' }, already: true });
+    // Dearer than that month, or read for other days: the month is worth a look.
+    read(600);
+    expect(suggestWhen(b, now.nights, now).find((x) => x.kind === 'cheapest')!.already).toBeUndefined();
+    read(480);
+    const later = when('2027-07-10', b.brief.nights);
+    expect(suggestWhen(b, later.nights, later).find((x) => x.kind === 'cheapest')!.already).toBeUndefined();
+  });
   it('calls no month cheapest when only one has a price, or they are priced in different ways', () => {
     const b = board();
     b.monthPrices = b.monthPrices.slice(0, 1);
@@ -287,6 +313,18 @@ describe('the day they land', () => {
     // The next stop is where it was planned.
     expect(stopWhen(b.brief, 'porto', own)).toEqual({ start: '2027-07-02', nights: 2 });
   });
+  it('counts the room from the day before when they land before dawn, and the days in town from the day they land', () => {
+    const b = board();
+    b.budget!.lines = [{ key: 'stays', label: 'Places to stay', how: '', low: 0, high: 0, basis: 'live', scales: 'nights', src: ['s-live'] }];
+    b.stays = [{ ...b.stays[0], placeKey: 'lisbon', price: { low: 100, currency: 'USD', per: 'night', basis: 'live', src: ['s-live'] } }, { ...b.stays[0], key: 'p', placeKey: 'porto', price: { low: 10, currency: 'USD', per: 'night', basis: 'live', src: ['s-live'] } }];
+    const lands = (clock: string) => { for (const o of b.legs[0].options) if (o.arrives) o.arrives = `2027-06-29T${clock}`; return tripView(b, when(on)); };
+    const dawn = lands('01:20');
+    expect(landingOf(b, on)).toEqual({ days: 1, early: '01:20' });
+    expect(stopWhen(b.brief, 'lisbon', dawn.when)).toEqual({ start: '2027-06-29', nights: 3 });
+    expect(stopWhen(b.brief, 'lisbon', bedWhen(dawn.when))).toEqual({ start: '2027-06-28', nights: 4 });
+    expect(dawn.budget!.lines[0]).toMatchObject({ low: 420, how: expect.stringContaining('6 nights') });
+    expect(lands('08:15').budget!.lines[0]).toMatchObject({ low: 320, how: expect.stringContaining('5 nights') });
+  });
   it('is worked out from the hours and the clocks when no ticket gives a time', () => {
     // Chicago to Lisbon, 11 h 30 min and six hours ahead: it lands on the next day whatever the hour.
     expect(bare(690)).toEqual({ days: 1 });
@@ -294,13 +332,18 @@ describe('the day they land', () => {
     expect(bare(300)).toEqual({ days: null });
     expect(bare(90, (b) => { b.brief.origin = { ...b.brief.stops[1], key: 'home' }; })).toEqual({ days: 0 });
   });
-  it('is not claimed when the ways differ, until one is picked', () => {
+  it('is that of the way the plan takes when the ways differ, and of theirs once one is picked', () => {
     const b = board();
     b.days = [];
     b.legs[0].options[1].arrives = '2027-06-28T23:30';
-    expect(landingOf(b, on)).toEqual({ days: null });
+    // The nonstop is the quicker one: the day plan, the budget and the first night go by it.
+    expect(landingOf(b, on)).toEqual({ days: 0 });
     expect(landingOf(b, on, new Set(['fly-direct']))).toEqual({ days: 0 });
     expect(landingOf(b, on, new Set(['fly-stop']))).toEqual({ days: 1 });
+    // Put away, the plan goes by the other one.
+    expect(landingOf(b, on, undefined, new Set(['fly-direct']))).toEqual({ days: 1 });
+    // Two picks that differ settle nothing.
+    expect(landingOf(b, on, new Set(['fly-stop', 'fly-direct']))).toEqual({ days: null });
     b.legs[0].options = [];
     expect(landingOf(b, on)).toBeNull();
   });

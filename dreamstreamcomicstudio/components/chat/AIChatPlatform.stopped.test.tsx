@@ -151,6 +151,24 @@ describe('an answer the person stopped', () => {
     expect(net.streams[1].body.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
   });
 
+  it('still says who was writing, and offers the rest', async () => {
+    await mount();
+    await send();
+    await act(async () => {
+      net.streams[0].opts.onStatus?.({ phase: 'writing', model: 'fixture/mid', modelName: 'Fixture Mid' });
+      net.streams[0].opts.onDelta?.('High tide is at ');
+    });
+    click('stop');
+    await flush();
+    const last = (await stored()).turns.at(-1)!;
+    const onContinue = vi.fn();
+    const view = within(render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} onContinue={onContinue} />).container);
+    expect(view.getByText('Fixture Mid')).toBeTruthy();
+    expect(view.queryByText(/did not answer|How it answered/)).toBeNull();
+    fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
   it('a second version stopped part-way leaves the first one a step back', async () => {
     await mount();
     await send();

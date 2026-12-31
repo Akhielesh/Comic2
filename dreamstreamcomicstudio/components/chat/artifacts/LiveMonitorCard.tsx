@@ -4,6 +4,7 @@ import { cn } from '../../../lib/utils';
 import { Button, Skeleton, isStale, useRefreshWhenStale } from '../../ds';
 import { Input } from '../../ds/Input';
 import { Icon } from '../../icons';
+import { toolWords } from '../turnStage';
 import { FADE_IN, STATUS_DOT, TRANSITION, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL } from '../studioDesign';
 import { Glance, GlanceStrip, LinkGroup, LiveDataContext, relativeTime, useCardFrame, useCompact, useWidgetView } from './kit';
 import { WordButton } from './learn/parts';
@@ -41,6 +42,12 @@ interface LiveMonitorCardProps {
   startFrom?: MonitorEntry;
 }
 
+/** What is being watched, when the model gave it no name: "Weather: Bergen, Norway". */
+export const watchedName = (tool: string, args: Record<string, unknown> | undefined): string => {
+  const about = ['location', 'symbol', 'coin', 'query', 'near'].map((k) => args?.[k]).find((v) => typeof v === 'string' && v.trim());
+  return about ? `${toolWords(tool).name}: ${String(about).trim().slice(0, 60)}` : toolWords(tool).name;
+};
+
 /** The cadence in words: "30 sec", "5 min", "1 hr". */
 export const cadenceLabel = (sec: number): string =>
   sec % 3600 === 0 ? `${sec / 3600} hr` : sec % 60 === 0 ? `${sec / 60} min` : `${sec} sec`;
@@ -71,14 +78,14 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
   const rootRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(
-    async (argsPatch?: Record<string, unknown>) => {
+    async (argsPatch?: Record<string, unknown>, asked?: boolean) => {
       if (refreshingRef.current) return;
       refreshingRef.current = true;
       setRefreshing(true);
       try {
         if (argsPatch) argsRef.current = { ...argsRef.current, ...argsPatch };
         const { refreshArtifact } = await import('../../../services/chatApi');
-        const result = await refreshArtifact(data.tool, argsRef.current);
+        const result = await (asked ? refreshArtifact(data.tool, argsRef.current, { asked: true }) : refreshArtifact(data.tool, argsRef.current));
         const shown = artifactRef.current;
         const next = (shown && result.artifacts.find((a) => a.type === shown.type)) ?? result.artifacts[0];
         if (!next) throw new Error('no snapshot');
@@ -90,7 +97,7 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
         const age = relativeTime(asOfRef.current);
         setFailure(
           !artifactRef.current
-            ? 'Couldn’t load the first snapshot.'
+            ? 'There was no answer yet.'
             : age
               ? `Couldn’t refresh. Showing the snapshot read ${age}.`
               : 'Couldn’t refresh. Showing the last snapshot.'
@@ -116,7 +123,7 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
     return () => clearInterval(timer);
   }, []);
 
-  const label = data.label || `${data.tool} monitor`;
+  const label = data.label || watchedName(data.tool, data.args);
   const fresh = !!asOf && !failed && !isStale(asOf, staleAfterMs);
   const age = relativeTime(asOf);
   const cadence = cadenceLabel(intervalSec);
@@ -146,14 +153,15 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
       {/* The wrapped widget. Inherits this card's density. */}
       <LiveDataContext.Provider value={{ canRefresh: true, refreshing, asOf, refresh }}>
         {artifact ? (
-          <div className={cn(TRANSITION, refreshing && 'opacity-60')} aria-busy={refreshing}>
+          <div className={cn(TRANSITION, refreshing && 'opacity-60')} aria-busy={refreshing} data-holds-card="">
             {renderEmbedded(artifact)}
           </div>
         ) : (
           <div aria-busy={refreshing} className="py-1">
-            <Skeleton shape="text" className="w-40" />
-            <p className={cn('m-0 mt-2', WIDGET_LABEL)}>
-              {failed ? 'The first snapshot didn’t load. Try again.' : 'Waiting for the first snapshot…'}
+            {/* Bars that pulse mean "on its way": not once the read failed. */}
+            {failed && !refreshing ? null : <Skeleton shape="text" className="mb-2 w-40" />}
+            <p className={cn('m-0', WIDGET_LABEL)}>
+              {failed && !refreshing ? 'Nothing came back yet. Try again, or come back to it later.' : 'Reading it for the first time'}
             </p>
           </div>
         )}
@@ -170,7 +178,7 @@ export const LiveMonitorCard: React.FC<LiveMonitorCardProps> = ({ data, renderEm
               <span title={asOf && !refreshing ? `${how} Last read ${new Date(asOf).toLocaleString()}.` : how} className="tabular-nums">{status}</span>
             </span>
             {/* The ds Button: 44 px under a coarse pointer, and `loading` keeps a keyboard user's focus on it while it reads. */}
-            <Button size="sm" variant="ghost" loading={refreshing} onClick={() => void refresh()} aria-label={failed ? `Try again: ${label}` : `Refresh ${label}`} className="px-2 has-[>svg]:px-2">
+            <Button size="sm" variant="ghost" loading={refreshing} onClick={() => void refresh(undefined, failed)} aria-label={failed ? `Try again: ${label}` : `Refresh ${label}`} className="px-2 has-[>svg]:px-2">
               {refreshing ? null : <Icon name="refresh" size={16} motion="hover" />}
               {failed ? 'Try again' : 'Refresh'}
             </Button>

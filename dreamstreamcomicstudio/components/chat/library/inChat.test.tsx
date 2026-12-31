@@ -67,7 +67,7 @@ describe('on a message', () => {
     window.addEventListener(OPEN_ITEM_EVENT, opened);
     render(<SentReference chatId="c1" item={{ itemId: 'tide', title: 'The Quiet Tide', part: 'quote', label: 'Page 12', at: 'p:12', highlightId: 'h1' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open The Quiet Tide. Page 12' }));
-    expect((opened.mock.calls[0][0] as CustomEvent).detail).toEqual({ id: 'tide', at: 'p:12', highlightId: 'h1', chatId: 'c1' });
+    expect((opened.mock.calls[0][0] as CustomEvent).detail).toEqual({ id: 'tide', title: 'The Quiet Tide', at: 'p:12', highlightId: 'h1', chatId: 'c1' });
     window.removeEventListener(OPEN_ITEM_EVENT, opened);
   });
 

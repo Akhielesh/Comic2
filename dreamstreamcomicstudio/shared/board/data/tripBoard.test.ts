@@ -224,12 +224,15 @@ describe('picks into the person\'s own trip', () => {
     const b = board((x) => {
       const late = x.legs[0].options.find((o) => o.key === 'fly-stop')!;
       x.legs[0].options.push({ ...late, key: 'fly-day', name: 'Day flight', departs: '2027-06-28T06:00', arrives: '2027-06-28T22:00' });
+      x.legs[0].options.push({ ...late, key: 'fly-night', name: 'Night flight', departs: '2027-06-28T18:00', arrives: '2027-06-29T01:20' });
       x.days = [];
     });
     const by = (flight: string, was: TripData) => picksToTrip(chose(pick(saved(b), flight, 'stay-1'), '2027-06-15', 6), b, was).data;
     const day = by('fly-day', trip());
     const room = (t: TripData) => t.stops.find((s) => s.kind === 'stay')!.date;
     expect([room(day), room(by('fly-stop', day))]).toEqual(['2027-06-15', '2027-06-16']);
+    // At 1:20 AM they go to bed, and that bed is the one of the night before.
+    expect(room(by('fly-night', trip()))).toBe('2027-06-15');
   });
   it('says a flight is still to book when none was picked, so it never looks booked', () => {
     const none = line(picksToTrip(chose(pick(saved(), 'stay-1'), '2027-06-15', 6), board(), trip()).data);

@@ -187,7 +187,7 @@ const MakeRoom: React.FC<{ view: ContextViewValue }> = ({ view }) => {
   const job = foldJob(reading, 'asked');
   const id = useId();
   return (
-    <section aria-label="Make room" className={cn(SECTION, 'grid gap-4')}>
+    <section aria-label="Make room" className={cn(SECTION, 'grid grid-cols-1 gap-4')}>
       <div className="flex items-start gap-3">
         <label htmlFor={id} className={cn('flex-1 cursor-pointer text-sm leading-6', INK)}>
           Compact automatically
@@ -195,7 +195,7 @@ const MakeRoom: React.FC<{ view: ContextViewValue }> = ({ view }) => {
         </label>
         <Switch id={id} checked={auto} onCheckedChange={(on) => controls.setAuto(chatId, on)} className="mt-1" />
       </div>
-      <div className="grid justify-items-start gap-2">
+      <div className="grid grid-cols-1 justify-items-start gap-2">
         <Button variant="outline" loading={state === 'busy'} disabled={!job || busy || state === 'busy'} onClick={() => void controls.compact(chatId)}>
           <FoldVertical aria-hidden className={cn('size-4', state === 'busy' && 'hidden')} />Compact now
         </Button>

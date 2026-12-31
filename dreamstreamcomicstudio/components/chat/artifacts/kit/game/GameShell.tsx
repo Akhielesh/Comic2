@@ -1,13 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { GameKind } from '../../../../../apiTypes';
 import { cn } from '../../../../../lib/utils';
 import { Button } from '../../../../ds/Button';
+import { Dialog, DialogContent, DialogTitle } from '../../../../ds/Dialog';
 import { IconButton } from '../../../../ds/IconButton';
 import { Segmented } from '../../../../ds/Segmented';
 import { useInViewPause } from '../../../../ds/useInViewPause';
 import { Icon } from '../../../../icons';
-import { FADE_IN, FOCUS_RING, RADIUS_CONTROL, WIDGET_BODY, WIDGET_CAPTION, WIDGET_FIGURE, WIDGET_LABEL, WIDGET_LEAD, WIDGET_TITLE, Z } from '../../../studioDesign';
+import { FADE_IN, FOCUS_RING, RADIUS_CONTROL, WIDGET_BODY, WIDGET_CAPTION, WIDGET_FIGURE, WIDGET_LABEL, WIDGET_LEAD, WIDGET_TITLE } from '../../../studioDesign';
 import { KeyHints, WordButton } from '../../learn/parts';
 import type { Level, Tries } from '../../games/scores';
 import { useCardFrame } from '../flow';
@@ -94,6 +94,10 @@ const TriesStrip: React.FC<{ tries: Tries; fewer?: boolean }> = ({ tries, fewer 
 
 const SIDE = 220;
 const GAP = 20;
+/** The room around a board on the whole screen: it never touches the edge of the glass. */
+const RIM = 16;
+/** Over the page: the whole window, clear of the notch and the bar at the foot. */
+const OVER_PAGE = 'block h-[var(--app-h,100dvh)] max-h-none max-w-none overflow-hidden rounded-none border-0 bg-[var(--ds-canvas)] p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]';
 export const GameShell: React.FC<GameShellProps> = ({ title, say, aspect = 1, score, more = [], tries, fewer, levels, framed = true, cover, keys, ready, playing, onAway, onRestart, onKeyDown, onKeyUp, audio, extra, children }) => {
   const compact = useCompact();
   const { showAll } = useCardFrame();
@@ -118,19 +122,6 @@ export const GameShell: React.FC<GameShellProps> = ({ title, say, aspect = 1, sc
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
-  useEffect(() => {
-    if (!over) return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOver(false);
-    };
-    const before = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = before;
-    };
-  }, [over]);
   useEffect(() => {
     if (fullscreen) field.current?.focus({ preventScroll: true });
   }, [fullscreen]);
@@ -157,7 +148,7 @@ export const GameShell: React.FC<GameShellProps> = ({ title, say, aspect = 1, sc
   const most = fullscreen ? Infinity : compact ? (beside ? 236 : 340) : 520;
   const bar = 56;
   let width = Math.max(200, Math.floor(Math.min(room, most)));
-  if (fullscreen && size.height) width = Math.max(200, Math.floor(Math.min(size.width, (size.height - bar) * aspect)));
+  if (fullscreen && size.height) width = Math.max(200, Math.floor(Math.min(size.width - 2 * RIM, (size.height - bar - RIM) * aspect)));
   const height = Math.round(width / aspect);
 
   const press = (action: () => void) => () => {
@@ -217,33 +208,44 @@ export const GameShell: React.FC<GameShellProps> = ({ title, say, aspect = 1, sc
   const sound = <WordButton icon={audio.muted ? 'mute' : 'volume'} aria-pressed={!audio.muted} onClick={() => audio.setMuted(!audio.muted)}>{audio.muted ? 'Sound is off' : 'Sound is on'}</WordButton>;
 
   if (fullscreen) {
-    const inner = (
+    const inner = (heading: React.ReactNode) => (
       <div ref={attach} className="flex h-full w-full flex-col bg-[var(--ds-canvas)]">
         <div className="flex shrink-0 items-center justify-between gap-3 px-4" style={{ height: bar }}>
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-4"><h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>{line}</div>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-4">{heading}{line}</div>
           <IconButton label="Leave the whole screen" onClick={() => void whole()}><Icon name="shrink" size={20} /></IconButton>
         </div>
-        <div className="grid min-h-0 flex-1 place-items-center">{board}</div>
+        <div className="grid min-h-0 flex-1 place-items-center" style={{ paddingBottom: RIM }}>{board}</div>
       </div>
     );
-    return <div ref={holder} className="h-full w-full">{over ? createPortal(<div className={cn('fixed inset-0 h-dvh w-screen', Z.dialog)}>{inner}</div>, document.body) : inner}</div>;
+    // A dialog and not a bare layer: the card can stand in one itself (the Gallery, a card opened large), and under an
+    // open dialog nothing else on the page takes a press, not even the way back.
+    const page = (
+      <Dialog open onOpenChange={(open) => { if (!open) setOver(false); }}>
+        <DialogContent hideClose aria-describedby={undefined} scrimClassName="p-0" className={OVER_PAGE} onOpenAutoFocus={(e) => { e.preventDefault(); field.current?.focus({ preventScroll: true }); }}>
+          {inner(<DialogTitle className={WIDGET_TITLE}>{title}</DialogTitle>)}
+        </DialogContent>
+      </Dialog>
+    );
+    return <div ref={holder} className="h-full w-full">{over ? page : inner(<h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>)}</div>;
   }
 
   if (compact)
     return (
       <div ref={holder}>
        <Surface tone="plain">
-        <div ref={attach} className={cn('flex min-w-0', beside ? 'items-center gap-5' : 'flex-col gap-2.5')}>
-          {beside ? null : <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>{line}</div>}
-          {board}
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
-            {beside ? <h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3> : null}
-            <p className={cn('m-0', beside ? WIDGET_BODY : WIDGET_LABEL)}>{say}</p>
-            {beside ? line : null}
-            {beside ? <KeyHints keys={keys} /> : null}
-            <div className="flex flex-wrap items-center gap-x-5">{sound}{ready ? null : extra}{showAll ? <WordButton icon="gamepad" onClick={showAll}>{levels ? 'Level and more games' : 'More games'}</WordButton> : null}</div>
+        <SurfaceBody>
+          <div ref={attach} className={cn('flex min-w-0', beside ? 'items-center gap-5' : 'flex-col gap-2.5')}>
+            {beside ? null : <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>{line}</div>}
+            {board}
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+              {beside ? <h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3> : null}
+              <p className={cn('m-0', beside ? WIDGET_BODY : WIDGET_LABEL)}>{say}</p>
+              {beside ? line : null}
+              {beside ? <KeyHints keys={keys} /> : null}
+              <div className="flex flex-wrap items-center gap-x-5">{sound}{ready ? null : extra}{showAll ? <WordButton icon="gamepad" onClick={showAll}>{levels ? 'Level and more games' : 'More games'}</WordButton> : null}</div>
+            </div>
           </div>
-        </div>
+        </SurfaceBody>
        </Surface>
       </div>
     );

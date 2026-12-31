@@ -3,10 +3,11 @@ import React from 'react';
 import { Check, RotateCcw } from 'lucide-react';
 import type { TripBoardData, TripSectionKey, TripWhen } from '../../../shared/trip/types';
 import { cn } from '../../../lib/utils';
-import { Button } from '../../ds';
+import { Button, LiveDot } from '../../ds';
 import { WRAP_TEXT } from '../studioDesign';
 import { useAskChat } from './askChat';
-import { TextButton } from './listParts';
+import { checkingWords } from './boardFacts';
+import { BODY, TextButton } from './listParts';
 import { formatDay } from './format';
 import { todayHere } from './listModel';
 import { agedParts, askAgain, askPrices, cutParts, cutWords } from './seek';
@@ -20,6 +21,29 @@ export const LookAgain: React.FC<{ board: Pick<TripBoardData, 'brief'>; keys: re
       {said ? <Check aria-hidden="true" /> : <RotateCcw aria-hidden="true" />}
       {said ?? 'Look again'}
     </Button>
+  );
+};
+
+/**
+ * Under a part that two helpers fill, when one has brought something and the other has not: without it the flights look
+ * like every way there is while the trains are still being looked for, or never were.
+ */
+export const StillOut: React.FC<{ board: TripBoardData; from: readonly TripSectionKey[]; className?: string }> = ({ board, from, className }) => {
+  if (from.length < 2) return null;
+  const open = board.status.find((s) => from.includes(s.key) && s.state === 'working');
+  const cut = cutParts(board).filter((k) => from.includes(k));
+  if (!open && !cut.length) return null;
+  return (
+    <div data-still-out="" className={cn(BODY, 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[var(--ds-muted)]', className)}>
+      {open ? (
+        <span className={cn('flex min-w-0 items-start gap-2', WRAP_TEXT)}><LiveDot className="mt-1.5 shrink-0 text-[var(--ds-ink)]" />{`${checkingWords(open.key, board.brief)}.`}</span>
+      ) : (
+        <>
+          <span className={cn('min-w-0', WRAP_TEXT)}>{`Not finished: ${cutWords(cut)}.`}</span>
+          <LookAgain board={board} keys={cut} quiet />
+        </>
+      )}
+    </div>
   );
 };
 

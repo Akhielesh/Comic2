@@ -2,8 +2,10 @@
 // gave; what nobody gave a figure for is named in `missing`, so the total never looks complete when it is not.
 
 import type { TripBasis, TripBoardData, TripBrief, TripBudget, TripBudgetLine, TripOption, TripPlace, TripPrice, TripWhen } from '../../../../shared/trip/types.js';
+import { entersFree } from '../../../../shared/trip/free.js';
+import { wayTaken } from '../../../../shared/trip/way.js';
 import { carsTaken, convert, daysBetween, flightsFor, roomsFor, roomsTaken, sumIn, type Counted, type Paid } from '../../../../shared/trip/when.js';
-import { bestOption, landsBefore, legBetween, waysHome } from './days.js';
+import { landsBefore, legBetween, waysHome } from './days.js';
 
 type Board = Pick<TripBoardData, 'brief' | 'legs' | 'monthPrices' | 'stays' | 'food' | 'sights' | 'rates' | 'days'>;
 type Range = Pick<TripPrice, 'low' | 'high'>;
@@ -45,7 +47,7 @@ export const composeBudget = (board: Board, when: TripWhen, homeCurrency?: strin
   // Getting there and moving on. The way that is counted is the one the day plan takes.
   const wayOf = (from: TripPlace, to: TripPlace): { option: TripOption | null; turned: boolean } => {
     const leg = legBetween(board.legs, from.key, to.key);
-    return { option: leg ? bestOption(leg, brief) : null, turned: !!leg && leg.from !== from.key };
+    return { option: leg ? wayTaken(board, leg) : null, turned: !!leg && leg.from !== from.key };
   };
   const hops: [TripPlace, TripPlace, boolean][] = stops.slice(1).map((s, i) => [stops[i], s, false]);
   if (origin) {
@@ -90,7 +92,7 @@ export const composeBudget = (board: Board, when: TripWhen, homeCurrency?: strin
 
   // Tickets for the sights the day plan really visits.
   const planned = new Set(board.days.flatMap((d) => d.items.flatMap((i) => (i.kind === 'sight' && i.ref ? [i.ref] : []))));
-  const sights = board.sights.filter((s) => planned.has(s.key));
+  const sights = board.sights.filter((s) => planned.has(s.key) && !entersFree(s));
   const tickets = sights.flatMap((s) => {
     const n = s.price && times(s.price.per, brief, nights);
     return s.price && n && s.price.per !== 'night' ? [{ price: s.price, n }] : [];

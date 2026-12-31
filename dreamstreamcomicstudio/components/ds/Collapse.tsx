@@ -55,7 +55,8 @@ export function Collapse({ open, id, className, innerClassName, children, exitMs
       aria-hidden={open ? undefined : true}
       className={cn(COLLAPSE_BASE, shown ? COLLAPSE_OPEN : COLLAPSE_CLOSED, className)}
     >
-      <div className={cn('min-h-0', settled ? 'overflow-visible' : 'overflow-hidden', innerClassName)}>{children}</div>
+      {/* min-w-0: a wide table in here scrolls in its own box. Without it the settled body grew as wide as the table, past what holds it. */}
+      <div className={cn('min-h-0 min-w-0', settled ? 'overflow-visible' : 'overflow-hidden', innerClassName)}>{children}</div>
     </div>
   );
 }

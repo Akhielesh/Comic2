@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { sampleTripBoard } from '../../../../shared/trip/sample.js';
 import type { TripBoardData, TripDay, TripFood, TripLeg, TripOption, TripPlace, TripSight } from '../../../../shared/trip/types.js';
 import type { roadTimes } from '../../lib/travel/osrm.js';
-import { bestOption, composeDays, drawRoads, isSafeTitle, planDays, roughDays, type DayDeps } from './days.js';
+import { bestOption } from '../../../../shared/trip/way.js';
+import { composeDays, drawRoads, isSafeTitle, planDays, roughDays, type DayDeps } from './days.js';
 
 const src = ['s1'];
 const when = (nights: number) => ({ start: '2027-05-10', nights });
@@ -120,6 +121,13 @@ describe('sights', () => {
     expect(refs(days[1], 'sight')).toHaveLength(n);
     // Never two halves without a break: some before lunch, some after.
     expect(new Set(days[1].items.filter((i) => i.kind === 'sight').map((i) => i.part)).size).toBeGreaterThan(1);
+  });
+  it('puts a market that is open until two before lunch, not into the afternoon', async () => {
+    const two = [sight('boat', 'Boat Tour', 'lima', -12.05, -77.04, { minutes: 120, hours: 'Mo-Su 10:00-16:00' }), sight('hall', 'Market Hall', 'lima', -12.052, -77.04, { minutes: 60, hours: 'Mo-Su 08:00-14:00' })];
+    const { days } = await plan(full([LIMA(2)], two));
+    const part = (ref: string) => days.flatMap((d) => d.items).find((i) => i.ref === ref)?.part;
+    expect(part('hall')).toBe('morning');
+    expect(part('boat')).toBe('afternoon');
   });
   it('gives a day trip its own day', async () => {
     const { days } = await plan(full([LIMA(3)], [...grid(3), sight('far', 'Caral', 'lima', -10.89, -77.52, { minutes: 400 })]));
@@ -322,6 +330,13 @@ describe('the clock and the airport', () => {
   const STAY = { key: 'st', name: 'Inn', placeKey: 'hanoi', lat: 21.03, lng: 105.85, pros: [], cons: [], links: [], src };
   const fly = (to: string, minutes?: number) => ({ legs: [leg('home', to, [option('f', 'flight', minutes)])] });
 
+  it('has the room from the day before when they land before dawn', async () => {
+    const flight = (arrives: string) => ({ legs: [leg('home', 'hanoi', [option('f', 'flight', 1200, { departs: '2027-05-10T20:00', arrives })])] });
+    const { days } = await plan(board([HANOI(4)], { ...flight('2027-05-11T03:00'), stays: [STAY], sights: grid(6, 'hanoi', 21.03, 105.85) }));
+    expect(days[1].items[0]).toMatchObject({ kind: 'stay', note: expect.stringContaining('You land before dawn, so you need the room from day 1.') });
+    const later = await plan(board([HANOI(4)], { ...flight('2027-05-11T07:00'), stays: [STAY], sights: grid(6, 'hanoi', 21.03, 105.85) }));
+    expect(later.days[1].items[0]).toMatchObject({ kind: 'stay', note: expect.stringContaining('so you need the room from day 2.') });
+  });
   it('puts the room and the first look around on the day they land', async () => {
     const { days } = await plan(board([HANOI(4)], { ...fly('hanoi'), stays: [STAY], sights: grid(6, 'hanoi', 21.03, 105.85) }));
     expect(refs(days[0], 'stay')).toEqual([]);
@@ -349,7 +364,7 @@ describe('the clock and the airport', () => {
     const airport = { iata: 'JTR', name: 'Santorini International Airport', km: 56 };
     const ISLAND = place('folegandros', 'Folegandros', 36.63, 24.92, 3, { tz: 'Europe/Athens', countryCode: 'GR', country: 'Greece', airport });
     const { days } = await plan(board([ISLAND], fly('folegandros', 240), { origin: { ...HOME, name: 'London', lat: 51.5, lng: -0.12, tz: 'Europe/London' } }));
-    expect(days[0].title).toBe('Travel to Folegandros by way of JTR');
+    expect(days[0].title).toBe('Travel to Folegandros by way of Santorini Island');
     expect(days[0].items[0].note).toContain('Santorini International Airport (JTR) is about 56 km from Folegandros in a straight line, so there is a second journey after the flight.');
     expect(days[3].items[0].note).toContain('plan the way there first');
   });
@@ -363,6 +378,11 @@ describe('a food rule in their own words', () => {
     expect(days[1].items.find((i) => i.kind === 'food')).toMatchObject({ note: 'Nothing says it can cook for you: ask first.' });
     const both = await plan(b([ask, food('said', 'lima', -12.055, -77.04, 'said')]));
     expect(refs(both.days[1], 'food')[0]).toBe('said');
+  });
+  it('nobody is sent to a kitchen that a page says cooks with what they leave out', async () => {
+    const nuts = food('nuts', 'lima', -12.05, -77.04, 'ask', { matchWhy: 'OpenStreetMap lists vegetarian dishes. A page says it cooks with peanut. Ask first.' });
+    const { days } = await plan(b([nuts, ask]));
+    expect(days.flatMap((d) => refs(d, 'food'))).toEqual(['ask']);
   });
   it('a kitchen that has to confirm says so on the day', async () => {
     const { days } = await plan(b([food('halal', 'lima', -12.05, -77.04, 'marked', { matchWhy: 'OpenStreetMap: diet:halal=yes. Confirm with the kitchen before you order.' })]));

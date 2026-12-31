@@ -101,6 +101,24 @@ export function useOverlayLayer(open: boolean, close: () => void, { onEscapeKeyD
 }
 
 /**
+ * What a modal does with the keyboard when it closes. Radix gives it back to the DialogTrigger; one opened from code (a
+ * key, a menu row, `open` alone) has none, and the keyboard fell to the top of the page. The opener is read while the
+ * modal renders open, before anything in it takes the focus. Pass the result to the content's `onCloseAutoFocus`; a
+ * caller's own runs first, and focus that has gone elsewhere meanwhile stays there.
+ */
+export function useHandBack(open: boolean, onCloseAutoFocus?: (event: Event) => void): (event: Event) => void {
+  const opener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current && typeof document !== 'undefined') opener.current = document.activeElement as HTMLElement | null;
+  wasOpen.current = open;
+  return (event) => {
+    onCloseAutoFocus?.(event);
+    const now = document.activeElement;
+    if (!event.defaultPrevented && opener.current?.isConnected && (!now || now === document.body)) opener.current.focus({ preventScroll: true });
+  };
+}
+
+/**
  * An overlay root's open state, controlled (`open` + `onOpenChange`) or its own (`defaultOpen`). The setter tells
  * `onOpenChange` only when the value changes, however many paths ask for the same change in one event. In a screen that
  * is kept while another one is shown (viewActive.tsx) an overlay is closed, and told so.

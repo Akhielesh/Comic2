@@ -25,7 +25,7 @@ import {
 } from './studioDesign';
 import { cn } from '../../lib/utils';
 import { mayStillBeKept } from './answerRun';
-import { openNotices, openTaskWords } from './turnStage';
+import { openNotices, openTaskWords, writerOf } from './turnStage';
 import { KeepButton, KeepItem, PinnedLine } from './context/ContextThread';
 import { AnswerFinds } from './library/AnswerFinds';
 import { SentFileRef } from './FileRefChip';
@@ -149,8 +149,11 @@ interface ChatMessageViewProps {
   onKeep?: (on: boolean) => void;
 }
 
-/** A reply action: an icon with its word beside it, the icon alone on a phone. */
-const ActionLabel: React.FC<{ children: string }> = ({ children }) => <span className="hidden sm:inline">{children}</span>;
+/** A reply action: an icon with its word beside it, the icon alone where the row has no room for the words (a phone, a chat beside an open file):
+ *  a second line of the row would end up beside the next question. */
+const ActionLabel: React.FC<{ children: string }> = ({ children }) => <span className="hidden [@container(min-width:28rem)]:inline">{children}</span>;
+/** Beside the bubble of a message there is a fifth of the row: its words show only where they fit there (a chat beside an open file is narrow). */
+const BesideLabel: React.FC<{ children: string }> = ({ children }) => <span className="hidden [@container(min-width:42rem)]:inline">{children}</span>;
 
 export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
   turn, sessionId, busy, isLast, generating = false, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction,
@@ -248,11 +251,13 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
       ref={rootRef}
       data-turn-id={turn.id}
       tabIndex={isUser ? undefined : -1}
-      className={cn('group flex', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn(RADIUS_PANEL, FOCUS_RING))}
+      className={cn('group flex', isUser ? 'flex-row-reverse [container-type:inline-size]' : 'flex-row', !isUser && cn(RADIUS_PANEL, FOCUS_RING))}
     >
       {/* Who is speaking is said by the side and the shade, so neither side needs a picture column: a reply has the
           whole reading column (CHAT_COLUMN) for its words, tables and cards. */}
       <div className={`relative min-w-0 ${isUser ? 'max-w-[88%] sm:max-w-[80%]' : 'w-full'} flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+        {/* A heading for each question, so a screen reader can go from one to the next. */}
+        {isUser && <h2 className="sr-only select-none">You asked</h2>}
         {kept && <PinnedLine />}
         <div className={cn('w-full', isUser ? cn('bg-[var(--ds-well-strong)] px-4 py-2.5', RADIUS_PANEL) : 'px-0.5')}>
           {turn.attachments && turn.attachments.length > 0 && (
@@ -357,12 +362,12 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
           <div className="absolute right-full top-2 mr-1 flex items-center gap-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] hover-reveal coarse:static coarse:-mb-4 coarse:mr-0">
             <button onClick={handleCopy} className={REPLY_ACTION} title="Copy message" aria-label="Copy message">
               {copied ? <Check className={`size-3.5 ${STATUS_INK.healthy}`} /> : <Copy className="size-3.5" />}
-              <ActionLabel>{copied ? 'Copied' : 'Copy'}</ActionLabel>
+              <BesideLabel>{copied ? 'Copied' : 'Copy'}</BesideLabel>
             </button>
             {onKeep && <KeepButton kept={kept} onKeep={onKeep} />}
             {onEdit && (
               <button onClick={startEdit} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Edit & resend" aria-label="Edit and send again">
-                <Pencil className="size-3.5" /> <ActionLabel>Edit</ActionLabel>
+                <Pencil className="size-3.5" /> <BesideLabel>Edit</BesideLabel>
               </button>
             )}
           </div>
@@ -391,8 +396,14 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
         {isAnswer && !generating && (legacyCut || turn.stopped || turn.finishReason || turn.partial) && (
           <div className={cn('w-full px-0.5', (hasWords || hasCards) && 'mt-2')}>
             {legacyCut ? <TurnNote>This answer was cut off. {legacyCut.note}</TurnNote>
-              : turn.stopped ? <TurnNote actions={!showRow && retryHere ? <RetryButton onClick={retryHere} disabled={busy} /> : undefined}>You stopped this answer.</TurnNote>
+              : turn.stopped ? <TurnNote actions={hasWords ? continueButton : !showRow && retryHere ? <RetryButton onClick={retryHere} disabled={busy} /> : undefined}>You stopped this answer.</TurnNote>
               : turn.partial ? <TurnNote actions={continueButton}>The model could not write this up. What it found is above.</TurnNote>
+              // Its own safety stop, part-way: asking the same model to go on gets the same answer.
+              : turn.finishReason === 'cut' && writerOf(turn)?.code === 'REFUSED' ? (
+                <TurnNote actions={onContinue && onFailureAction ? <Button type="button" variant="outline" size="sm" onClick={() => onFailureAction('choose-model')} disabled={busy}>Choose a model</Button> : undefined}>
+                  The model would not write the rest of this. Put it in other words, or ask another model.
+                </TurnNote>
+              )
               : <TurnNote actions={continueButton}>
                   {turn.finishReason === 'length' ? 'This answer reached its length limit.'
                     : turn.finishReason === 'steps' ? `It stopped before everything was looked up.${turn.openTasks?.length ? ` Not looked up yet: ${openTaskWords(turn.openTasks)}.` : ''}`
@@ -447,8 +458,9 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
 
         {showRow && (
           // One quiet row of the actions people actually use; everything else lives in "More". On desktop it fades in
-          // on hover, in the space between two turns, except under the newest answer where it stays put.
-          <div data-turn-actions="" className={cn('flex flex-wrap items-center gap-x-1 gap-y-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] sm:gap-x-2 coarse:-mb-3', isLast ? 'mt-1' : 'hover-reveal absolute left-0 top-full coarse:static coarse:mt-1')}>
+          // on hover, in the space between two turns, except under the newest answer where it stays put. A field that opened in
+          // it ("What went wrong?") needs more than that space: the row then takes its own place.
+          <div data-turn-actions="" className={cn('flex w-full flex-wrap items-center gap-x-1 [container-type:inline-size] gap-y-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] sm:gap-x-2 coarse:-mb-3', isLast ? 'mt-1' : 'hover-reveal absolute left-0 top-full has-[textarea]:static has-[textarea]:mt-1 coarse:static coarse:mt-1')}>
             {/* Version navigation across regenerated answers. */}
             {variantCount > 1 && (
               <span className="flex items-center gap-0.5 font-bold">

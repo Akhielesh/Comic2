@@ -27,7 +27,7 @@ export const TripGlance: React.FC<{ trip: TripBoardState & { board: NonNullable<
   const { brief } = board;
   const [unit] = useTempUnit();
   const today = todayHere();
-  const view = useMemo(() => tripView(board, when, edits.picked), [board, when, edits.picked]);
+  const view = useMemo(() => tripView(board, when, edits.picked, edits.hidden), [board, when, edits.picked, edits.hidden]);
   const { flight, budget } = view;
   const total = (n: number) => formatMoney(Math.round(n), budget!.currency);
   const facts = [

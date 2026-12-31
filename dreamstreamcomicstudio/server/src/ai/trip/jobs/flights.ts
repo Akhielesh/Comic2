@@ -186,32 +186,38 @@ const optionsFrom = (
 ): TripOption[] => {
   const cheapest = fares[0];
   const quickest = fares.length > 1 ? [...fares].sort((a, b) => wholeTime(a) - wholeTime(b))[0] : null;
-  const seen = new Set<string>();
+  const seen = new Map<string, TripOption>();
   return fares.flatMap((f): TripOption[] => {
     const leg = f.legs[at];
     const key = keyOf(prefix, leg);
-    // Two fares can share a flight one way; the cheaper one is already there.
-    if (seen.has(key)) return [];
-    seen.add(key);
+    const there = seen.get(key);
+    if (there && priced) return [];
     const each = money2(f.total / party.people);
     const src = liveSource(
       env, 'Ignav live fare search',
       `${f.legs.map(legWords).join('. Back: ')}. ${f.currency} ${f.total} for ${party.words}, ${f.confirmed ? 'checked' : 'not yet confirmed'} ${checkedAt.slice(0, 16).replace('T', ' ')} UTC.`
     );
+    const with_ = f.legs[0].segments.map((s) => s.flight).filter(Boolean).join(' and ');
+    // Two fares can share a flight one way. The cheaper one is already there; a way home is sold with either way out.
+    if (there) {
+      const said = there.pros.find((p) => /^On one ticket with\b/.test(p.text));
+      if (said && with_ && !said.text.includes(with_)) Object.assign(said, { text: said.text.replace(/ out$/, `, or with ${with_} out`), src: [...new Set([...said.src, ...src])] });
+      there.src = [...new Set([...there.src, ...src])];
+      return [];
+    }
     const { pros, cons } = pointsOf(leg, f.bags, src);
     if (priced && fares.length > 1 && f === cheapest) pros.unshift({ text: 'Lowest fare found for these dates', src });
     if (priced && f === quickest && Number.isFinite(wholeTime(f))) pros.push({ text: f.legs.length > 1 ? 'Quickest found, there and back' : 'Quickest found', src });
-    if (!priced) {
-      const with_ = f.legs[0].segments.map((s) => s.flight).filter(Boolean).join(' and ');
-      pros.push({ text: with_ ? `On one ticket with ${with_} out` : 'On one ticket with the way out', src });
-    }
-    return [{
+    if (!priced) pros.push({ text: with_ ? `On one ticket with ${with_} out` : 'On one ticket with the way out', src: [...src] });
+    const one: TripOption = {
       key, mode: 'flight', name: leg.airline, stops: leg.stops,
       ...(leg.minutes ? { minutes: leg.minutes, minutesBasis: 'live' as const } : {}),
       ...timesOf(leg), ...(priced ? {} : { withOut: true as const }),
       ...(priced ? { price: { low: each, currency: f.currency, per: 'person' as const, basis: 'live' as const, covers: coversWords(way, party, f.confirmed), when: day, src } } : {}),
       pros, cons, links: links.slice(0, 2), src
-    }];
+    };
+    seen.set(key, one);
+    return [one];
   });
 };
 

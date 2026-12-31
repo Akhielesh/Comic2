@@ -178,9 +178,9 @@ export const PnlCalendar: React.FC<{ data: PnlCalendarArtifact }> = ({ data }) =
                           {d ? (
                             <button
                               type="button" data-day="" aria-pressed={picked === d.date} aria-label={`${dayText(d.date)}, ${money(d.value)}${d.note ? `, ${d.note}` : ''}`} onClick={() => setPicked((p) => (p === d.date ? null : d.date))}
-                              className={FOCUS_RING} style={{ '--tone': d.value ? moveInk(d.value) : 'var(--ds-ink)', '--much': `${d.value ? Math.round(6 + 22 * Math.min(1, Math.abs(d.value) / top)) : 5}%` } as React.CSSProperties}
+                              className={FOCUS_RING} style={{ '--tone': d.value ? moveInk(d.value) : 'var(--ds-ink)', '--much': `${d.value ? Math.round(6 + 16 * Math.min(1, Math.abs(d.value) / top)) : 5}%` } as React.CSSProperties}
                             >
-                              <span className={cn('flex w-full items-center justify-between', WIDGET_CAPTION)}>{number}{d.note ? <Icon name="file-text" size={12} /> : null}</span>
+                              <span className={cn('flex w-full items-center justify-between text-[var(--ds-ink)]', WIDGET_CAPTION_SIZE)}>{number}{d.note ? <Icon name="file-text" size={12} /> : null}</span>
                               <span className={cn('truncate font-semibold tabular-nums', WIDGET_CAPTION_SIZE)} style={{ color: moveInk(d.value) }}>{short(d.value)}</span>
                             </button>
                           ) : <span className={WIDGET_CAPTION}>{number}</span>}

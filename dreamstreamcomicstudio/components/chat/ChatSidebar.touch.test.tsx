@@ -16,7 +16,7 @@ const chat = (title: string, extra: Partial<ChatSession> = {}): ChatSession => (
   ...extra
 });
 
-const sidebar = (onRename = vi.fn()) => {
+const sidebar = (onRename = vi.fn(), onPutAway?: () => void) => {
   const project = createChatProject('Work', 'folder', 'blue');
   const noop = () => {};
   render(
@@ -41,6 +41,7 @@ const sidebar = (onRename = vi.fn()) => {
       onOpenDashboards={noop}
       onOpenGallery={noop}
       onOpenTools={noop}
+      onPutAway={onPutAway}
     />
   );
   return { project, onRename };
@@ -73,6 +74,43 @@ describe('ChatSidebar on touch', () => {
       const b = screen.getByRole('button', { name });
       expect(b.className, name).toContain(TOUCH);
       expect(b.className, name).toContain(SQUARE);
+    }
+  });
+
+  it('is the full list when it comes over the page on a phone, also after it was folded beside the page, and its fold button puts it away', () => {
+    window.localStorage.setItem('ds_chat_sidebar_slim', '1');
+    const putAway = vi.fn();
+    sidebar(undefined, putAway);
+    expect(screen.getByText('Trip plan')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide chats' }));
+    expect(putAway).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('ds_chat_sidebar_slim')).toBe('1');
+  });
+
+  it('scrolls as a whole when the screen is lower than its rows, so the chats and the account stay in reach', () => {
+    sidebar();
+    const panel = screen.getByRole('navigation', { name: 'Chats and places' });
+    expect(panel.className).toContain('overflow-y-auto');
+    // The list keeps some height of its own, and gives up its own scrolling on a phone held sideways.
+    const list = [...panel.children].find((el) => el.textContent?.includes('Trip plan'))!;
+    expect(list.className).toContain('min-h-40');
+    expect(list.className).toContain('compact-h:overflow-visible');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(screen.getByRole('navigation', { name: 'Chats and places' }).className).toContain('overflow-y-auto');
+  });
+
+  it('brings the whole menu of a low row into view, once when it opens', () => {
+    const into = vi.fn();
+    const had = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = into;
+    try {
+      sidebar();
+      fireEvent.click(screen.getByRole('button', { name: 'Options for Trip plan' }));
+      expect(into).toHaveBeenCalledTimes(1);
+      expect(into.mock.contexts[0]).toBe(screen.getByRole('button', { name: /rename/i }).parentElement);
+      expect(into).toHaveBeenCalledWith({ block: 'nearest' });
+    } finally {
+      Element.prototype.scrollIntoView = had;
     }
   });
 

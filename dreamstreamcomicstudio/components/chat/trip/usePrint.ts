@@ -1,7 +1,7 @@
 // The two things about paper that style rules cannot do (print.css does the others). The colours of the dark theme are
 // made for a dark page and paper is white, so it is printed in the light one. And a drawing that was measured for the
 // window is made smaller, with everything that was placed on it, instead of being cut off at the edge of the paper.
-// Both are put back afterwards.
+// Both are put back afterwards. Bars that grow when they are first seen are drawn full before the paper is.
 import { useEffect } from 'react';
 
 /** Smaller ones are marks and icons, which have a size of their own. */
@@ -12,6 +12,10 @@ const PAPER = 560;
 const toPaper = (root: HTMLElement): (() => void) => {
   const undo: (() => void)[] = [];
   const page = document.documentElement;
+  // Off the screen a browser holds them at their first moment, and on the paper a price would have no bar.
+  for (const motion of root.getAnimations?.({ subtree: true }) ?? []) {
+    if (motion.effect?.getComputedTiming().endTime !== Infinity) motion.finish();
+  }
   if (page.classList.contains('dark')) {
     page.classList.remove('dark');
     undo.push(() => page.classList.add('dark'));

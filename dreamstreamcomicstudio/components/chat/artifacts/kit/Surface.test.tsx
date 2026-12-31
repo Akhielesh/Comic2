@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WidgetFrame } from '../WidgetFrame';
 import { WidgetGallery } from '../WidgetGallery';
 import { CardLimitContext, useCardFrame, useSharedScale } from './flow';
-import { LongBody, Surface, SurfaceTitle } from './Surface';
+import { LongBody, Surface, SurfaceBody, SurfaceTitle } from './Surface';
 
 afterEach(() => {
   cleanup();
@@ -28,6 +28,15 @@ describe('a plain surface', () => {
   it('gets its edge back beside other cards', () => {
     const { container } = render(<WidgetGallery items={[{ key: 'a', node: framed(plain) }, { key: 'b', node: framed(plain) }]} />);
     expect(tones(container)).toEqual(['card', 'card']);
+  });
+});
+
+describe('the space inside a card', () => {
+  it('is the same above a body that begins the card as beside it', () => {
+    const { container } = render(<Surface><SurfaceBody>Words</SurfaceBody></Surface>);
+    const body = container.querySelector('[data-surface-body]')!;
+    expect(body).toBe(body.parentElement!.firstElementChild);
+    expect(body).toHaveClass('px-[var(--widget-pad)]', 'first:pt-[var(--widget-pad)]');
   });
 });
 

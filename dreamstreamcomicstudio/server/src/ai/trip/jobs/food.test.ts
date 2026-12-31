@@ -299,6 +299,17 @@ describe('what a page says is in the food', () => {
     expect(judge({}, named('Every bowl is finished with sesame oil.'), [], { dietNote: 'allergic to sesame' })).toBeNull();
     expect(judge({}, named('Every bowl is finished with sesame oil.'), [], { dietNote: 'no sesame please' })).toMatchObject({ match: 'ask' });
   });
+  it('a food they only leave out is told as well when a page names it, and never called unchecked', () => {
+    const wish = { dietNote: 'vegetarian, no sesame' };
+    const line = 'Every bowl is finished with sesame oil.';
+    const all = judge({ 'diet:vegetarian': 'yes' }, named(line), ['vegetarian'], wish)!;
+    expect(all).toMatchObject({ match: 'ask', lead: false, against: [{ text: line }] });
+    expect(all.why).toContain('A page says it cooks with sesame.');
+    expect(all.why).not.toContain('Nothing was checked');
+    expect(judge({}, named(line), [], { dietNote: 'no sesame please' })!.why).toBe('A page says it cooks with sesame. Ask first.');
+    // Two foods, and the page speaks of one.
+    expect(judge({ 'diet:vegetarian': 'yes' }, named('The tofu comes with a sesame sauce.'), ['vegetarian'], { dietNote: 'vegetarian, no sesame, no mustard' })!.why).toMatch(/A page says it cooks with sesame\. Nothing was checked for "no mustard"\./);
+  });
   it('a vegan kitchen that uses garlic is one to ask for Jain food, and one the map marks as Jain is not', () => {
     const line = 'The broth uses garlic and onion.';
     expect(judge({ 'diet:vegan': 'only' }, named(line), ['jain'], {})).toMatchObject({ match: 'ask', lead: true, against: [{ text: 'The broth uses garlic and onion.' }] });

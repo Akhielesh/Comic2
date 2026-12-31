@@ -43,6 +43,12 @@ All notable user-facing changes. Format loosely follows
     summed up for the model. You can read and change that summary, and your messages stay as they are.
   - **Answers survive a lost connection.** Reload or come back within a few minutes and the same answer goes on. A chat open on
     two devices is joined instead of one copy replacing the other.
+  - **Long answers open at their beginning.** A long answer or a trip stands still once its first line reaches the top, so
+    you read from the start. Press "Answering" to follow the last words.
+  - **Undo for a deleted chat or project.** For a few seconds after you delete one, Undo brings back its messages and what
+    you were writing.
+  - **Room on a phone held sideways, and for large text.** The list of chats, the message box, boards and the model list fit a
+    low screen and text at twice its size, and nothing you need is pushed out of reach.
   - **When something cannot be done,** the answer says why and offers what can be done instead, as buttons.
   - **Numbers to call.** When a message sounds like an emergency, the numbers for your country stand right under it, worked out
     on your device. It understands English, Spanish, French, German, Portuguese and Hindi, and can miss things.

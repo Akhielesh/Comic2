@@ -17,6 +17,7 @@ const el = (className: string, tag: 'div' | 'section' | 'p' | 'button' | 'span' 
 };
 /** Whether some of a mark is on this slide. */
 const reaches = ({ passage: { from, to } }: ReaderMark, slide: number): boolean => from.in === 'slide' && from.slide <= slide && (to?.in === 'slide' ? to.slide : from.slide) >= slide;
+const twoFrames = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 const LAYER = 'pointer-events-none absolute inset-0';
 /** Lines of notes shown before "Show all". */
 const NOTES_CLAMP = 'line-clamp-5';
@@ -60,7 +61,7 @@ const markLook = ({ as, hue }: ReaderMark): string => {
   const round = 'rounded-[var(--ds-radius-sm)]';
   if (as === 'highlight') return cn(round, HUE_MARK.dot[Math.min(7, Math.max(1, hue ?? 3)) - 1], 'opacity-35');
   if (as === 'hit') return cn(round, HUE_MARK.dot[3], 'opacity-35');
-  if (as === 'current-hit') return cn(round, 'outline outline-2 outline-offset-1 outline-current', HUE_MARK.dot[3], 'opacity-60');
+  if (as === 'current-hit') return cn(round, 'outline outline-2 outline-offset-1 outline-current', HUE_MARK.dot[3], 'opacity-45');
   return cn(round, 'border-b-2 border-current bg-[color:color-mix(in_srgb,currentColor_14%,transparent)]');
 };
 export class SlideStage {
@@ -487,7 +488,8 @@ export class SlideStage {
     if (!drawn.plain) putFilms(this.book, frame.number, frame.plays);
     this.paint(frame);
     this.more(frame);
-    void drawn.ready.then(() => {
+    // The renderer measures its words again two frames later and may set them larger or smaller: the marks follow them.
+    void drawn.ready.then(twoFrames).then(() => {
       if (frame.drawn === drawn) this.paint(frame);
     });
   }
@@ -554,7 +556,9 @@ export class SlideStage {
     for (const mark of last) {
       // Words inside a chart, or about a picture: that is marked as a whole, or else the slide.
       const at = this.book.boxOf(frame.number, mark.passage.text) ?? { x: 0, y: 0, width: 1, height: 1 };
-      const whole = el(cn('absolute', markLook(mark), mark.as === 'current-hit' && 'opacity-50', mark.as === 'hit' && 'opacity-25'));
+      // A whole slide is framed: a tint over all of it would look like a slide that is switched off.
+      const look = mark.as === 'shown' && at.width === 1 && at.height === 1 ? 'outline outline-2 -outline-offset-2 outline-current' : markLook(mark);
+      const whole = el(cn('absolute', look, mark.as === 'current-hit' && 'opacity-50', mark.as === 'hit' && 'opacity-25'));
       whole.dataset.mark = mark.id;
       whole.style.cssText = `left:${per(at.x)};top:${per(at.y)};width:${per(at.width)};height:${per(at.height)}`;
       frame.over.append(whole);

@@ -110,6 +110,9 @@ interface ChatComposerProps {
   /** A voice entry ("Talk by voice"): open on the "Tap to talk" sheet. `onVoiceEntryDone` when it closes. */
   voiceEntry?: boolean;
   onVoiceEntryDone?: () => void;
+  /** "New chat" was pressed: the box takes the keyboard, except on touch, where it would spring open. */
+  typeHere?: boolean;
+  onTypeHereDone?: () => void;
   /** This chat reads its answers aloud (undefined: the chat never asked, so no switch is shown). */
   spokenReplies?: boolean;
   onSpokenRepliesChange?: (on: boolean) => void;
@@ -243,6 +246,8 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
   onChooseModel,
   voiceEntry = false,
   onVoiceEntryDone,
+  typeHere = false,
+  onTypeHereDone,
   spokenReplies,
   onSpokenRepliesChange
 }) => {
@@ -332,6 +337,20 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
   const typeInstead = () => {
     onVoiceEntryDone?.();
     requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!typeHere) return;
+    // The next frame: a menu or the palette that was pressed gives the keyboard back first.
+    if (!coarse) requestAnimationFrame(() => textareaRef.current?.focus());
+    onTypeHereDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typeHere]);
+
+  /** Stop leaves the row with the answer, so the keyboard goes to the box and not to the top of the page. */
+  const stop = () => {
+    onStop();
+    if (!coarse) textareaRef.current?.focus();
   };
 
   const applyDictation = (spoken: string) => {
@@ -729,7 +748,7 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
   const sourcesOn = dreamstreamAccess || readsAloud || serversOn.length > 0;
 
   return (
-    <div className={`${CANVAS_BG} px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}>
+    <div className={`${CANVAS_BG} px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] compact-h:pb-[max(0.375rem,env(safe-area-inset-bottom))]`}>
       <div
         ref={boxRef}
         data-chat-composer=""
@@ -892,7 +911,8 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
           className={`block w-full min-w-0 resize-none bg-transparent px-2 py-2 text-base sm:text-[length:var(--ds-text-md)] coarse:text-base ${DENSITY.coarse} text-[var(--ds-ink)] placeholder:text-[var(--ds-muted)] outline-none max-h-[200px]`}
         />
 
-        <div className="flex min-w-0 items-center gap-1" data-composer-tools="">
+        {/* With text at twice its size on a phone the row breaks into two, so the model keeps its name and Send stays in the box. */}
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1" data-composer-tools="">
           <input
             ref={fileInputRef}
             type="file"
@@ -949,7 +969,8 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
               )}
             </MenuContent>
           </Menu>
-          {modelControl ? <div className="flex min-w-0 flex-1">{modelControl}</div> : <span className="flex-1" />}
+          {/* What it holds goes by the room it has here: beside an open file the message box is narrow on a wide screen too. */}
+          {modelControl ? <div className="flex min-w-0 flex-[1_1_4.5rem] [container-type:inline-size]">{modelControl}</div> : <span className="flex-1" />}
           <DictationButton
             controlRef={dictation}
             disabled={busy}
@@ -968,7 +989,7 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
             }}
           />
           {busy && (
-            <IconButton label="Stop" variant="outline" size="lg" onClick={onStop} className="rounded-full">
+            <IconButton label="Stop" variant="outline" size="lg" onClick={stop} className="rounded-full">
               <Square className="size-3.5 fill-current" />
             </IconButton>
           )}

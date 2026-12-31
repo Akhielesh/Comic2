@@ -1,7 +1,7 @@
 // "[Lease.pdf, p. 12]" back to a place: only one that is really there.
 import { describe, expect, it } from 'vitest';
 import type { PassageSection } from '../library/passages';
-import { asWritten, placesCited, wordsBehind, type Citable } from './cites';
+import { asWritten, citedUnread, placesCited, wordsBehind, type Citable } from './cites';
 
 const file = (name: string, sections: PassageSection[], numbered?: Citable['numbered']): Citable => ({ name, ...(numbered ? { numbered } : {}), sections: () => sections });
 const lease = file('Lease, signed.pdf', [
@@ -14,6 +14,17 @@ const deed = file('deed_final.docx', [{ label: '12. Termination and renewal', at
 const code = file('fee.py', [{ label: 'Lines 1 to 120', at: 'l:1', text: 'a\nb\nc' }]);
 const all = [lease, deck, costs, deed, code];
 const at = (words: string, files: readonly Citable[] = all): string[] => placesCited(words, files).map((p) => `${p.file.name}|${p.at}|${p.said}`);
+
+describe('a file whose words are not at hand', () => {
+  const away = (name: string): Citable => ({ name, sections: () => null });
+  it('is named by the brackets, each file once, and one at hand is left out', () => {
+    const files = [away('Costs.xlsx'), away('Deed.docx'), lease];
+    const named = (words: string) => citedUnread(words, files).map((f) => f.name);
+    expect(named('Costs.xlsx, Fees, B2; Costs.xlsx, B3; deed, Fees')).toEqual(['Costs.xlsx', 'Deed.docx']);
+    expect(named('Lease, signed.pdf, Fees')).toEqual([]);
+    expect(named('a, b')).toEqual([]);
+  });
+});
 
 describe('a cited place', () => {
   it('a page of a file whose name holds a comma', () => {
@@ -97,6 +108,11 @@ describe('the words behind it', () => {
   });
   it('are shown as the file writes them, without the names of notes and the signs for crossed out', () => {
     expect(asWritten('Rent ~~1,200~~ 1,250 [note 3] for 45 m² [3].')).toBe('Rent 1,200 1,250 for 45 m² [3].');
+  });
+  it('shows the one point of a slide that says it, and does not run its points together', () => {
+    const slide = { sections: [{ label: 'Slide 2', at: 's:2', text: 'Three things to decide\n\nRepair the north quay before winter\nThe fund covers 290,000 euros\nKeep the ferry at eight crossings a day' }] };
+    expect(wordsBehind(slide, 'The meeting has to decide three things')).toEqual({ quote: 'Three things to decide', show: 'Three things to decide' });
+    expect(wordsBehind(slide, 'The fund covers 290,000 euros of it')?.show).toBe('The fund covers 290,000 euros');
   });
   it('none when the page has none', () => {
     expect(wordsBehind({ sections: [] }, 'x')).toBeNull();

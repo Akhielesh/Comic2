@@ -86,6 +86,14 @@ describe('the hours of a card', () => {
   });
 });
 
+describe('a day kept as a full time', () => {
+  it('has a name, not a stamp', () => {
+    full({ ...old, daily: old.daily!.map((d) => ({ ...d, date: `${d.date}T08:47:12.000Z` })) });
+    expect(words()).toMatch(/tomorrow/i);
+    expect(words()).not.toContain('2026-05-15T');
+  });
+});
+
 describe('sentences', () => {
   it('says the best hours for a plan, the day once, and what the forecast cannot say', () => {
     const f = readForecast(lyon(NOW), NOW);
@@ -193,6 +201,28 @@ describe('the full card', () => {
     expect(day).toHaveAttribute('aria-expanded', 'true');
     expect(words()).toMatch(/Sun up from 06:10 to 21:06, 14 h 56 min of daylight/);
     expect(within(screen.getByRole('radiogroup', { name: 'Hours shown' })).getByRole('radio', { name: 'Tomorrow' })).toHaveAttribute('aria-checked', 'true');
+  });
+  it('keeps the figure clear of the dot for now where it is as cold or as warm as the day gets', () => {
+    const now = (tempC: number) => ({ ...old, current: { ...old.current, tempC } });
+    const gaps = () => {
+      const row = document.querySelector('[data-now]')!.parentElement!;
+      const [low, high] = [...row.querySelectorAll<HTMLElement>(':scope > span')].slice(-2);
+      return [low.style.paddingInlineEnd, high.style.paddingInlineStart];
+    };
+    full(now(14));
+    expect(gaps()).toEqual(['12px', '6px']);
+    cleanup();
+    full(now(24));
+    expect(gaps()).toEqual(['6px', '12px']);
+    cleanup();
+    full(now(19));
+    expect(gaps()).toEqual(['6px', '6px']);
+  });
+  it('says more about a reading in a line a phone can hold', () => {
+    full(lyon(NOW));
+    const details = screen.getAllByRole('button').flatMap((b) => [...b.querySelectorAll('dd .sr-only')].map((e) => e.textContent!.replace(/^\. /, '')));
+    expect(details.length).toBeGreaterThan(3);
+    expect(details.filter((d) => d.length > 46)).toEqual([]);
   });
   it('changes every temperature with the unit', () => {
     full(lyon(NOW));

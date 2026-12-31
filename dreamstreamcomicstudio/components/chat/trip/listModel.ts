@@ -1,10 +1,10 @@
 // What the lists of the Trip Board work out before they draw: which days belong to which stop, the dates a link opens
 // on, how far ahead to book, how ways of travelling compare, and the order of a list. All pure, all from the board.
 import type { DietMatch, TripBasis, TripBoardData, TripBrief, TripFood, TripGap, TripLead, TripLeg, TripLink, TripMode, TripNote, TripOption, TripPlace, TripPoint, TripPrice, TripRate, TripRating, TripSectionKey, TripSight, TripStay, TripWhen } from '../../../shared/trip/types';
-import { addDays, clampWhen, convert, dayOnTrip, endOf, fareFits, fillLink, legWhen, nightless, plannedDays, stopWhen, tripKind, type TripView } from '../../../shared/trip/when';
+import { addDays, clampWhen, convert, dayOnTrip, daysBetween, endOf, fareFits, fillLink, legWhen, nightless, plannedDays, stopWhen, tripKind, type TripView } from '../../../shared/trip/when';
 import { openInMapsUrl } from '../../../services/basemap';
 import { distanceKm, isPlace } from '../map/geo';
-import { formatMinutes, formatMoney, formatMonth, formatSpan, isQuoted } from './format';
+import { formatMinutes, formatMoney, formatMonth, formatSpan, inWords, isQuoted } from './format';
 import { nightsWords } from './railModel';
 
 export { matchWords } from './dietTags';
@@ -156,9 +156,8 @@ export const datedLink = (link: TripLink, when: TripWhen | null, brief: Pick<Tri
   const href = fillLink({ template }, when, brief);
   if (!href) return null;
   const days = [...(DEPARTS.test(template) ? [when.start] : []), ...later, ...(RETURNS.test(template) ? [endOf(when)] : [])].sort();
-  const dates = RETURNS.test(template) && !later.length
-    ? formatSpan(when.start, endOf(when))
-    : days.length ? formatSpan(days[0], days[days.length - 1]) : template.includes('{month}') ? formatMonth(when.start.slice(0, 7)) : null;
+  // A flight home asks for its own day only, so that is the day it says.
+  const dates = days.length ? formatSpan(days[0], days[days.length - 1]) : template.includes('{month}') ? formatMonth(when.start.slice(0, 7)) : null;
   const label = link.label.trim();
   const said = /\s*\b(?:for|on|in)\s+(?:these|your|the chosen)\s+(?:dates?|days?|month)\b/i;
   const words = !dates ? label : said.test(label) ? label.replace(said, ` for ${dates}`).trim() : `${label} for ${dates}`;
@@ -189,7 +188,8 @@ const gapVisits = (brief: TripBrief, text: string, when: TripWhen): (TripWhen | 
 const BY_NIGHTS: ReadonlySet<TripSectionKey> = new Set(['stays', 'food', 'sights']);
 
 /** The links of a gap on the right dates, each address once. The town a gap names by its key is sure; one read out of its words is not. */
-export const gapLinks = (brief: TripBrief, gap: Pick<TripGap, 'section' | 'text' | 'links' | 'placeKey'>, when: TripWhen): DatedLink[] => {
+export const gapLinks = (brief: TripBrief, gap: Pick<EndGap, 'section' | 'text' | 'links' | 'placeKey' | 'each'>, when: TripWhen): DatedLink[] => {
+  if (gap.each) return once(gap.each.flatMap(({ name, gap: own }) => gapLinks(brief, own, when).slice(0, 1).map((l) => ({ ...l, words: `${name}: ${/^[A-Z][a-z]/.test(l.words) ? l.words[0].toLowerCase() + l.words.slice(1) : l.words}` }))));
   const visits = gap.placeKey ? visitsOf(brief, gap.placeKey) : [];
   const nights = visits.length ? visits.map((v) => daysAt(brief, v.key, when)) : gapVisits(brief, gap.text, when);
   return once((BY_NIGHTS.has(gap.section) ? nights : [when]).flatMap((w) => datedLinks(gap.links, w, brief, when)));
@@ -198,14 +198,14 @@ export const gapLinks = (brief: TripBrief, gap: Pick<TripGap, 'section' | 'text'
 /** One line for the whole board, before every other: a service could not be reached at all. */
 const WHOLE_BOARD = 'gap-access';
 /** What could not be found, the one about the whole board first and then in the order of the board's parts. */
-export const gapsInOrder = (gaps: readonly TripGap[], order: readonly TripSectionKey[]): TripGap[] => {
+export const gapsInOrder = <T extends TripGap>(gaps: readonly T[], order: readonly TripSectionKey[]): T[] => {
   const rank = (g: TripGap) => (g.key === WHOLE_BOARD ? -1 : order.indexOf(g.section) < 0 ? order.length : order.indexOf(g.section));
   return gaps.map((g, at) => ({ g, at })).sort((a, b) => rank(a.g) - rank(b.g) || a.at - b.at).map((x) => x.g);
 };
 /** Where a gap about one town stands: with that town in its own part of the board, or on the journey it is about. */
 const LISTS = ['stays', 'food', 'sights'] as const;
 type ListKey = (typeof LISTS)[number];
-type GapHome = { leg: string } | { list: ListKey; placeKey: string };
+type GapHome = { leg: string } | { list: ListKey; placeKey: string } | { card: true };
 const legOfGap = (gap: TripGap, board: Pick<TripBoardData, 'legs' | 'brief'>): TripLeg | undefined => {
   const here = visitsOf(board.brief, gap.placeKey!).map((v) => v.key);
   const inside = board.legs.filter((l) => l.from === l.to && here.includes(l.to));
@@ -218,8 +218,10 @@ const legOfGap = (gap: TripGap, board: Pick<TripBoardData, 'legs' | 'brief'>): T
   return near.find((l) => said.includes(bare(l.fromName)) && said.includes(bare(l.toName))) ?? near.find((l) => here.includes(l.to)) ?? near[0] ?? inside[0];
 };
 /** Null: it stands in the list at the end of the board. */
-export const gapHome = (gap: TripGap, board: Pick<TripBoardData, 'legs' | 'brief' | ListKey>): GapHome | null => {
+export const gapHome = (gap: TripGap, board: Omit<GapBoard, 'gaps'>): GapHome | null => {
   if (!gap.placeKey || gap.key === WHOLE_BOARD) return null;
+  // What the card for the waiter leaves out is read by whoever holds the card out.
+  if (gap.key.startsWith('phrase-') && board.phrase?.text.trim() && board.food.length) return { card: true };
   if (gap.section === 'ground') {
     const leg = legOfGap(gap, board);
     return leg ? { leg: leg.key } : null;
@@ -230,11 +232,36 @@ export const gapHome = (gap: TripGap, board: Pick<TripBoardData, 'legs' | 'brief
   const item = list && (board[list] as readonly { placeKey: string }[]).find((i) => i.placeKey === gap.placeKey || here.includes(i.placeKey));
   return item ? { list: list!, placeKey: item.placeKey } : null;
 };
-type GapBoard = Pick<TripBoardData, 'gaps' | 'legs' | 'brief' | ListKey>;
+type GapBoard = Pick<TripBoardData, 'gaps' | 'legs' | 'brief' | 'phrase' | ListKey>;
+/** A line of that list. `each`: the same was missing for several towns, and every one has its own link. */
+export interface EndGap extends TripGap { each?: { name: string; gap: TripGap }[] }
+const NAME = '\u0000';
+/** The ones for that list: a gap about one town stands with that town, in its own part of the board. What is the same for several towns is one line. */
+export const gapsAtEnd = (board: GapBoard): EndGap[] => {
+  const { stops } = board.brief;
+  const lines = new Map<string, { gap: TripGap; text: string; each: { name: string; gap: TripGap }[] }>();
+  for (const [at, gap] of board.gaps.entries()) {
+    if (gapHome(gap, board)) continue;
+    const name = stops.find((s) => s.key === gap.placeKey)?.name;
+    // Only one that names its own town and no other can be told of several.
+    const own = name && gap.text.includes(name) && !stops.some((s) => s.name !== name && gap.text.includes(s.name)) ? name : undefined;
+    const text = own ? gap.text.replaceAll(own, NAME) : gap.text;
+    const id = own ? `${gap.section}|${text}` : String(at);
+    const line = lines.get(id) ?? { gap, text, each: [] };
+    if (own && !line.each.some((e) => e.name === own)) line.each.push({ name: own, gap });
+    lines.set(id, line);
+  }
+  return [...lines.values()].map(({ gap, text, each }) => {
+    if (each.length < 2) return gap;
+    const { placeKey: _one, ...rest } = gap;
+    return { ...rest, text: text.replaceAll(NAME, inWords(each.map((e) => e.name))), each };
+  });
+};
 export const gapsOnLeg = (board: GapBoard, legKey: string): TripGap[] => board.gaps.filter((g) => {
   const home = gapHome(g, board);
   return !!home && 'leg' in home && home.leg === legKey;
 });
+export const gapsOnCard = (board: GapBoard): TripGap[] => board.gaps.filter((g) => 'card' in (gapHome(g, board) ?? {}));
 export const gapsInList = (board: GapBoard, list: ListKey, placeKeys: readonly string[]): TripGap[] => board.gaps.filter((g) => {
   const home = gapHome(g, board);
   return !!home && 'list' in home && home.list === list && placeKeys.includes(home.placeKey);
@@ -320,6 +347,18 @@ export const passportUntil = (note: string | { text: string; validity?: TripNote
   if (!m || !/\b(?:passport|valid)/i.test(text)) return null;
   const from = /\b(?:arriv\w*|entry|entering|enter)\b/i.test(m[2]) ? arrive : /\b(?:depart\w*|leav\w*|stay|return\w*|exit)\b/i.test(m[2]) ? endOf(when) : null;
   return from ? monthsOn(from, read(m[1])) : null;
+};
+
+/** The days in the country a rule is about. On a trip through several, the day they leave Japan is not the day they come home. */
+export const daysInCountry = (note: Pick<TripNote, 'text'>, brief: Pick<TripBrief, 'stops'>, when: TripWhen): TripWhen => {
+  const countries = [...new Set(brief.stops.flatMap((s) => s.country ?? []))];
+  if (countries.length < 2) return when;
+  const first = countries.filter((c) => note.text.startsWith(`${c}:`));
+  const named = first.length ? first : countries.filter((c) => note.text.includes(c));
+  const days = named.length === 1 ? brief.stops.flatMap((s) => (s.country === named[0] ? daysAt(brief, s.key, when) ?? [] : [])) : [];
+  if (!days.length) return when;
+  const start = days.map((d) => d.start).sort()[0];
+  return { start, nights: daysBetween(start, days.map(endOf).sort().at(-1)!) };
 };
 
 /** The last day to do what a note asks for before the trip: a visa form, a jab. */

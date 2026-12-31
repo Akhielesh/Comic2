@@ -11,7 +11,7 @@
 
 import type { TripBoardData, TripBrief, TripGap, TripMonthPrice, TripPlace, TripPoint, TripPrice, TripStay, TripWhen } from '../../../../../shared/trip/types.js';
 import { agesOf, childrenInWords } from '../../../../../shared/trip/ages.js';
-import { addDays, endOf, landingOf, monthsBetween, roomsTaken, stopWhen } from '../../../../../shared/trip/when.js';
+import { addDays, bedWhen, endOf, landingOf, monthsBetween, roomsTaken, stopWhen } from '../../../../../shared/trip/when.js';
 import { providerRoomToday } from '../../../lib/providerUsage.js';
 import { saysDiet } from '../../../lib/travel/diet.js';
 import { cityPriceIndex, hotelDetail, hotelRates, LITEAPI_PAGE, liteapiIndexReady, liteapiReady, type LiteDetail, type LiteFees, type LiteHotel } from '../../../lib/travel/liteapi.js';
@@ -331,12 +331,15 @@ export interface RoomAgain {
  */
 export const roomsForTheirNights = async (env: TripEnv, board: Pick<TripBoardData, 'brief' | 'legs' | 'stays' | 'sources'>, waitMs: number): Promise<RoomAgain[]> => {
   const { brief, when, book } = env;
-  const lands = landingOf(board, when.start)?.days;
+  const landing = landingOf(board, when.start);
+  const lands = landing?.days;
   if (!lands || waitMs < LEAST_MS) return [];
+  // Whoever lands before dawn needs the bed of the night before: then nothing has to be asked again.
+  const trip = bedWhen({ ...when, lands, ...(landing.early ? { early: true as const } : {}) });
   const urls = new Map(board.sources.map((s) => [s.key, s.url]));
   const each = await Promise.all(brief.stops.map(async (stop): Promise<RoomAgain[]> => {
     const asked = stopWhen(brief, stop.key, { start: when.start, nights: when.nights });
-    const at = stopWhen(brief, stop.key, { ...when, lands });
+    const at = stopWhen(brief, stop.key, trip);
     if (at.nights < 1 || at.start === asked.start) return [];
     const dated = board.stays.filter((s) => s.placeKey === stop.key && s.price?.basis === 'live' && s.price.per === 'night' && s.price.when === asked.start);
     if (!dated.length) return [];

@@ -101,7 +101,9 @@ const KEPT_GAPS = 16;
 
 /** The same gap of several stops, told once: "Places to eat in Lisbon, Porto and Faro could not be checked just now." */
 const joinGaps = (gaps: TripGap[], stops: TripPlace[]): TripGap[] => {
-  const groups = new Map<string, { gap: TripGap; names: string[]; text: string }>();
+  const groups = new Map<string, { gap: TripGap; names: string[]; text: string; links: TripGap['links'] }>();
+  // The links of several towns stand in one row, so each says which town it is for.
+  const named = (gap: TripGap, name: string): TripGap['links'] => gap.links.slice(0, 1).map((l) => ({ ...l, label: `${name}: ${/^[A-Z][a-z]/.test(l.label) ? l.label[0].toLowerCase() + l.label.slice(1) : l.label}` }));
   for (const [i, gap] of gaps.entries()) {
     const stop = stops.find((s) => s.key === gap.placeKey);
     const text = stop ? gap.text.replaceAll(stop.name, MASK) : '';
@@ -109,11 +111,12 @@ const joinGaps = (gaps: TripGap[], stops: TripPlace[]): TripGap[] => {
     const alone = !stop || !text.includes(MASK) || stops.some((s) => s !== stop && gap.text.includes(s.name));
     const id = alone ? String(i) : `${gap.section}|${text}`;
     const group = groups.get(id);
-    if (!group) groups.set(id, { gap, names: stop ? [stop.name] : [], text });
+    if (!group) groups.set(id, { gap, names: stop ? [stop.name] : [], text, links: stop ? named(gap, stop.name) : [] });
     else {
       if (!group.names.includes(stop!.name)) group.names.push(stop!.name);
+      group.links.push(...named(gap, stop!.name));
       const { placeKey: _one, ...rest } = group.gap;
-      group.gap = { ...rest, links: [...group.gap.links, ...gap.links.slice(0, 1)].slice(0, CAPS.links) };
+      group.gap = { ...rest, links: group.links.slice(0, CAPS.links) };
     }
   }
   return [...groups.values()].map(({ gap, names, text }) => (names.length > 1 ? { ...gap, text: text.replaceAll(MASK, joined(names)).slice(0, GAP_CHARS) } : gap));

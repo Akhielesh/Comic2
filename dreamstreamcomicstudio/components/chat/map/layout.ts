@@ -122,20 +122,47 @@ export const labelBox = (l: LabelInput, side: LabelSide): Rect => {
 
 const SIDES: readonly LabelSide[] = ['right', 'left', 'bottom', 'top'];
 
-/** Where each name goes, in order of importance. A name that would cover a pin, another name or the edge is left out. */
-export const placeLabels = (items: readonly LabelInput[], room: { width: number; height: number }, avoid: readonly Rect[] = []): Map<string, LabelSide> => {
+/** How many px of a line run through a box. */
+const lengthIn = (line: readonly XY[], r: Rect): number => {
+  let sum = 0;
+  for (let i = 1; i < line.length; i += 1) {
+    const [a, b] = [line[i - 1], line[i]];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    let [from, to] = [0, 1];
+    for (const [step, low, high] of [[dx, r.x - a.x, r.x + r.w - a.x], [dy, r.y - a.y, r.y + r.h - a.y]]) {
+      if (!step) {
+        if (low > 0 || high < 0) to = -1;
+        continue;
+      }
+      from = Math.max(from, Math.min(low / step, high / step));
+      to = Math.min(to, Math.max(low / step, high / step));
+    }
+    if (to > from) sum += (to - from) * Math.hypot(dx, dy);
+  }
+  return sum;
+};
+
+/**
+ * Where each name goes, in order of importance. A name that would cover a pin, another name or the edge is left out. One
+ * that a route would run through goes to a side the route leaves free, and where there is none, to the least crossed.
+ */
+export const placeLabels = (items: readonly LabelInput[], room: { width: number; height: number }, avoid: readonly Rect[] = [], routes: readonly (readonly XY[])[] = []): Map<string, LabelSide> => {
   const taken: Rect[] = [...avoid, ...items.map((l) => ({ x: l.at.x + l.box.x, y: l.at.y + l.box.y, w: l.box.w, h: l.box.h }))];
   const out = new Map<string, LabelSide>();
   for (const l of items) {
     if (!l.width) continue;
+    let best: { side: LabelSide; r: Rect; crossed: number } | null = null;
     for (const side of l.sides ?? SIDES) {
       const r = labelBox(l, side);
       if (r.x < 2 || r.y < 2 || r.x + r.w > room.width - 2 || r.y + r.h > room.height - 2) continue;
       if (taken.some((t) => hits(t, r))) continue;
-      taken.push(r);
-      out.set(l.key, side);
-      break;
+      const crossed = routes.reduce((sum, line) => sum + lengthIn(line, r), 0);
+      if (!best || crossed < best.crossed) best = { side, r, crossed };
+      if (!crossed) break;
     }
+    if (!best) continue;
+    taken.push(best.r);
+    out.set(l.key, best.side);
   }
   return out;
 };

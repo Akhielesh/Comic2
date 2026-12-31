@@ -454,7 +454,8 @@ const generateTextStream = async (
       const status = type === 'overloaded_error' ? 529 : type === 'rate_limit_error' ? 429 : type === 'authentication_error' ? 401 : 500;
       throw vendorHttpError('Anthropic', 'stream', status, '', JSON.stringify({ error: { type, message } }), own);
     }
-    if (refused && !text.trim() && !toolAcc.size) {
+    // The model's own safety stop: words written before it are not a whole answer.
+    if (refused && !toolAcc.size) {
       throw vendorHttpError('Anthropic', 'stream', 400, '', JSON.stringify({ error: { type: 'content_policy', message: 'refused' } }), own);
     }
     if (watch.expired()) throw watch.error();

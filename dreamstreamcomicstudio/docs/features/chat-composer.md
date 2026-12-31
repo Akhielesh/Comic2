@@ -173,6 +173,11 @@ Not yet 44 px, and owned by the package that edits that file this release: the f
   takes hold again, and sending, retrying or editing always does. Content growing never changes it, so a large card or
   picture cannot make the thread stop following. While someone reads further up, a pill says "Answering" or "New reply"
   and goes to the latest.
+- **A long answer is read from its first line.** An answer that starts while the thread is at its end is followed only
+  until its question reaches the top (the answer itself, when the question takes more than 30% of the pane; the numbers
+  to call in danger always stay in view). There the thread stands still, while the answer is written and after it, and
+  the pill says "Answering". Pressing the pill, or scrolling to the end, follows the last words. Retrying an answer goes
+  to its own beginning. An answer that fits the pane is shown whole, as before.
   While following, the browser's own scroll anchoring is off (`overflow-anchor`): it moves the thread when a line above
   the view closes, which looks just like the person scrolling up.
 - On mount and on a chat switch the position is restored in a **layout effect declared before the scroll listener**, so
@@ -191,6 +196,16 @@ Not yet 44 px, and owned by the package that edits that file this release: the f
   while the person is away), and that `'bottom'` also drives "Jump to latest" and the keep-at-latest rule above. Both
   follow the same rules: restore in a layout effect before anything listens, save only real scroll events, at most
   once a frame, and flush on close.
+
+## Deleting a chat or a project, and taking it back
+
+- Deleting asks nothing. "Chat deleted" stands with **Undo** for a few seconds (longer while it is pointed at or has the
+  focus): the chat comes back with its messages, its place, and what was being written in it. A project comes back with
+  its chats filed in it again. A chat that was empty is just gone.
+- `restoreChatSession` and `restoreChatProject` (`services/chatStorage.ts`) wait for the running delete, here and in the
+  synced copy (`allowBack` in `services/chatSync.ts`), so an Undo pressed at once is never overtaken by its own delete.
+- A question asked on a board ("ask …", or a link to read) opens the chat. From a trip's board it goes to the chat that
+  planned that trip, after anything half-written there, because only that chat can change it; else to a new chat.
 
 ## While an answer comes, and how it ends
 

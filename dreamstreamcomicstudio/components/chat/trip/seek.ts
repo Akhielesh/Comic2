@@ -24,7 +24,7 @@ export const noFlights = ({ brief, monthPrices }: Pick<TripBoardData, 'brief' | 
  */
 export const noFare = (board: Pick<TripBoardData, 'status' | 'brief' | 'monthPrices'>): string => (noFlights(board) ? 'no flights, as you asked' : FARE[seekOf(board, ['flights'])]);
 
-const WEATHER: Record<Seek, string> = { looking: 'checking past years', cut: 'not checked', done: 'no records found' };
+const WEATHER: Record<Seek, string> = { looking: 'checking past years', cut: 'not checked', done: 'not known' };
 export const noWeather = (board: Status): string => WEATHER[seekOf(board, ['climate'])];
 
 export const CUT_NOTE = 'Not finished. The answer ended before this was checked.';

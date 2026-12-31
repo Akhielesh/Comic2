@@ -3,7 +3,8 @@
 import React, { useMemo, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { TripBoardData, TripFood, TripPrice, TripSectionKey, TripSight, TripStay, TripWhen } from '../../../shared/trip/types';
-import { firstWhen, roomFits, tripView, type TripView } from '../../../shared/trip/when';
+import { wayTaken } from '../../../shared/trip/way';
+import { bedWhen, firstWhen, roomFits, tripView, type TripView } from '../../../shared/trip/when';
 import { cn } from '../../../lib/utils';
 import { Button, Collapse, LiveDot } from '../../ds';
 import { useWidgetView } from '../artifacts/kit';
@@ -20,9 +21,9 @@ import { DaySection } from './DaySection';
 import { FoodSection } from './FoodSection';
 import { BASIS_WORDS, formatMinutes, formatMoney, formatMonth, formatRange, formatTimes, NOT_YOUR_DATES, PER_WORDS, seenFor } from './format';
 import { GapsSection } from './GapsSection';
-import { datedLinks, daysAt, doorWords, heard, legLinks, legsInOrder, legView, matchWords, sortItems, visitsOf, type DatedLink } from './listModel';
+import { datedLinks, daysAt, doorWords, gapsAtEnd, heard, legLinks, legsInOrder, legView, matchWords, sortItems, visitsOf, type DatedLink } from './listModel';
 import { LegSection } from './LegSection';
-import { LookAgain } from './LookAgain';
+import { LookAgain, StillOut } from './LookAgain';
 import { BODY, Fact, HomeMoney, Links, QUIET, SMALL_HEAD, TextButton } from './listParts';
 import { NewsSection } from './NewsSection';
 import { TripTooShort } from './NoNight';
@@ -33,7 +34,7 @@ import { readPhoto } from './photo';
 import { PhraseSection } from './PhraseSection';
 import { PlaceName } from './PlaceName';
 import { PhotoSet, PlacePhoto } from './PlacePhoto';
-import { inWords } from './priceModel';
+import { inWords, partInLine } from './priceModel';
 import { PriceSection } from './PriceSection';
 import { SightSection } from './SightSection';
 import { StaySection } from './StaySection';
@@ -86,7 +87,7 @@ const Choice: React.FC<ChoiceProps> = ({ lead, name, facts = [], price, month, o
       {picked ? <span className="text-[var(--ds-muted)]">, your pick</span> : null}
       {words.length ? <span className="text-[var(--ds-muted)]">{`, ${words.join(', ')}`}</span> : null}
       {price ? <>. <Price price={price} month={month} old={old} board={board} /></> : null}
-      {price && old?.fresh ? <Links links={[old.fresh]} className="[&_a]:font-semibold" /> : null}
+      {old?.fresh ? <Links links={[old.fresh]} className="[&_a]:font-semibold" /> : null}
     </div>
   );
 };
@@ -128,6 +129,12 @@ const topOf = <T extends TripStay | TripFood | TripSight>(items: readonly T[], {
   const kept = items.filter((i) => !edits.hidden.has(i.key));
   return kept.find((i) => edits.picked.has(i.key)) ?? sortItems(kept, 'fit', board)[0];
 };
+/** So many lines a part of the digest has at the most. A trip with more towns than that names the ones left out. */
+const MOST_LINES = 6;
+/** A town that is cut off without a word looks forgotten. */
+const Rest: React.FC<{ names: readonly string[] }> = ({ names }) =>
+  names.length ? <p className={cn(BODY, WRAP_TEXT, 'm-0 text-[var(--ds-muted)]')}>{`In the full list: ${inWords(names)}.`}</p> : null;
+
 /** The best of every stop, or the best few when there is only one. */
 const topPerStop = <T extends TripStay | TripFood | TripSight>(items: readonly T[], seen: Seen, most: number): { item: T; place?: string }[] => {
   const stops = seen.board.brief.stops.filter((s) => visitsOf(seen.board.brief, s.key)[0]?.key === s.key);
@@ -137,7 +144,7 @@ const topPerStop = <T extends TripStay | TripFood | TripSight>(items: readonly T
     const visits = visitsOf(seen.board.brief, s.key).map((v) => v.key);
     const item = topOf(items.filter((i) => visits.includes(i.placeKey)), seen);
     return item ? [{ item, place: s.name }] : [];
-  }).slice(0, Math.max(most, 3));
+  });
 };
 
 const WeatherLine: React.FC<Seen> = ({ board, view }) => {
@@ -155,42 +162,59 @@ const WeatherLine: React.FC<Seen> = ({ board, view }) => {
   );
 };
 
-const LegLine: React.FC<Seen> = ({ board, view, edits }) => (
-  <>
-    {legsInOrder(board.legs, board.brief).filter((l) => l.kind !== 'local' && l.options.length).slice(0, 4).map((leg) => {
+const LegLine: React.FC<Seen> = ({ board, view, edits }) => {
+  const legs = legsInOrder(board.legs, board.brief).filter((l) => l.kind !== 'local' && l.options.length);
+  return <>
+    {legs.slice(0, MOST_LINES).map((leg) => {
       const rows = legView(leg, board, view, 'fit', edits.hidden).rows;
-      const row = rows.find((r) => edits.picked.has(r.option.key)) ?? rows[0];
+      const taken = wayTaken(board, leg, edits.picked, edits.hidden)?.key;
+      const row = rows.find((r) => r.option.key === taken) ?? rows[0];
       if (!row) return null;
       const { option, price, month, stale } = row;
       const times = option.departs && option.arrives ? formatTimes(option.departs, option.arrives) : null;
+      // "Flights AUS to HND, any airline" is no answer: that nothing was found is, with the way to the fares of these days.
+      const bare = !price && !option.minutes && !times && !option.withOut && !option.lent;
       return (
         <Choice
           key={leg.key} board={board} lead={`${leg.fromName} to ${leg.toName}`} name={option.name} picked={edits.picked.has(option.key)}
-          facts={[times, option.minutes ? tight(formatMinutes(option.minutes)) : null, option.withOut && !price ? 'in the price of the way out' : null, stale && !price ? NOT_YOUR_DATES : null]} price={price} month={month}
-          old={stale ? { fresh: legLinks(option, leg, view.when, board.brief)[0] } : undefined} src={option.src}
+          facts={[times, option.minutes ? tight(formatMinutes(option.minutes)) : null, option.withOut && !price ? 'in the price of the way out' : null, stale && !price ? NOT_YOUR_DATES : bare ? 'no price or time found' : null]} price={price} month={month}
+          old={stale || bare ? { fresh: legLinks(option, leg, view.when, board.brief)[0] } : undefined} src={option.src}
         />
       );
     })}
-  </>
-);
+    <Rest names={legs.slice(MOST_LINES).map((l) => `${l.fromName} to ${l.toName}`)} />
+  </>;
+};
 
 const ratingWords = ({ rating }: Pick<TripStay | TripFood, 'rating'>): string | null => (rating ? `${rating.value} of ${rating.outOf} on ${rating.platform}` : null);
 
+/** A town they sleep in that has nothing in this list would be missing from it without a word. */
+const Without: React.FC<Seen & { list: 'stays' | 'food'; what: string }> = ({ board, list, what }) => {
+  if (partState(board, [list]) !== 'done') return null;
+  const has = (key: string) => visitsOf(board.brief, key).some((v) => board[list].some((i) => i.placeKey === v.key));
+  const towns = [...new Set(board.brief.stops.filter((s) => s.nights > 0 && !has(s.key)).map((s) => s.name))];
+  return towns.length ? <p className={cn(BODY, WRAP_TEXT, 'm-0 text-[var(--ds-muted)]')}>{`No ${what} found in ${inWords(towns)}.`}</p> : null;
+};
+
 const StayLine: React.FC<Seen> = (seen) => {
   const { board, view, edits } = seen;
-  const shown = topPerStop(board.stays, seen, 2);
+  const all = topPerStop(board.stays, seen, 2);
+  const shown = all.slice(0, MOST_LINES);
   return (
     <PhotoSet label="Pictures of the places to stay" photos={shown.map(({ item }) => ({ name: item.name, image: item.image }))}>
       {shown.map(({ item, place }) => {
-        const stale = !!item.price && roomFits(item.price, board.brief, item.placeKey, view.when) === false;
+        const beds = bedWhen(view.when);
+        const stale = !!item.price && roomFits(item.price, board.brief, item.placeKey, beds) === false;
         const facts = [doorWords(item), item.area, ratingWords(item)];
         return (
           <Pictured
             key={item.key} board={board} lead={place} name={item.name} picked={edits.picked.has(item.key)} facts={facts} why={capital([...facts, item.fits?.[0]?.text ?? heard(item).pros[0]?.text].filter(Boolean).join('. '))}
-            image={item.image} price={item.price} old={stale ? { fresh: datedLinks(item.links, daysAt(board.brief, item.placeKey, view.when), board.brief, view.when)[0] } : undefined} src={item.src}
+            image={item.image} price={item.price} old={stale ? { fresh: datedLinks(item.links, daysAt(board.brief, item.placeKey, beds), board.brief, beds)[0] } : undefined} src={item.src}
           />
         );
       })}
+      <Rest names={all.slice(MOST_LINES).flatMap((x) => x.place ?? [])} />
+      <Without {...seen} list="stays" what="place to stay" />
     </PhotoSet>
   );
 };
@@ -198,7 +222,8 @@ const StayLine: React.FC<Seen> = (seen) => {
 const FITS = { all: 'the whole kitchen fits', marked: 'marks the dishes that fit', said: 'said to cook for your diet', ask: 'ask before you go' } as const;
 const FoodLine: React.FC<Seen> = (seen) => {
   const diet = seen.board.brief.diet.length > 0 || !!seen.board.brief.dietNote;
-  const shown = topPerStop(seen.board.food, seen, 2);
+  const all = topPerStop(seen.board.food, seen, 2);
+  const shown = all.slice(0, MOST_LINES);
   return (
     <PhotoSet label="Pictures of the kitchens" photos={shown.map(({ item }) => ({ name: item.name, image: item.image }))}>
       {shown.map(({ item, place }) => {
@@ -210,6 +235,8 @@ const FoodLine: React.FC<Seen> = (seen) => {
           />
         );
       })}
+      <Rest names={all.slice(MOST_LINES).flatMap((x) => x.place ?? [])} />
+      <Without {...seen} list="food" what="kitchen" />
     </PhotoSet>
   );
 };
@@ -249,7 +276,7 @@ const BudgetLine: React.FC<Seen> = ({ view: { budget } }) => {
       <span className="font-semibold">{budget.low === budget.high ? money(budget.low) : `${money(budget.low)} to ${money(budget.high)}`}</span>
       {budget.missing.length ? ' so far. ' : ' in all. '}
       {budget.picked ? <span>{`${money(Math.abs(budget.picked))} ${budget.picked > 0 ? 'more' : 'less'} with your picks. `}</span> : null}
-      <span className="text-[var(--ds-muted)]">{leftWords(budget) ?? (budget.missing.length ? `Not counted yet: ${inWords(budget.missing.map((m) => m.charAt(0).toLowerCase() + m.slice(1)))}.` : null)}</span>
+      <span className="text-[var(--ds-muted)]">{leftWords(budget) ?? (budget.missing.length ? `Not counted yet: ${inWords(budget.missing.map(partInLine))}.` : null)}</span>
     </p>
   );
 };
@@ -302,7 +329,7 @@ const DigestRow: React.FC<TripSectionProps & { row: Row; open: boolean; onToggle
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 [@container(min-width:34rem)]:grid-cols-[5.75rem_minmax(0,1fr)_auto]">
           <h4 className={cn(SMALL_HEAD, 'leading-5')}>{row.label}</h4>
           {has ? (
-            <div className="ds-fade-in order-last col-span-2 min-w-0 space-y-0.5 [@container(min-width:34rem)]:order-none [@container(min-width:34rem)]:col-span-1"><Line {...props} /></div>
+            <div className="ds-fade-in order-last col-span-2 min-w-0 space-y-0.5 [@container(min-width:34rem)]:order-none [@container(min-width:34rem)]:col-span-1"><Line {...props} /><StillOut board={board} from={row.from} /></div>
           ) : cut.length ? (
             <NotFinished board={board} keys={cut} />
           ) : (
@@ -360,7 +387,7 @@ const MORE: readonly More[] = [
   { name: 'photos', Show: PhotoSection, words: ({ board }) => { const n = photosOf(board).length; return n ? `${n} ${n === 1 ? 'picture' : 'pictures'}` : null; } },
   { name: 'notes', Show: NotesSection, words: ({ board }) => (board.notes.length ? 'Before you go' : null) },
   { name: 'news', Show: NewsSection, words: ({ board }) => (board.news.length ? 'News' : null) },
-  { name: 'gaps', Show: GapsSection, words: ({ board }) => (board.gaps.length ? `${board.gaps.length} not found` : null) }
+  { name: 'gaps', Show: GapsSection, words: ({ board }) => { const n = gapsAtEnd(board).length; return n ? `${n} not found` : null; } }
 ];
 
 export interface TripDigestProps {
@@ -376,10 +403,10 @@ export interface TripDigestProps {
 export const TripDigest: React.FC<TripDigestProps> = ({ board, when, onWhen, edits, onOpenBoard, foot }) => {
   const [open, setOpen] = useWidgetView<string | null>('trip-open', null);
   const [compare, setCompare] = useWidgetView<TripWhen | null>('trip-compare', null);
-  const { picked } = edits;
-  const view = useMemo(() => tripView(board, when, picked), [board, when, picked]);
-  const kept = useMemo(() => (compare ? tripView(board, compare, picked) : null), [board, compare, picked]);
-  const opened = useMemo(() => tripView(board, firstWhen(board.brief), picked), [board, picked]);
+  const { picked, hidden } = edits;
+  const view = useMemo(() => tripView(board, when, picked, hidden), [board, when, picked, hidden]);
+  const kept = useMemo(() => (compare ? tripView(board, compare, picked, hidden) : null), [board, compare, picked, hidden]);
+  const opened = useMemo(() => tripView(board, firstWhen(board.brief), picked, hidden), [board, picked, hidden]);
   const last = useRef<TripView | null>(null);
   if (kept) last.current = kept;
   const strip = kept ?? last.current;

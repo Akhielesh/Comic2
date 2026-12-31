@@ -22,7 +22,7 @@ import { useRested } from './pace';
 import { PlaceName } from './PlaceName';
 import { BASIS_WORDS, PER_WORDS, formatDay, formatMinutes, formatMoney, formatMonth, formatSpan, monthBasis } from './format';
 import {
-  addMonths, lastStart, longestFrom, moveTo, nightsWords, partOfMonth, railDays, railEvents, railMonths, railWeeks, rainWords, sameWhen, stayValueText, stayWords,
+  addMonths, fareNote, lastStart, longestFrom, moveTo, nightsWords, partOfMonth, railDays, railEvents, railMonths, railWeeks, rainWords, sameWhen, stayValueText, stayWords,
   stretchTo, weekdayOf, wetWords, type RailMonth
 } from './railModel';
 import { noFare, noFlights, noWeather, seekOf, type Seek } from './seek';
@@ -244,7 +244,7 @@ export const TimeRail: React.FC<TimeRailProps> = ({ board, view, then, onWhen, c
       <NumberRoll roll={roll} value={inUnit(low, unit)} format={whole} /> to <NumberRoll roll={roll} value={inUnit(high, unit)} format={withDegree} />
     </span>
   );
-  const { flight, budget } = view;
+  const { fare, budget } = view;
   const grounded = noFlights(board);
   const sliceOf = (kind: Slice['kind'], w: TripWhen): Slice => ({ kind, from: placeOf(w.start, board), nights: w.nights });
   const slices: Slice[] = [
@@ -365,7 +365,7 @@ export const TimeRail: React.FC<TimeRailProps> = ({ board, view, then, onWhen, c
                     mark={<LaneKey className={RAIN_DOT} />}
                     name="Rain"
                     value={rainWords(climate.wetShare)}
-                    note={wetWords(climate.wetDays, climate.days)}
+                    note={wetWords(climate.wetDays, climate.days, brief.stops.length > 1 ? brief.stops.find((s) => s.key === climate.placeKey)?.name : undefined)}
                     wide={wide}
                   />
                 }
@@ -392,15 +392,15 @@ export const TimeRail: React.FC<TimeRailProps> = ({ board, view, then, onWhen, c
               <Reading
                 name="Flights"
                 value={
-                  flight ? (
+                  fare ? (
                     <>
-                      from <NumberRoll roll={roll} value={flight.low} format={(n) => formatMoney(Math.round(n), flight.currency)} />
+                      from <NumberRoll roll={roll} value={fare.low} format={(n) => formatMoney(Math.round(n), fare.currency)} />
                     </>
                   ) : (
                     <Missing>{noFare(board)}</Missing>
                   )
                 }
-                note={flight ? `${PER_WORDS[flight.per]}, ${monthBasis(flight, brief.nights)}` : grounded ? undefined : `for ${formatMonth(view.month)}`}
+                note={fare ? `${PER_WORDS[fare.per]}, ${fareNote(view, brief.nights)}` : grounded ? undefined : `for ${formatMonth(view.month)}`}
                 change={since.flight}
                 wide={wide}
               />
@@ -537,7 +537,9 @@ const MonthRow = memo<{ months: readonly RailMonth[]; current: string; frame: La
       {months.map((m, i) => {
         const w = ((m.to - m.from) / frame.days) * frame.width;
         const year = (i === 0 || m.month.endsWith('-01')) && w >= 72;
-        const text = w >= 30 ? formatMonth(m.month, 'short') : formatMonth(m.month, 'short').slice(0, 1);
+        // The rest of a month at the end of the window: a lone "J" among whole names could be three months.
+        const cut = w < 30 && months.length > 2 && (months[1].to - months[1].from) / frame.days * frame.width >= 30;
+        const text = cut ? null : w >= 30 ? formatMonth(m.month, 'short') : formatMonth(m.month, 'short').slice(0, 1);
         const on = m.month === current;
         return (
           <button
@@ -886,19 +888,23 @@ const Suggestions: React.FC<{ board: TripBoardData; view: TripView; when: TripWh
     if (s.kind === 'cheapest' && s.price) {
       const alike = fares.filter((m) => m.price!.basis === s.price!.basis && m.price!.currency === s.price!.currency).length;
       const kind = s.price.basis === 'estimate' ? 'an estimated fare' : s.price.basis === 'seen' ? 'a fare found when checked' : `a ${s.price.basis === 'live' ? 'live' : BASIS_WORDS[s.price.basis]} fare`;
+      if (s.own) return [`Your dates have the lowest fare, from ${formatMoney(s.own.low, s.own.currency)}`, `${s.month === monthOf(now.start) ? `${formatMonth(s.month)} is the lowest month too` : `The lowest month is ${formatMonth(s.month)}`}, from ${formatMoney(s.price.low, s.price.currency)}, ${BASIS_WORDS[s.price.basis]}`];
       return [`Cheapest month: ${formatMonth(s.month)}, from ${formatMoney(s.price.low, s.price.currency)}`, alike > 1 ? `The lowest of ${alike} months with ${kind}` : `The only month with ${kind}`];
     }
     if (s.kind === 'weather' && s.climate) {
       const { climate: best, than } = s;
       const mine = view.climate[0];
-      if (s.already) return ['Your dates are already among the best for weather', mine ? `Highs of ${degreeRange(mine.highC.low, mine.highC.high, unit)}, rain on ${rainWords(mine.wetShare)}` : 'No week of these months is clearly better'];
+      // The weeks are weighed by past years. Beside a forecast of their own days that has to be said.
+      const usual = mine?.from === 'forecast' ? 'In past years: ' : '';
+      if (s.already) return ['No week of these months has clearly better weather', mine ? `Your dates: highs of ${degreeRange(mine.highC.low, mine.highC.high, unit)}, rain on ${rainWords(mine.wetShare)}` : 'Your dates are about as good as any'];
       const place = board.brief.stops.find((p) => p.key === s.placeKey)?.name;
       // Said against the dates they have, and only what really differs.
       const gains = than ? [
         Math.abs(best.wetShare - than.wetShare) >= 0.05 ? `rain on ${rainWords(best.wetShare)}, not ${rainWords(than.wetShare)}` : null,
         Math.abs(best.highC.mid - than.highC.mid) >= 2 ? `highs of ${degreeRange(best.highC.low, best.highC.high, unit)}, not ${degreeRange(than.highC.low, than.highC.high, unit)}` : null
       ].filter((w): w is string => !!w).join('. ') : `highs of ${degreeRange(best.highC.low, best.highC.high, unit)}, rain on ${rainWords(best.wetShare)}`;
-      return [`Better weather${place ? ` in ${place}` : ''}: ${partOfMonth(s.when.start)} ${formatMonth(s.month)}`, gains.replace(/(^|\. )([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase())];
+      const say = usual ? gains.replace('. ', ', ') : gains.replace(/(^|\. )([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+      return [`Better weather${place ? ` in ${place}` : ''}: ${partOfMonth(s.when.start)} ${formatMonth(s.month)}`, `${usual}${say}`];
     }
     const mood = board.moods.find((m) => m.month === Number(s.month.slice(5)));
     const source = mood && board.sources.find((x) => mood.src.includes(x.key));

@@ -16,7 +16,7 @@ vi.stubGlobal('indexedDB', idb);
 afterAll(() => vi.unstubAllGlobals());
 
 import {
-  createEmptySession, deleteChatSession, getChatSession, listChatSessions, onChatRowChanged, refreshChatSession, saveChatSession, saveChatSessionHere, setChatSessionUser,
+  createEmptySession, deleteChatSession, getChatSession, listChatSessions, onChatRowChanged, refreshChatSession, restoreChatSession, saveChatSession, saveChatSessionHere, setChatSessionUser,
   syncFromCloud, type ChatSession, type ChatTurn
 } from './chatStorage';
 import { readSyncBase } from './chatSync';
@@ -262,5 +262,44 @@ describe('a chat deleted on one device', () => {
     expect((await again.listChatSessions()).map((s) => s.title)).toEqual(['Tides']);
     // Said once: nothing is left over.
     expect(Object.values(JSON.parse(localStorage.getItem(`dreamstream_chat_sync_base:${A}`)!))).not.toContain(-1);
+  });
+});
+
+describe('Undo of a delete', () => {
+  it('the chat is back here and in the account, and the next sync leaves it alone', async () => {
+    void deleteChatSession(mine.id);
+    await restoreChatSession(mine);
+    await flush();
+    expect(contents(await getChatSession(mine.id))).toEqual(['Question 1', 'Answer 1']);
+    expect(contents(inCloud(mine.id))).toEqual(['Question 1', 'Answer 1']);
+    await syncFromCloud();
+    await flush();
+    expect(contents(await getChatSession(mine.id))).toEqual(['Question 1', 'Answer 1']);
+    expect(contents(inCloud(mine.id))).toEqual(['Question 1', 'Answer 1']);
+  });
+
+  it('also when the account never heard of the delete', async () => {
+    cloud.user = null; // no connection
+    await deleteChatSession(mine.id);
+    await flush();
+    await restoreChatSession(mine);
+    await flush();
+    cloud.user = A;
+    await syncFromCloud();
+    await flush();
+    expect(contents(await getChatSession(mine.id))).toEqual(['Question 1', 'Answer 1']);
+    expect(contents(inCloud(mine.id))).toEqual(['Question 1', 'Answer 1']);
+  });
+
+  it('deleted once more, it stays gone', async () => {
+    await deleteChatSession(mine.id);
+    const back = restoreChatSession(mine);
+    await deleteChatSession(mine.id);
+    await back;
+    await flush();
+    await syncFromCloud();
+    await flush();
+    expect(await getChatSession(mine.id)).toBeUndefined();
+    expect(inCloud(mine.id)).toBeUndefined();
   });
 });

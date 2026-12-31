@@ -391,6 +391,21 @@ describe('putting it together', () => {
     expect(last).toEqual(board);
   });
 
+  it('has something open on every board but the last, so a page never keeps one without the cost', async () => {
+    const boards: TripBoardData[] = [];
+    const fares = job('flights', async (env) => ({ patch: { monthPrices: [{ what: 'flight', month: '05', low: 500, currency: 'CHF', per: 'person', basis: 'reported', src: page(env) }] }, state: 'ready', note: 'f' }));
+    // The rate of a money nobody expected is asked for when every helper is back: the cost waits for it.
+    const slowRates: EngineTools['rates'] = async () => (await wait(1_400), null) as never;
+    const { board } = await done({ ...args, month: '2027-05', adults: 2 }, deps([job('sights', sights()), fares], { onBoard: (b) => boards.push(b), home: { city: 'Chicago', country: 'US', lat: 41.88, lng: -87.63, timezone: 'America/Chicago' } }), tools({ rates: slowRates }));
+    const open = (b: TripBoardData) => b.status.some((s) => s.state === 'waiting' || s.state === 'working');
+    expect(boards.length).toBeGreaterThan(2);
+    expect(boards.slice(0, -1).filter((b) => !open(b))).toEqual([]);
+    expect(open(board)).toBe(false);
+    expect(board.budget).toBeDefined();
+    expect(boards[boards.length - 2].budget).toBeUndefined();
+    expect(status(boards[boards.length - 2], 'money')).toMatchObject({ state: 'working', note: 'Adding up what was priced.' });
+  });
+
   it('survives a screen that has gone away', async () => {
     const gone = () => { throw new Error('closed'); };
     expect((await done(args, deps([job('sights', sights())], { onBoard: gone, onStep: gone }))).board.sights).toHaveLength(3);

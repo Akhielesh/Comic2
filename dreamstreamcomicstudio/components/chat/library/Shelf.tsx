@@ -1,10 +1,11 @@
 // The Library's Books and Documents: covers with how far the reading got, one quiet line on the room they take, and
 // everything else behind each item's menu.
 import React, { useState } from 'react';
-import { BookOpen, BookText, Download, FileText, Info, MessageSquare, MoreHorizontal, Plus, SearchX, Trash2 } from 'lucide-react';
+import { BookOpen, BookText, CloudOff, Download, FileText, Info, MessageSquare, MoreHorizontal, Plus, SearchX, Trash2 } from 'lucide-react';
 import type { LibraryDoc, LibraryShelf } from '../../../shared/library/types';
 import { sizeWords, storedSizeWords } from '../../../shared/library/words';
 import { formatModified } from '../../../services/chatLibrary';
+import { library } from '../../../services/library/store';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
 import { EmptyState } from '../../ds/EmptyState';
@@ -64,6 +65,18 @@ const EMPTY: Record<LibraryShelf, { title: string; description: string }> = {
   document: { title: 'No documents yet', description: 'Papers, handouts and notes you want to keep, ready to read and to use in any chat.' }
 };
 
+/** The account did not answer: what stands here is what this device last had. */
+export const BehindNote: React.FC = () => (
+  <p role="status" className={cn('m-0 mb-3 flex flex-wrap items-center gap-x-2 text-[13px] leading-5', MUTED)}>
+    Your account could not be reached. This is what this device last had; opened files still open.
+    <Button size="sm" variant="link" className="px-0" onClick={() => void library.refresh()}>Try again</Button>
+  </p>
+);
+/** The same on a device that never had anything of it: nobody knows that nothing is kept, so it is not said. */
+export const Unreached: React.FC = () => (
+  <EmptyState as="h2" icon={<CloudOff />} title="Your account could not be reached" description="The books and documents you keep in it are not on this device yet, so they cannot be shown." action={{ label: 'Try again', variant: 'outline', onClick: () => void library.refresh() }} />
+);
+
 export const Shelf: React.FC<{ shelf: ShelfHandle; which: LibraryShelf; query: string; layout: 'grid' | 'list'; onClearQuery: () => void }> = ({ shelf, which, query, layout, onClearQuery }) => {
   const [sort, setSort] = useState<ShelfSort>(() => {
     try {
@@ -95,14 +108,13 @@ export const Shelf: React.FC<{ shelf: ShelfHandle; which: LibraryShelf; query: s
           {SHELF_SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </Select>
       ) : null}
-      <Button size="sm" variant="ghost" className={cn('-me-1 ms-auto px-1.5 font-normal tabular-nums', MUTED)} onClick={shelf.storage} aria-label={`Storage: ${usedWords(state)}`}>{sizeWords(state.usage.usedBytes)} of {sizeWords(state.usage.limitBytes)}</Button>
+      {/* How much is used only the account knows: until it has answered once there is no number to show. */}
+      {state.behind && !state.readAt ? null : <Button size="sm" variant="ghost" className={cn('-me-1 ms-auto px-1.5 font-normal tabular-nums', MUTED)} onClick={shelf.storage} aria-label={`Storage: ${usedWords(state)}`}>{sizeWords(state.usage.usedBytes)} of {sizeWords(state.usage.limitBytes)}</Button>}
     </div>
   );
   const notes = (
     <>
-      {state.behind ? (
-        <p role="status" className={cn('m-0 mb-3 text-[13px] leading-5', MUTED)}>Your account could not be reached. This is what this device last had; opened files still open.</p>
-      ) : null}
+      {state.behind && state.docs.length ? <BehindNote /> : null}
       {state.fromBefore ? (
         <p role="status" className={cn('m-0 mb-3 flex flex-wrap items-center gap-x-2 text-[13px] leading-5', MUTED)}>
           {state.fromBefore === 1 ? 'One item was' : `${state.fromBefore} items were`} kept on this device before you signed in.
@@ -120,6 +132,7 @@ export const Shelf: React.FC<{ shelf: ShelfHandle; which: LibraryShelf; query: s
       </div>
     );
   }
+  if (state.behind && !state.docs.length) return <>{notes}<Unreached /></>;
   if (!all.length) {
     return (
       <>

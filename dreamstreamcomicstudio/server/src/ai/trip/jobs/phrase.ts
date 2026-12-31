@@ -171,8 +171,26 @@ const cardPlace = (brief: TripBrief): { place: TripPlace; language: NonNullable<
   return null;
 };
 
+/** The other languages of the trip, each with the first town that reads it. A board carries one card. */
+const otherLanguages = (brief: TripBrief): { place: TripPlace; name: string; lang: string }[] => {
+  const seen = new Set([cardPlace(brief)?.language.name, 'English']);
+  return brief.stops.flatMap((place) => {
+    const at = languageOf(place);
+    if (!at || seen.has(at.name)) return [];
+    seen.add(at.name);
+    return [{ place, name: at.name, lang: at.lang }];
+  });
+};
+
 const clean = (reply: string | null | undefined): string =>
   (reply ?? '').replace(/^```\w*|```$/gm, '').replace(/\s+/g, ' ').trim().replace(/^["“«「](.*)["”»」]$/, '$1').trim();
+
+/** Is most of it in the letters people there read? */
+const inScript = (text: string, latin: boolean): boolean => {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  const inLatin = letters.filter((c) => /\p{Script=Latin}/u.test(c)).length;
+  return latin ? inLatin > letters.length / 2 : inLatin < letters.length / 2;
+};
 
 /** Translate, translate back, compare. Null when a rule was lost. */
 export const waiterCard = async (ask: NonNullable<TripEnv['ask']>, words: DietWords, language: { lang: string; name: string; latin: boolean }, country: string): Promise<TripPhraseCard | null> => {
@@ -183,8 +201,8 @@ export const waiterCard = async (ask: NonNullable<TripEnv['ask']>, words: DietWo
       500
     )
   );
-  // An answer in the wrong script, or the English itself, is no translation.
-  if (text.length < 10 || text.length > 700 || text.toLowerCase() === words.text.toLowerCase() || (!language.latin && !/[^\u0000-\u024f\u2000-\u206f]/.test(text))) return null;
+  // An answer in the wrong script, or the English itself, is no translation. Translated back it would read just as well.
+  if (text.length < 10 || text.length > 700 || text.toLowerCase() === words.text.toLowerCase() || !inScript(text, language.latin)) return null;
   // Asked on its own, so the answer can only come from the card.
   const back = clean(await ask('You translate into English, word for word. Reply with the translation only. Keep every mistake: do not repair or complete the text.', text, 400));
   return keepsRules(back, words) ? { language: language.name, lang: language.lang, text, means: words.text, machine: true } : null;
@@ -197,23 +215,25 @@ export const phraseJob: TripJob = {
   section: 'food',
   step: 'trip_phrase',
   ms: 15_000,
-  key: (brief) => ['phrase', languageOf(cardPlace(brief)?.place ?? {})?.lang ?? '', dietWords(brief)?.text ?? '', dietWords(brief)?.left.join('|') ?? brief.dietNote ?? ''].join('|'),
+  key: (brief) => ['phrase', languageOf(cardPlace(brief)?.place ?? {})?.lang ?? '', dietWords(brief)?.text ?? '', dietWords(brief)?.left.join('|') ?? brief.dietNote ?? '', ...otherLanguages(brief).map((o) => `${o.lang}@${o.place.key}`)].join('|'),
   run: async (env) => {
     const words = dietWords(env.brief);
     if (!words && !hasFoodRule(env.brief)) return done('No diet was given, so no card is needed');
     const at = cardPlace(env.brief);
     if (!at) return done('No card for the waiter: English is read there, or the language changes from town to town');
     const { language, place } = at;
-    const translate = (text: string, label: string) => ({
+    const translate = (text: string, label: string, lang = language.lang) => ({
       label, provider: 'Google Translate',
-      template: `https://translate.google.com/?sl=en&tl=${encodeURIComponent(language.lang.startsWith('zh') ? language.lang : language.lang.split('-')[0])}&text=${encodeURIComponent(text)}&op=translate`
+      template: `https://translate.google.com/?sl=en&tl=${encodeURIComponent(lang.startsWith('zh') ? lang : lang.split('-')[0])}&text=${encodeURIComponent(text)}&op=translate`
     });
-    const gap = (key: string, text: string, link: TripLink): TripGap => ({ key, section: 'food', placeKey: place.key, text, links: [link] });
+    const gap = (key: string, text: string, link: TripLink, where = place): TripGap => ({ key, section: 'food', placeKey: where.key, text, links: [link] });
     // A rule without a safe word is never left out in silence: a card that looks complete is the dangerous one.
     const left = words ? words.left : [(env.brief.dietNote ?? '').trim()];
     const beside = left.length
       ? [gap('phrase-left', `${words ? 'The card for the waiter does not say' : 'There is no card for the waiter, because nobody here can check a translation of'} ${left.map((t) => `"${t.slice(0, 80)}"`).join(' or ')}. Tell the kitchen yourself.`, translate(left.join('. '), `Your words in ${language.name}`))]
       : [];
+    // Whoever holds out the Japanese card in Seoul believes they were understood.
+    if (words) for (const o of otherLanguages(env.brief)) beside.push(gap(`phrase-${o.lang}`, `There is no card for the waiter in ${o.name}: a board makes only one, in ${language.name}.`, translate(words.text, `Your diet in ${o.name}`, o.lang), o.place));
     if (!words) return done('No card for the waiter: their own words could not be put on one safely', { gaps: beside });
     const card = env.ask ? await waiterCard(env.ask, words, language, place.country ?? place.name).catch(() => null) : null;
     if (card) return done(`Wrote a card for the waiter in ${language.name}`, { phrase: card, ...(beside.length ? { gaps: beside } : {}) });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { sampleTripBoard } from '../../../shared/trip/sample';
-import { addMonths, longestFrom, railEvents, railMonths, railWeeks, rainWords, stayWords, stretchTo, wetWords } from './railModel';
+import { tripView } from '../../../shared/trip/when';
+import { sinceThen } from './compareWords';
+import { addMonths, fareNote, longestFrom, railEvents, railMonths, railWeeks, rainWords, stayWords, stretchTo, wetWords } from './railModel';
 
 describe('the days of the rail', () => {
   it('writes a stay inside a month, across two and across a new year', () => {
@@ -21,6 +23,28 @@ describe('the days of the rail', () => {
     expect(longestFrom(brief, '2027-10-25')).toBe(6);
     expect(stretchTo(brief, { start: '2027-10-25', nights: 3 }, 40)).toEqual({ start: '2027-10-25', nights: 6 });
     expect(stretchTo(brief, { start: '2027-05-10', nights: 3 }, 400).nights).toBe(60);
+  });
+});
+
+describe('the fare of these very days beside that of the month', () => {
+  const board = sampleTripBoard();
+  board.monthPrices = board.monthPrices.map((p) => (p.what === 'flight' ? { ...p, low: 950, high: 1200 } : p));
+  const on = (start: string, nights = 6) => tripView(board, { start, nights });
+  it('leads whether the month costs more or less, and only on the days it was read for', () => {
+    expect(fareNote(on('2027-06-28'), 6)).toBe('live price. All of June from $950, reported');
+    // A cheaper day of the month is no fare of theirs: "from $700" over a total that counts $890 would be two stories.
+    const cheap = tripView({ ...board, monthPrices: board.monthPrices.map((p) => ({ ...p, low: 700 })) }, { start: '2027-06-28', nights: 6 });
+    expect(cheap.fare!.low).toBe(890);
+    expect(fareNote(cheap, 6)).toBe('live price. All of June from $700, reported');
+    for (const other of [on('2027-06-29'), on('2027-06-28', 8)]) {
+      expect(other.fare).toBe(other.flight);
+      expect(fareNote(other, 6)).toBe('reported');
+    }
+  });
+  it('is what another date is measured against', () => {
+    const [then, now] = [on('2027-06-28'), on('2027-07-05')];
+    // The month costs the same in both; the fare of those days was $60 lower.
+    expect(sinceThen(board, then, now, 'C').flight).toBe('about $60 more');
   });
 });
 
@@ -56,5 +80,6 @@ describe('rain in words', () => {
   it('says what it comes to on their days, and never a promise of none', () => {
     expect(wetWords(2, 7)).toBe('about 2 of your 7 days');
     expect(wetWords(0, 3)).toBe('likely dry');
+    expect(wetWords(2, 4, 'Lisbon')).toBe('about 2 of 4 days in Lisbon');
   });
 });

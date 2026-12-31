@@ -391,7 +391,31 @@ export const pushSession = (s: ChatSession, onJoined?: (joined: ChatSession) => 
 };
 export const pushProject = (p: ChatProject): Promise<void> => push({ kind: 'project', id: p.id, data: p, updatedAt: p.updatedAt });
 
-export const removeRemote = async (kind: 'session' | 'project', id: string, owner?: string | null): Promise<void> => {
+/** Rows being taken out of the account right now: one that is brought back waits for it. */
+const removals = new Map<string, Promise<void>>();
+
+export const removeRemote = (kind: 'session' | 'project', id: string, owner?: string | null): Promise<void> => {
+  const run = takeOut(kind, id, owner);
+  const key = keyFor(kind, id);
+  const settled = run.catch(() => undefined).then(() => {
+    if (removals.get(key) === settled) removals.delete(key);
+  });
+  removals.set(key, settled);
+  return run;
+};
+
+/**
+ * A row this page took out may go up again (Undo). Resolves when nothing on its way to the account can take it out any
+ * more, so the caller sends it after that.
+ */
+export const allowBack = async (kind: 'session' | 'project', id: string, owner?: string | null): Promise<void> => {
+  const key = keyFor(kind, id);
+  removedHere.delete(key);
+  if (owner) patchSyncBase(owner, key, null);
+  await removals.get(key);
+};
+
+const takeOut = async (kind: 'session' | 'project', id: string, owner?: string | null): Promise<void> => {
   removedHere.add(keyFor(kind, id));
   if (owner) patchSyncBase(owner, keyFor(kind, id), REMOVED_HERE);
   // A save still waiting to go up would bring the row back after the delete.

@@ -48,7 +48,7 @@ vi.mock('../../services/supabase', async () => {
 // The conversation view: it remembers, in its own state, which chat it was first shown for and what was typed in it
 // (as the real view keeps its title editor and composer state).
 vi.mock('./ChatConversation', () => ({
-  ChatConversation: (props: { session: ChatSession; onToggleSidebar: () => void }) => {
+  ChatConversation: (props: { session: ChatSession; onToggleSidebar: () => void; typeHere?: boolean; onTypeHereDone?: () => void }) => {
     const [firstShown] = React.useState(props.session.id);
     const [typed, setTyped] = React.useState('');
     return (
@@ -56,6 +56,7 @@ vi.mock('./ChatConversation', () => ({
         <button onClick={props.onToggleSidebar}>toggle sidebar</button>
         <p data-testid="showing">{props.session.id}</p>
         <p data-testid="first-shown">{firstShown}</p>
+        {props.typeHere ? <button onClick={props.onTypeHereDone}>types here</button> : null}
         <input aria-label="local draft" value={typed} onChange={(e) => setTyped(e.target.value)} />
       </div>
     );
@@ -67,6 +68,7 @@ vi.stubGlobal('indexedDB', idb);
 afterAll(() => vi.unstubAllGlobals());
 
 import { AIChatPlatform } from './AIChatPlatform';
+import { dismissToast, ToastHost } from '../ds/Toast';
 import { createEmptySession, listChatSessions, saveChatSession, setChatSessionUser } from '../../services/chatStorage';
 import { __resetChatStreamsForTests } from '../../services/chatStreams';
 import { setLocalOwner } from '../../services/localOwner';
@@ -122,6 +124,65 @@ describe('switching chats', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(readComposerDraft({ owner: U, surface: 'chat', id: 'chat-b' }).text).toBe(''));
   });
+
+  it('Undo brings a deleted chat back with its words and what was being written in it', async () => {
+    // Ids of their own: a deleted id stays deleted for the whole page, so for the tests after this one too.
+    await saveChatSession(chat('undo-1', 'Night train', 3_000));
+    render(<><AIChatPlatform onBack={() => {}} projects={[]} /><ToastHost /></>);
+    await waitFor(() => expect(showing()).toBe('undo-1'));
+    typeInChat('undo-1', 'half a question');
+    openSidebar();
+    fireEvent.click(screen.getByRole('button', { name: /options for night train/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(showing()).toBe('chat-a'));
+    await settle();
+    expect((await listChatSessions()).map((s) => s.id)).toEqual(expect.not.arrayContaining(['undo-1']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(showing()).toBe('undo-1'));
+    await settle();
+    expect(screen.getByRole('button', { name: /options for night train/i })).toBeInTheDocument();
+    expect((await listChatSessions()).find((s) => s.id === 'undo-1')?.turns.map((t) => t.content)).toEqual(['Night train']);
+    expect(readComposerDraft({ owner: U, surface: 'chat', id: 'undo-1' }).text).toBe('half a question');
+    act(() => dismissToast());
+  });
+
+  it('Undo of the last chat takes the empty one that stood in for it away again', async () => {
+    idb.reset();
+    await listChatSessions();
+    await saveChatSession(chat('chat-only', 'The only one', 3_000));
+    render(<><AIChatPlatform onBack={() => {}} projects={[]} /><ToastHost /></>);
+    await waitFor(() => expect(showing()).toBe('chat-only'));
+    openSidebar();
+    fireEvent.click(screen.getByRole('button', { name: /options for the only one/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(showing()).not.toBe('chat-only'));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(showing()).toBe('chat-only'));
+    await settle();
+    expect((await listChatSessions()).map((s) => s.id)).toEqual(['chat-only']);
+    act(() => dismissToast());
+  });
+
+  it('Undo brings a deleted project back with its chats in it', async () => {
+    const { createChatProject, listChatProjects, saveChatProject } = await import('../../services/chatStorage');
+    const project = { ...createChatProject('Holidays', 'folder', 'blue'), id: 'project-1' };
+    await saveChatProject(project);
+    await saveChatSession({ ...chat('chat-c', 'Packing list', 3_000), projectId: 'project-1' });
+    render(<><AIChatPlatform onBack={() => {}} projects={[]} /><ToastHost /></>);
+    await waitFor(() => expect(showing()).toBe('chat-c'));
+    openSidebar();
+    fireEvent.click(await screen.findByRole('button', { name: /options for.*holidays|holidays.*options/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await settle();
+    expect(await listChatProjects()).toEqual([]);
+    expect(screen.getByText('Holidays. Its chat is still in your list.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await settle();
+    expect((await listChatProjects()).map((p) => p.name)).toEqual(['Holidays']);
+    expect((await listChatSessions()).find((s) => s.id === 'chat-c')?.projectId).toBe('project-1');
+    act(() => dismissToast());
+  });
 });
 
 /** What the person types in a chat's box (the real box writes the same draft: ChatComposer.drafts.test.tsx). */
@@ -136,6 +197,28 @@ const typeInChat = (id: string, text: string) => {
 const showing = () => screen.getByTestId('showing').textContent ?? '';
 /** Long enough for the background sync (a no-op signed out here) to merge the stored chats into the open list. */
 const settle = () => act(async () => new Promise<void>((r) => setTimeout(r, 50)));
+
+describe('New chat', () => {
+  it('hands the keyboard to the new chat’s box, each time it is pressed, and to no chat that is only opened', async () => {
+    render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await waitFor(() => expect(showing()).toBe('chat-a'));
+    expect(screen.queryByText('types here')).toBeNull();
+    // The list floats at this width: choosing something closes it.
+    const press = () => {
+      openSidebar();
+      fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0]);
+    };
+    press();
+    fireEvent.click(await screen.findByText('types here'));
+    expect(screen.queryByText('types here')).toBeNull();
+    press(); // the same empty chat
+    fireEvent.click(await screen.findByText('types here'));
+    openSidebar();
+    await act(async () => pick('Trip to Lisbon'));
+    await waitFor(() => expect(showing()).toBe('chat-a'));
+    expect(screen.queryByText('types here')).toBeNull();
+  });
+});
 
 describe('a new chat’s draft', () => {
   it('comes back with its chat after a visit elsewhere and after a reload (a new chat is not stored before its first message)', async () => {

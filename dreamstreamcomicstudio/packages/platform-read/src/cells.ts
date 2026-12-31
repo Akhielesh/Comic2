@@ -447,7 +447,8 @@ export class SheetCells {
     if (part) {
       const end = part.at[row - part.from + 1];
       for (let i = part.at[row - part.from]; i < end; i += 1) {
-        if (part.kinds[i] === KIND.empty) continue;
+        // A formula the file holds no result for is shown as it is written, so it has something in it.
+        if (part.kinds[i] === KIND.empty && !part.computed?.[i]) continue;
         if (part.columns[i] < column) before = part.columns[i];
         else if (part.columns[i] > column) {
           after = part.columns[i];

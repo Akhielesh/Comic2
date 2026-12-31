@@ -54,6 +54,15 @@ describe('the extract keeps what a person would hate to repeat', () => {
     expect(text).not.toContain('room 100 ');
   });
 
+  it('a long message cut in the middle leaves no marker, no half sentence and no half figure', () => {
+    const log = Array.from({ length: 400 }, (_, i) => `I need station ${i + 2000} to write ${i + 7000} readings a day.`).join(' ');
+    const cut = cutMiddle(log, 9_000);
+    const said = sentencesOf(cut);
+    expect(said.length).toBeGreaterThan(100);
+    for (const line of said) expect(line).toMatch(/^I need station 2\d{3} to write 7\d{3} readings a day\.$/);
+    expect(extractSummary([{ role: 'user', text: cut }])).not.toMatch(/left out/);
+  });
+
   it('works without English: figures, links and names carry a sentence', () => {
     const text = extractSummary([
       { role: 'user', text: 'Wir treffen Frau Keller am 12.05.2027 um 9:30 Uhr, siehe https://termin.example.de/keller. Danke dir sehr herzlich.' },
