@@ -102,8 +102,6 @@ export interface PageStep {
   line: string;
   /** The one step it leads with; none while the page is being drawn. */
   step?: { label: string; does: PageStepDoes };
-  /** The page after this one in the comic; none on the last page. */
-  nextPageId?: string;
 }
 
 /** A page that wants a look before it is read (it is picked first on a run's result). */
@@ -140,9 +138,7 @@ function offPlanAnswered(doc: ComicDoc, page: Page): boolean {
  * until the person has answered it.
  */
 export function pageStepOf(doc: ComicDoc, page: Page, opts: { offPlan?: boolean } = {}): PageStep {
-  const at = doc.pages.findIndex((p) => p.id === page.id);
-  const next = at >= 0 ? doc.pages[at + 1] : undefined;
-  const base = { pageId: page.id, n: page.n, ...(next ? { nextPageId: next.id } : {}) };
+  const base = { pageId: page.id, n: page.n };
   const open: PageStepDoes = { type: 'open_page' };
   const { status, asset } = page.render;
   if (status === 'queued' || status === 'rendering') return { ...base, kind: 'drawing', line: `Page ${page.n} is being drawn.` };

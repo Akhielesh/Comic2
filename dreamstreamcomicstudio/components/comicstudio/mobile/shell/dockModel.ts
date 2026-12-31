@@ -15,6 +15,7 @@
 import type { ComicDoc, Msg } from '../../../../shared/comic/doc';
 import { needsYouOf } from '../../../../shared/comic/attention';
 import { sourceTailOf } from '../../../../shared/comic/voice';
+import { offerWaits } from '../../../../shared/comic/workPlan';
 import { activityLineLabel, type LiveLineSource } from '../../conversation/ActivityLine';
 import type { ComicStudioController } from '../../useStudio';
 
@@ -101,8 +102,10 @@ export const lastDirectorSentence = (doc: Pick<ComicDoc, 'conversation'> | null 
 /** What the dock shows right now. */
 export const dockViewOf = (studio: DockSource): DockView => {
   const queued = Array.isArray(studio.queue) ? studio.queue.length : 0;
-  // While the pages are being written the Book card has nothing to approve: the live line says what happens.
-  if (needsYouOf(studio.doc)?.why === 'approval' && !(studio.writingPages && studio.doc?.gate?.status !== 'open')) return { kind: 'held', line: DOCK_HELD_LINE, queued };
+  // While the Book card itself waits (for the pages, a picture, a look) it has nothing to approve: the live line, or the
+  // Director's last words, say what happens.
+  const nothingYet = !!studio.doc && studio.doc.gate?.status !== 'open' && !!offerWaits(studio.doc, { planning: !!studio.writingPages });
+  if (needsYouOf(studio.doc)?.why === 'approval' && !nothingYet) return { kind: 'held', line: DOCK_HELD_LINE, queued };
   const live = activityLineLabel(studio);
   if (live || studio.messageBusy || studio.cancelling) {
     const line = live?.label ?? (studio.messageBusy ? 'Thinking…' : 'Working…');

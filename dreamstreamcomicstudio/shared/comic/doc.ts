@@ -1475,7 +1475,7 @@ export interface Cover {
   kicker?: string;
   /** "No. 2", "Vol. 1" on a disc in a corner (≤ 12). */
   badge?: CoverBadge;
-  /** Where a cover cut from the book came from ("From a picture in the book"). Private: never in a snapshot. */
+  /** Where a cover cut from the book came from ("Use a page's picture"). Private: never in a snapshot. */
   source?: CoverSource;
   /** Who made it and when, one line as the person wants it printed ("Maya · March 2027", ≤ 60). Drawn in type like the
    *  kicker, over any cover; never in a drawing prompt or a spec hash. Not in a shared copy of a child's comic. */

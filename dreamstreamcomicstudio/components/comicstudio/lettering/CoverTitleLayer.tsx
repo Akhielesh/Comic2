@@ -109,6 +109,7 @@ export const CoverTitleLayer: React.FC<CoverTitleLayerProps> = ({ doc, aspect })
       data-testid="cover-title"
       viewBox={`0 0 1000 ${H}`}
       preserveAspectRatio="none"
+      textRendering="geometricPrecision" // see LetteringSvg
       className="pointer-events-none absolute inset-0 z-[2] h-full w-full select-none"
       role="img"
       aria-label={label}

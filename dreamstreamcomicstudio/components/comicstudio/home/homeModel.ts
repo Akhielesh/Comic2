@@ -409,10 +409,10 @@ export function orderMyComics<T extends Project>(
 export type StageFilter = ComicStage | 'published';
 export const STAGE_FILTERS: readonly StageFilter[] = [...COMIC_STAGES, 'published'];
 
-/** Whether a comic's saved stage is the one asked for. A comic without a saved stage never matches (no guess). */
+/** Whether a comic stands at the stage asked for, as its card says it. A comic without a saved stage never matches (no guess). */
 export function matchesStageFilter(facts: StageFacts | null | undefined, filter: StageFilter): boolean {
   if (!facts) return false;
   const complete = facts.done.length === COMIC_STAGES.length;
   if (filter === 'published') return complete;
-  return !complete && facts.stage === filter;
+  return !complete && stageView(facts).stage === filter;
 }

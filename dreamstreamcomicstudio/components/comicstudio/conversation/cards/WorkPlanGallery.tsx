@@ -42,7 +42,7 @@ const cardFor = (p: WorkPlan, closed?: WorkPlanCardData['closed']): WorkPlanCard
   ...(closed ? { closed } : {})
 });
 
-type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage'>;
+type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage' | 'setTab'>;
 const studioFor = (workPlan: WorkPlan | undefined, who: 'own-key' | 'allowance' | 'young', doc: Partial<ComicDoc> = {}): Studio =>
   ({
     doc: { ...createEmptyDoc(`gl_${workPlan?.id ?? 'none'}`, 'A small comic', 1), ...doc, workPlan } as ComicDoc,
@@ -50,6 +50,7 @@ const studioFor = (workPlan: WorkPlan | undefined, who: 'own-key' | 'allowance' 
     patch: async () => undefined,
     undo: () => undefined,
     openPage: () => undefined,
+    setTab: () => undefined,
     canUndo: false,
     urlFor: () => undefined,
     byok: who === 'own-key',

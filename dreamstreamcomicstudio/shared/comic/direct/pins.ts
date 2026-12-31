@@ -17,15 +17,14 @@
 // Coordinates are fractions of the page's drawing (0..1, origin top-left); a pin's radius is a fraction of the page's
 // longer side, so a circle stays round on any page shape.
 
-import { newId, normalizePagePins, PIN_LIMITS, pinText, type Box, type ComicDoc, type GuideRef, type Page, type PagePin, type VersionOrigin } from '../doc.js';
+import { newId, normalizePagePins, PIN_LIMITS, pinText, type Box, type ComicDoc, type GuideRef, type Page, type PagePin } from '../doc.js';
 import { canServeToOwner } from '../safety.js';
 import type { DocOp } from '../ops.js';
 import { panelAtPoint, panelBoxesFor } from '../pageGeometry.js';
+import { pinOnDrawing, pinsOf, sayingPins } from './waiting.js';
 
 export { PIN_LIMITS, pinText };
-
-/** The page's pins as stored (none: []). */
-export const pinsOf = (page: Pick<Page, 'pins'> | null | undefined): PagePin[] => page?.pins ?? [];
+export { pinOnDrawing, pinsOf, sayingPins };
 
 /** The pin's radius (a fraction of the page's longer side). */
 export const pinRadius = (pin: Pick<PagePin, 'r'>): number => pin.r ?? PIN_LIMITS.defaultR;
@@ -63,25 +62,6 @@ export const panelIdAt = (doc: Pick<ComicDoc, 'format'>, page: Page, x: number, 
 
 /** 1-based number of a pin on its page (the order it was dropped in), or 0. */
 export const pinNumber = (page: Pick<Page, 'pins'>, pinId: string): number => pinsOf(page).findIndex((p) => p.id === pinId) + 1;
-
-/**
- * The pin points at the drawing on the page now: the one it was placed on, or an edit of it (a panel fix or a page edit
- * changes only part of it; its version names the drawing it was made from). A fresh drawing, another take or an earlier
- * version leaves it on an earlier drawing. A pin with no record of its drawing is taken as current.
- */
-export const pinOnDrawing = (page: Partial<Pick<Page, 'render'>>, pin: Pick<PagePin, 'on'>): boolean => {
-  const r = page.render;
-  if (!pin.on || !r) return true;
-  let cur: { path?: string; origin?: VersionOrigin; parentPath?: string } | undefined = { path: r.asset?.path, origin: r.origin, parentPath: r.parentPath };
-  for (let i = 0; cur && i < 32; i += 1) {
-    if (cur.path === pin.on) return true;
-    if (cur.origin !== 'edit' || !cur.parentPath || cur.parentPath === cur.path) return false;
-    const parent: string = cur.parentPath;
-    const v = r.history.find((h) => h.path === parent);
-    cur = v ? { path: v.path, origin: v.origin, parentPath: v.parentPath } : { path: parent };
-  }
-  return false;
-};
 
 /** What a pin on an earlier drawing says (the composer, the editor's count, its label). */
 export const PIN_EARLIER = 'Placed on an earlier drawing of this page';
@@ -190,10 +170,6 @@ export function pinsLandedOps(page: Page, pinIds: readonly string[]): DocOp[] {
   const drop = (page.guides ?? []).filter((g) => g.guide !== 'pose' && !keep.has(g.path));
   return [pinsOp(page, next), ...drop.map((g): DocOp => ({ op: 'ref_remove', owner: { kind: 'page', id: page.id }, path: g.path }))];
 }
-
-/** Pins that can be sent: with words (a pin nobody said anything for never is) and on the drawing on the page now. */
-export const sayingPins = (page: Pick<Page, 'pins' | 'render'>, pinIds?: readonly string[]): PagePin[] =>
-  pinsOf(page).filter((p) => !!p.text && (!pinIds || pinIds.includes(p.id)) && pinOnDrawing(page, p));
 
 /** One numbered spot to outline on the page (the server's outlineSpots draws these). */
 export interface Spot {

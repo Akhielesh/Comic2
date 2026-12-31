@@ -1,6 +1,6 @@
 // Feature actions "release" (PUB-1; docs/features/publishing-releases.md). Free, software only, never a model call:
 //
-//   cover_from_page {pageId, box}   "From a picture in the book · Free": a part of a drawn page becomes the cover. The box
+//   cover_from_page {pageId, box}   "Use a page's picture · Free": a part of a drawn page becomes the cover. The box
 //                                   is fitted to the cover's shape (the book's page shape), cut with sharp into a NEW image
 //                                   in the comic's art lane (source 'derived', so it publishes like drawn art and is
 //                                   image-checked by the publish gate like any cover), and set as the cover through the

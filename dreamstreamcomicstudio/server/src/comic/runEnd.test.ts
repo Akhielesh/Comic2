@@ -361,7 +361,7 @@ describe('the look run', () => {
     const { session, ctx } = setup();
     await tap(ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Heavy blacks' }, { name: 'Pastel', spec: 'Soft washes' }] });
     const last = at(conv(session), -1);
-    expect(last.text).toMatch(/^Here are 2 looks\. Tap the one you like\. That cost \$0\.\d\d\.$/);
+    expect(last.text).toMatch(/^Here are 2 looks\. That cost \$0\.\d\d\.$/);
     expect(last.cards!.map((c) => c.type)).toEqual(['style_choice']);
   });
 });

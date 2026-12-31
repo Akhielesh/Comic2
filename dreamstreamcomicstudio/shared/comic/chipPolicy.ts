@@ -1,12 +1,14 @@
 // How many next-step chips a reply offers, and when it offers none (docs/features/simple-creation.md § Chips).
 // Chips never stack under an open question, an open Approve or a plan of work waiting for its Approve: the card is the
 // one thing to answer. What stays beside a card: "What would you change?" beside an Approve (free, it asks), "Read the
-// pages" just written, or page 1 in four looks in its place while no look was chosen, the way back to the plan these pages
+// pages" just written, or page 1 in four looks in its place while no look was chosen (never beside the approval that asks
+// exactly that: Read the pages keeps the seat), the way back to the plan these pages
 // replaced (comic-studio-v4.md § Writing again), and the person's own notes the Director never read (nothing they wrote is
 // dropped without a way to send it). Otherwise a reply offers one main step and one quiet
 // other, in every voice; a quiet "Make another" and those notes never count toward the cap. Pure; the server runs a
 // reply's suggestions through it and the client runs whatever it would show.
 
+import { sayingPins } from './direct/waiting.js';
 import { isPageStale, type AssetRef, type Card, type ComicDoc, type NextStep, type Page } from './doc.js';
 import { looksWaiting } from './keptLook.js';
 import { pageReason, type PageReason } from './pageStep.js';
@@ -81,27 +83,48 @@ const isReviewStep = (s: NextStep): boolean => (s.say ?? s.label) === REVIEW_MY_
 /** "See page 1 in 4 looks": the page itself in several looks, with its price (a tap opens the approval). Trying a look that
  *  failed again names its own directions, and is another step. */
 const isPageLooksStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'render_style_options' && !!s.action.pageId && (s.action.presetIds?.length ?? 0) > 1;
+/** "Make the cover": the book has none yet (jobs.ts nextStepsFor). */
+export const MAKE_THE_COVER = 'Make the cover';
 /** "Draw the cover again": the cover shows the old title, look or clothes (jobs.ts nextStepsFor). */
 export const DRAW_COVER_AGAIN = 'Draw the cover again';
-/** "Redraw the changed pages": pages changed since they were drawn; some held back, it says how many it draws. */
+/** "Redraw the changed pages": pages changed since they were drawn. One alone goes by its number ("Redraw page 2"), and with
+ *  some held back it says how many it draws. */
 export const REDRAW_CHANGED = 'Redraw the changed pages';
+/** The same, where part of it can be drawn again on its own: the pages open, and each change has its own price there. */
+export const SEE_WHAT_CHANGED: NextStep = { label: 'See what changed', client: { type: 'open_tab', tab: 'pages' } };
+const isSeeChangedStep = (s: NextStep): boolean => s.label === SEE_WHAT_CHANGED.label && opensPages(s);
 /**
- * One of those two whose reason is gone (an Undo, or drawn another way since): an older reply offers it no more, and a
+ * One of those whose reason is gone (an Undo, or drawn another way since): an older reply offers it no more, and a
  * tap never pays for a picture that is right. "Try again" after a drawing asks for another take, and stays.
  */
 const isDrawnSince = (s: NextStep | null | undefined, doc: ChipDocView): boolean => {
   const { pages, cover } = doc ?? {};
-  if (!s?.action || !pages || !cover) return false;
+  if (!s || !pages || !cover) return false;
   try {
+    // A spot pinned on a page waits there too, though it puts nothing out of date.
+    if (isSeeChangedStep(s)) return pages.length > 0 && !pages.some((p) => isPageStale(doc as ComicDoc, p) || sayingPins(p).length > 0);
+    if (!s.action) return false;
+    // Changed pages come first: a cover drawn before them may be out of date at once, and paid for twice.
+    if (s.action.type === 'render_cover' && (s.label === MAKE_THE_COVER || s.label === DRAW_COVER_AGAIN) && pages.some((p) => isPageStale(doc as ComicDoc, p))) return true;
     if (s.label === DRAW_COVER_AGAIN) return s.action.type === 'render_cover' && cover.render.status === 'ready' && !coverOutOfDate(doc as ComicDoc);
-    if (s.action.type !== 'render_pages' || s.action.pageIds || s.action.force || !(s.label === REDRAW_CHANGED || /^Redraw \d+ pages? \(/.test(s.label))) return false;
-    return pages.length > 0 && pages.every((p) => p.render.status === 'ready' && !isPageStale(doc as ComicDoc, p));
+    if (s.action.type !== 'render_pages' || s.action.pageIds || s.action.force || !(s.label === REDRAW_CHANGED || /^Redraw (?:page \d+$|\d+ pages(?: \(|$)|1 page \()/.test(s.label))) return false;
+    // It draws whatever waits when it is tapped: the one that names a page goes as soon as that is not exactly that page.
+    const waiting = pages.filter((p) => p.panels.length > 0 && (p.render.status !== 'ready' || isPageStale(doc as ComicDoc, p)));
+    const named = /^Redraw page (\d+)$/.exec(s.label);
+    return named ? waiting.length !== 1 || waiting[0].n !== Number(named[1]) : pages.length > 0 && !waiting.length;
   } catch {
     return false;
   }
 };
 /** The person has chosen a look: page 1 in four looks is not offered any more, also not by an older reply. */
 const lookChosen = (doc: ChipDocView): boolean => !!doc?.style && (doc.style.chosen === true || doc.style.status === 'locked');
+/** The approval that is open now already asks for this page in several looks: the chip would only ask the same again. */
+const looksAsked = (s: NextStep | null | undefined, doc: ChipDocView): boolean => {
+  if (doc?.gate?.status !== 'open' || !isPageLooksStep(s)) return false;
+  const asked = doc.gate.action;
+  const page = s?.action?.type === 'render_style_options' ? s.action.pageId : undefined;
+  return asked?.type === 'render_style_options' && !!page && asked.pageId === page;
+};
 
 /** "Keep it": the picture just drawn again stays. The chat answers it on this device (nothing is sent, nothing is spent)
  *  and shows the comic's own next step; an app that does not know it sends the words. */
@@ -137,7 +160,7 @@ export const chipPolicy = <T>(offered: readonly T[], input: ChipPolicyInput<T>):
   if (!Array.isArray(offered) || !offered.length) return [];
   const stepOf = input.stepOf ?? asStep;
   const chosen = lookChosen(input.doc);
-  const chips = offered.filter((c) => !(chosen && isPageLooksStep(stepOf(c))) && !isDrawnSince(stepOf(c), input.doc));
+  const chips = offered.filter((c) => !(chosen && isPageLooksStep(stepOf(c))) && !looksAsked(stepOf(c), input.doc) && !isDrawnSince(stepOf(c), input.doc));
   const blocking = (input.cards || []).filter((c) => isBlockingCard(c, input.doc));
   if (blocking.length) {
     const approval = blocking.every((c) => c!.type === 'gate' || c!.type === 'work_plan');

@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import type { ClientAction, Msg, NextStep } from '../../../shared/comic/doc';
+import type { ClientAction, ComicDoc, Msg, NextStep } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { AssistantMessage } from './MessageItem';
 import { chipLabel, chipUsd, chipsFor, fallbackNextSteps, freeTitle, priceBadge, stepToRun } from './cards/NextStepChips';
@@ -14,6 +14,12 @@ beforeEach(showDollarPrices);
 afterEach(resetUsageStatus);
 
 const msg = (text: string, extra: Partial<Msg> = {}): Msg => ({ id: 'a1', role: 'assistant', text, at: 1, ...extra });
+/** The sample comic with nothing being drawn (one of its looks is, as it comes). */
+const settled = (over: Partial<ComicDoc> = {}): ComicDoc => {
+  const doc = makeSampleDoc(over);
+  doc.style.options = doc.style.options.map((o) => ({ ...o, render: { ...o.render, status: 'ready' as const } }));
+  return doc;
+};
 
 describe('AssistantMessage — director markdown images are stripped', () => {
   // A prompt-injected director reply must not become a zero-click `<img>` that leaks
@@ -188,9 +194,14 @@ describe('AssistantMessage — next-step chips', () => {
   });
 
   it('a reply with no chips still offers a free next move', () => {
-    const doc = makeSampleDoc(); // pages 2 and 3 not drawn
-    render(<AssistantMessage msg={msg('Planned.')} showSuggestions studio={makeFakeStudio({ doc })} />);
+    const doc = settled(); // pages 2 and 3 not drawn
+    const { unmount } = render(<AssistantMessage msg={msg('Planned.')} showSuggestions studio={makeFakeStudio({ doc })} />);
     expect(screen.getByRole('button', { name: 'See the pages' })).toBeInTheDocument();
+    unmount();
+    // While a page is drawn the line above the message box is the answer: no chip.
+    doc.pages[0].render = { status: 'rendering', history: [], updatedAt: 1 };
+    render(<AssistantMessage msg={msg('Drawing page 1.')} showSuggestions studio={makeFakeStudio({ doc })} />);
+    expect(screen.queryByRole('group', { name: 'Next steps' })).toBeNull();
   });
 
   it('never silent: an empty committed reply still says something', () => {
@@ -221,12 +232,25 @@ describe('AssistantMessage — next-step chips', () => {
     expect(chipsFor(msg('x', { nextSteps: [bad, steps[1]], suggestions: ['old'] }), doc).map((c) => c.step.label)).toEqual(['Read it']);
     expect(chipsFor(msg('x', { suggestions: ['old'] }), doc)).toEqual([{ step: { label: 'old' }, legacy: true }]);
     expect(chipsFor(msg('x'), doc)).toEqual([]);
-    // all drawn → Read it; nothing planned → plan (when there is a story); open gate → nothing
-    const drawn = makeSampleDoc();
+    // all drawn → Read it; some not → See the pages; nothing planned, something drawing or an open gate → nothing
+    const drawn = settled();
     drawn.pages = drawn.pages.map((p) => ({ ...p, render: { status: 'ready', history: [], asset: { path: `u/${p.id}.webp`, source: 'generated', at: 1 } } }));
     expect(fallbackNextSteps(drawn)).toEqual([{ label: 'Read it', client: { type: 'open_reader' }, usd: 0 }]);
-    expect(fallbackNextSteps(makeSampleDoc({ pages: [] }))).toEqual([{ label: 'Plan the pages', say: 'Plan the pages' }]);
-    expect(fallbackNextSteps(makeSampleDoc({ gate: { id: 'g', action: { type: 'render_cover' }, title: '', summary: '', estimateUsd: 0, imageCount: 1, model: '', createdAt: 1, status: 'open', reason: 'policy' } }))).toEqual([]);
+    expect(fallbackNextSteps(settled())).toEqual([{ label: 'See the pages', client: { type: 'open_tab', tab: 'pages' }, usd: 0 }]);
+    expect(fallbackNextSteps(settled({ pages: [] }))).toEqual([]);
+    expect(fallbackNextSteps(settled({ gate: { id: 'g', action: { type: 'render_cover' }, title: '', summary: '', estimateUsd: 0, imageCount: 1, model: '', createdAt: 1, status: 'open', reason: 'policy' } }))).toEqual([]);
+    // A page, the cover or a character being drawn, and a book between two of its steps.
+    const drawing = { status: 'rendering' as const, history: [], updatedAt: 1 };
+    for (const start of [
+      (d: ComicDoc) => (d.pages[0].render = drawing),
+      (d: ComicDoc) => (d.cover.render = { ...drawing, status: 'queued' }),
+      (d: ComicDoc) => (d.cast[0].sheet = drawing),
+      (d: ComicDoc) => (d.workPlan = { id: 'wp', kind: 'book', status: 'running', createdAt: 1, steps: [] })
+    ]) {
+      const busy = settled();
+      start(busy);
+      expect(fallbackNextSteps(busy)).toEqual([]);
+    }
   });
 
   it('a spend chip always runs with the price the user saw; an unpriced one is re-gated, never billed blind', async () => {

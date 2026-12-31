@@ -895,7 +895,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           // height) opens the immersive reader; the inline reader's own browser full-screen icon stays off.
           fullscreenControl={false}
           overlay={overlay}
-          // The owner's working status ("6 of 12 pages drawn · 1 out of date"): here only, never on a shared reader.
+          // The owner's working status ("7 of 12 pages drawn · 1 changed"): here only, never on a shared reader.
           showDrawnStatus
           // Handmade Books: "Their page" (the owner's reader only, never a shared one): each page's handwritten pages.
           {...(theirPages ? { theirPages } : {})}

@@ -283,7 +283,7 @@ export interface AssetStore {
   fitToAspect(args: { userId: string; projectId: string; path: string; aspect: AspectRatio; mode: 'pad' | 'crop' | 'auto' }): Promise<AssetRef>;
   /**
    * PUB-1: cut a part (box 0..1) of the owner's stored art into a NEW image in the comic's art lane (source 'derived',
-   * never a reference): "From a picture in the book". Optional: stores without it answer that it isn't available.
+   * never a reference): "Use a page's picture". Optional: stores without it answer that it isn't available.
    */
   cropArt?(args: { userId: string; projectId: string; path: string; box: Box }): Promise<AssetRef>;
   /**

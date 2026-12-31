@@ -43,6 +43,7 @@ import { publishComic, regeneratePublicationLink, unpublishComic, updatePublicat
 import type { StudioController } from '../types';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { StudioCaps } from '../../../shared/comic/capabilities';
+import { pagePicture } from '../../../shared/comic/stage';
 import { ACCENT_BG, ACCENT_BG_HOVER, CONTROL_BTN, DANGER_FILL, DANGER_FILL_HOVER, DIALOG_TITLE, FOCUS_RING, FOCUS_RING_FLUSH, ON_ACCENT_TEXT, OVERLINE, RADIUS_CONTROL, SEGMENTED_ACTIVE, STATUS_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from '../conversation/ui';
 import { useBackLayer } from '../mobile/backStack';
@@ -487,6 +488,8 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const checking = !view && check === 'loading';
   const checkFailed = !view && !checking && check === 'error';
   const status = statusLine(view, mirror);
+  // Pages with no picture, by the stage strip's own test, so the two never disagree; a changed page has its picture.
+  const pagesLeft = doc.pages.filter((p) => pagePicture(p.render) !== 'drawn').length;
   const url = shareLinkFor(view) || '';
   const current: 'private' | 'unlisted' | 'public' = view && (live || suspended) ? (view.visibility as 'unlisted' | 'public') : mirror ? mirror.visibility : 'private';
   // Languages can only change through a republish (the snapshot must carry the edition): the panel.
@@ -966,8 +969,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
           )}
           {!live && !suspended && !mirror && (
             <p className="m-0 text-[13px] text-[var(--ds-muted)]">
-              Only you can see this comic. {view?.readiness && `${view.readiness.drawnPages} of ${view.readiness.plannedPages} planned pages have artwork. `}
-              {kid ? 'Pick who gets to read it.' : 'Pick who can read it: a read-only link people can open on any device, or the Library too.'}
+              Pick who gets to read it.{pagesLeft > 0 && ` ${pagesLeft === 1 ? '1 page has' : `${pagesLeft} pages have`} no picture yet.`}
             </p>
           )}
           {checking && (

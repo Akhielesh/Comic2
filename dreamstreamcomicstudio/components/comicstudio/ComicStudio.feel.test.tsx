@@ -1,7 +1,7 @@
 // fn-feel in the studio shell (docs/features/comic-studio-motion.md § Studio feel): the needs-you moment plays only when an
 // approval opens while you are in the comic (the tick, and the phone Chat tab's amber dot pops), never when a comic opens
-// with one already waiting or on a comic switch; and the Board tab's count of pages drawn counts up through CountUp,
-// plain under Save-Data. Synthetic comics only; the vibration API is stubbed.
+// with one already waiting or on a comic switch; and while pages draw the Board tab pulses and says no number,
+// so the count stands once, beside Stop. Synthetic comics only; the vibration API is stubbed.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
@@ -96,22 +96,16 @@ describe('needs-you: an approval opening while you work', () => {
   });
 });
 
-describe('the Board tab’s pages-drawn count', () => {
+describe('the Board tab while pages draw', () => {
   const drawing = (): ComicDoc => {
     const doc = makeSampleDoc();
     return { ...doc, pages: doc.pages.map((p, i) => ({ ...p, render: { ...p.render, status: i === 0 ? ('ready' as const) : ('rendering' as const) } })) };
   };
 
-  it('counts through CountUp (change mode) while its spoken name stays words', () => {
+  it('pulses and says "drawing", with no number of its own', () => {
     render(ui(makeFakeStudio({ doc: drawing() })));
-    const board = within(nav()).getByRole('button', { name: /^Board, / });
-    expect(board.querySelector('[data-slot="count-up"]')).not.toBeNull();
-  });
-
-  it('under Save-Data it is the plain number', () => {
-    Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-    render(ui(makeFakeStudio({ doc: drawing() })));
-    const board = within(nav()).getByRole('button', { name: /^Board, / });
-    expect(board.querySelector('[data-slot="count-up"]')).toBeNull();
+    const board = within(nav()).getByRole('button', { name: /^Board, drawing/ });
+    expect(board.querySelector('[data-nav-dot="pulse"]')).not.toBeNull();
+    expect(board.textContent?.trim()).toBe('Board');
   });
 });

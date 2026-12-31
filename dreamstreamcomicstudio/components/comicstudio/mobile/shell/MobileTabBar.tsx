@@ -18,9 +18,6 @@ export interface StudioNavItem {
   icon: React.ReactNode;
   /** Short visible badge text ("3/6"). */
   badge?: string;
-  /** What the badge shows, when it is live (the Board's pages-drawn count, counting up as pages land; fn-feel). `badge`
-   *  stays its words, which the item's name reads. */
-  badgeNode?: React.ReactNode;
   /** Spoken badge ("3 of 6 pages ready"). */
   badgeLabel?: string;
   /** The dot's element, for a moment the host plays on it (the Chat tab's needs-you pop when an approval opens; fn-feel). */
@@ -127,7 +124,7 @@ export const NavItemButton: React.FC<{ item: StudioNavItem; orientation: 'bar' |
       <span aria-hidden className={cn('flex max-w-full items-center gap-1', orientation === 'rail' && 'flex-col [html.kb-open_&]:hidden')}>
         <span className="max-w-full truncate">{item.label}</span>{' '}
         {item.badge && (
-          <span className={`whitespace-nowrap ${RADIUS_PILL} bg-[var(--ds-well-strong)] px-1 py-px text-[9.5px] font-semibold tabular-nums text-[var(--ds-muted)]`}>{item.badgeNode ?? item.badge}</span>
+          <span className={`whitespace-nowrap ${RADIUS_PILL} bg-[var(--ds-well-strong)] px-1 py-px text-[9.5px] font-semibold tabular-nums text-[var(--ds-muted)]`}>{item.badge}</span>
         )}
       </span>
       {hint && item.disabledReason && <DisabledHint text={item.disabledReason} rect={hint} orientation={orientation} />}

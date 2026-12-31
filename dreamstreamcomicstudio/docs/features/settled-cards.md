@@ -464,7 +464,7 @@ The full inventory of cards and chip rows, with where each settled before and af
   card's Keep, for this visit): the row says "Kept.", that chip and the Try again or Go back beside it leave, and the comic's
   own next step comes up. Focus moves to the note. While a live Change card asks the same thing, no chips show.
 - **The offered book** (`work_plan`, kind `book`): a reply that changes the book moves the card into it, so the earlier
-  one folds to "A newer price replaced this one". After "Not now" the line reads "Your book · not now" and keeps one free
+  one leaves the chat. After "Not now" the line reads "Your book · not now" and keeps one free
   button, **Show my book** (`offer_book`), as long as it is the comic's last offer, nothing is up and something is left
   to draw (`canShowBookAgain`). A run that ended reads "Done · 4 steps" or "Stopped here. What is drawn is kept."
 - **Notice fixes are alternatives** (`NoticeCard`): once one is taken (tapped and running, a free fix in the comic, a

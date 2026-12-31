@@ -291,7 +291,7 @@ describe('the studio stage strip', () => {
     // The marks open the stage map (a bottom sheet); each stage there has a way to its place.
     const stages = within(strip()).getByRole('button', { name: /^Stages:/ });
     fireEvent.click(stages);
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Stage map' })).getByRole('button', { name: 'Open Style' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Stage map' })).getByRole('button', { name: 'Open Look' }));
     expect(studio.setTab).toHaveBeenLastCalledWith('style');
     expect(screen.queryByRole('dialog', { name: 'Stage map' })).toBeNull();
     expect(pane('board')).not.toHaveAttribute('inert');

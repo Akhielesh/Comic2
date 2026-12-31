@@ -4,19 +4,14 @@
 import { describe, expect, it } from 'vitest';
 import { HEADER_TITLE_MIN_PX, phoneHeaderFit, walletWidth, type PhoneHeaderInput } from './headerFit';
 
-const governed = (width: number, figure: string | null = null): PhoneHeaderInput => ({
-  width,
-  share: true,
-  wallet: walletWidth(figure, true),
-  usage: true
-});
-const dollars = (width: number): PhoneHeaderInput => ({ width, share: true, wallet: walletWidth('$12.40', false) });
+const governed = (width: number): PhoneHeaderInput => ({ width, share: true, wallet: 'allowance', usage: true });
+const dollars = (width: number): PhoneHeaderInput => ({ width, share: true, wallet: walletWidth('$12.40') });
 
 describe('phoneHeaderFit', () => {
   it('the name keeps 96 px at every phone width, governed or in dollars, crowded or not', () => {
     for (let width = 320; width <= 599; width += 1) {
       const crowded: PhoneHeaderInput = { ...dollars(width), usage: true, history: width >= 480, handmade: width >= 524, keyBalance: width >= 560 };
-      for (const input of [governed(width), governed(width, '≈12%'), dollars(width), crowded]) {
+      for (const input of [governed(width), dollars(width), crowded]) {
         const fit = phoneHeaderFit(input);
         expect(fit.titlePx, `${width} px`).toBeGreaterThanOrEqual(HEADER_TITLE_MIN_PX);
       }
@@ -32,18 +27,23 @@ describe('phoneHeaderFit', () => {
   });
 
   it('below 360 px the wallet is in ⋯ even where the name would have room beside it', () => {
-    expect(phoneHeaderFit({ width: 344, share: true, wallet: walletWidth('$1.20', false) })).toMatchObject({ walletInMenu: true, shareInMenu: false });
-    expect(phoneHeaderFit({ width: 360, share: true, wallet: walletWidth('$1.20', false) })).toMatchObject({ walletInMenu: false });
+    expect(phoneHeaderFit({ width: 344, share: true, wallet: walletWidth('$1.20') })).toMatchObject({ walletInMenu: true, shareInMenu: false });
+    expect(phoneHeaderFit({ width: 360, share: true, wallet: walletWidth('$1.20') })).toMatchObject({ walletInMenu: false });
   });
 
-  it('390 and 430 px, governed or in dollars: nothing moves (the header has the room Ask used to take)', () => {
-    expect(phoneHeaderFit(governed(390))).toMatchObject({ walletInMenu: false, shareInMenu: false });
-    expect(phoneHeaderFit(governed(430, '≈12%'))).toMatchObject({ walletInMenu: false, shareInMenu: false });
-    expect(phoneHeaderFit(dollars(430))).toMatchObject({ walletInMenu: false, shareInMenu: false });
+  it('on the allowance the wallet is in ⋯ at every phone width, room or not; in dollars it stays where it fits', () => {
+    for (const width of [320, 360, 390, 430, 768]) {
+      expect(phoneHeaderFit(governed(width)), `${width} px`).toMatchObject({ walletInMenu: true, shareInMenu: false });
+      // Without the usage meter there is room to spare, and it is still in ⋯.
+      expect(phoneHeaderFit({ ...governed(width), usage: false })).toMatchObject({ walletInMenu: true, shareInMenu: false });
+    }
+    expect([320, 390, 430, 768].map((width) => phoneHeaderFit(dollars(width)).walletInMenu)).toEqual([true, false, false, false]);
+    // The room it gave up is the comic's name's.
+    expect(phoneHeaderFit(governed(390)).titlePx).toBeGreaterThan(phoneHeaderFit({ ...governed(390), wallet: walletWidth('$0.42') }).titlePx);
   });
 
   it('a crowded header (History, the Handmade book, the key’s balance, the usage meter) moves the wallet, then Share', () => {
-    const crowded = { width: 560, share: true, wallet: walletWidth('$12.40', false), history: true, handmade: true, keyBalance: true } as const;
+    const crowded = { width: 560, share: true, wallet: walletWidth('$12.40'), history: true, handmade: true, keyBalance: true } as const;
     expect(phoneHeaderFit(crowded)).toMatchObject({ walletInMenu: false, shareInMenu: false });
     expect(phoneHeaderFit({ ...crowded, usage: true })).toMatchObject({ walletInMenu: true, shareInMenu: false });
     // Narrower with every control: the wallet goes first, then Share, and the name still keeps its 96 px.
@@ -56,10 +56,8 @@ describe('phoneHeaderFit', () => {
     expect(phoneHeaderFit({ width: 599, share: true, wallet: 44 })).toMatchObject({ walletInMenu: false, shareInMenu: false });
   });
 
-  it('walletWidth: icon-only is one 44 px target; a figure widens it', () => {
-    expect(walletWidth(null, true)).toBe(44);
-    // The icon, a 4 px gap and "≈4%" in the flat family's 6 px padding.
-    expect(walletWidth('≈4%', true)).toBe(53);
-    expect(walletWidth('$123.45', false)).toBeGreaterThan(44);
+  it('walletWidth: never under one 44 px target; a long figure widens it', () => {
+    expect(walletWidth('$1')).toBe(44);
+    expect(walletWidth('$123.45')).toBeGreaterThan(44);
   });
 });

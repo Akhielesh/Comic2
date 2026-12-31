@@ -924,9 +924,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // The one-time hint (touch): remembered per account once dismissed (fx-editor; storage access in try/catch).
   const [touchHint, setTouchHint] = useState(() => ff.coarse && !coachDismissed(account));
   useEffect(() => setTouchHint(ff.coarse && !coachDismissed(account)), [account, ff.coarse]);
-  // The first-comic coach's balloon tip (fn-coach, guide/editorTip.ts): this editor covers the studio's coach row, so the
-  // tip shows here, in the same one-time hint slot, at the editor's layer. Where the touch hint is still up it already
-  // says how balloons move, so that one shows and its Got it settles both.
+  // The first-comic coach's tips about balloons and about one panel (fn-coach, guide/editorTip.ts): this editor covers the
+  // studio's coach row, so they show here, in the same one-time hint slot, at the editor's layer. Where the touch hint is
+  // still up it already says how balloons move, so that one shows and its Got it settles the balloon tip too.
   const coachTip = useEditorCoachTip();
   const coach = touchHint || !!coachTip;
   const { busyKey, fire } = useClickGuard(2500);
@@ -1329,7 +1329,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setLayoutPreview(null);
     if (proRef.current.pro && railed) settleTool('select');
   };
-  // "Pick a look" in the bar on the page: the layouts come into view, in the tools sheet on a phone.
+  // "Move the panels" in the bar on the page: the layouts come into view, in the tools sheet on a phone.
   const layoutsRef = useRef<HTMLDivElement | null>(null);
   const showLayouts = () => {
     if (layout.tools === 'sheet') {
@@ -2154,7 +2154,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       setTouchHint(false);
       writeFlag(coachKeyFor(account), '1');
     }
-    coachTip?.dismiss();
+    // A tip the person has not read yet (one panel at a time) comes after the touch hint, not away with it.
+    if (!touchHint || coachTip?.id === 'first_balloon') coachTip?.dismiss();
   };
   const COACH_TEXT = touchHint || !coachTip ? 'Tap a balloon to select, drag to move, pinch to zoom, long-press for more.' : coachTip.text;
   // The coach's tip is said as it comes (the studio row's live region is under this dialog, where a reader cannot reach).
@@ -2235,7 +2236,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // lettering sheet (it covers the canvas's foot; the hint would only show through it).
   // Beside the page, the Layout section says it already.
   const canvasModeHint = phone || compactInspectorOpen || (layoutOn && layout.tools === 'aside') ? null : hint;
-  const canvasCoach = coach && area === 'words' && !coachInSide && !canvasModeHint && !compactInspectorOpen;
+  // In Words any of them; over the pictures only the tip about one panel, which is about what is touched there.
+  const coachHere = area === 'words' || (area === 'pictures' && !touchHint && coachTip?.id === 'first_page');
+  const canvasCoach = coach && coachHere && !coachInSide && !canvasModeHint && !compactInspectorOpen;
   // The pill never takes a tap meant for the page under it ("Tap on the page to place…" sits over the page's foot): it
   // lets every pointer through; only "Got it" is a target. Slim (no 44 px floor: nothing in it is tapped but Got it).
   const HINT_PILL = cx('pointer-events-none flex min-w-0 max-w-full items-center gap-1 border border-[var(--ds-overlay-edge)] bg-[var(--ds-raised)] py-0.5 pl-3 shadow-[shadow:var(--ds-shadow-soft)]', RADIUS_PILL);

@@ -2,13 +2,14 @@
 // Each frame lays the reader out at the device's own size (375 × 667, 820 × 1180, 1440 × 900 CSS px) and scales the
 // whole frame to fit its column, so what shows is what that screen shows. Read-only: no share, report, download or
 // full screen, and paging or a layout pick in a frame is never remembered (the owner's own place and layout stay).
-// Side by side on wide screens; on a phone the frames sit in one swipeable row with a dot per frame.
+// Side by side from 600 px on; on a phone the frames sit in one swipeable row with a dot per frame, as high as the frame
+// that shows (the tablet's is far taller than the desktop's: the page buttons follow the one in sight).
 //
 // A frame drawn smaller than its device (all of them, but on a very wide screen) is a still picture (inert): its
 // reader's own buttons shrink with it, below a finger's size on a touch screen and below 24 px beside the notes on a
 // desktop. The page stepper under the frames turns all three screens together, with full-size targets.
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
@@ -34,18 +35,22 @@ interface FrameProps {
   page: number;
   /** Devices a note marks (the frame says so in its caption). */
   marked?: boolean;
+  /** The figure's own height, caption included (the swipeable row is as high as the frame that shows). */
+  measured?: (device: DeviceId, height: number) => void;
 }
 
 /** A frame drawn smaller than its device is a still picture: its reader's own buttons would be smaller than a target. */
 export const frameIsStill = (scale: number): boolean => scale < 1;
 
-const DeviceFrame: React.FC<FrameProps> = ({ device, doc, urlFor, page, marked }) => {
+const DeviceFrame: React.FC<FrameProps> = ({ device, doc, urlFor, page, marked, measured }) => {
   const spec = DEVICE_FRAMES[device];
   const [measure, size] = useElementSize<HTMLDivElement>();
+  const [figure, { height }] = useElementSize<HTMLElement>();
+  useEffect(() => measured?.(device, height), [measured, device, height]);
   const scale = frameScale(device, size.width);
   const still = frameIsStill(scale);
   return (
-    <figure className="m-0 grid min-w-0 content-start gap-1.5" data-device={device} aria-label={`${spec.label}, ${spec.w} by ${spec.h}`}>
+    <figure ref={figure} className="m-0 grid min-w-0 content-start gap-1.5" data-device={device} aria-label={`${spec.label}, ${spec.w} by ${spec.h}`}>
       <div ref={measure} className="min-w-0">
         <div
           className={cn('relative overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-canvas)]', RADIUS_PANEL, SHADOW_SOFT)}
@@ -73,7 +78,7 @@ const DeviceFrame: React.FC<FrameProps> = ({ device, doc, urlFor, page, marked }
           </div>
         </div>
       </div>
-      <figcaption className={cn('flex items-center gap-1.5 text-[12px]', MUTED)}>
+      <figcaption className={cn('flex flex-wrap items-center gap-x-1.5 text-[12px]', MUTED)}>
         <span className="font-medium text-[var(--ds-ink)]">{spec.label}</span>
         <span className="tabular-nums">
           {spec.w} × {spec.h}
@@ -119,6 +124,8 @@ export const DeviceFrames: React.FC<DeviceFramesProps> = ({ doc, urlFor, page, m
   const stepper = onPage && pages > 0 ? <PageStepper page={page} pages={pages} onPage={onPage} /> : null;
   const rowRef = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(0);
+  const [heights, setHeights] = useState<Partial<Record<DeviceId, number>>>({});
+  const measured = useCallback((device: DeviceId, height: number) => setHeights((was) => (was[device] === height ? was : { ...was, [device]: height })), []);
   const onScroll = useCallback(() => {
     const row = rowRef.current;
     if (!row || !row.clientWidth) return;
@@ -130,7 +137,7 @@ export const DeviceFrames: React.FC<DeviceFramesProps> = ({ doc, urlFor, page, m
     row?.scrollTo({ left: i * row.clientWidth, behavior: reduce ? 'auto' : 'smooth' });
     setCurrent(i);
   };
-  const frames = DEVICE_ORDER.map((d) => <DeviceFrame key={d} device={d} doc={doc} urlFor={urlFor} page={page} marked={marked.includes(d)} />);
+  const frames = DEVICE_ORDER.map((d) => <DeviceFrame key={d} device={d} doc={doc} urlFor={urlFor} page={page} marked={marked.includes(d)} {...(swipe ? { measured } : {})} />);
   if (!swipe) {
     return (
       <div className="grid min-w-0 gap-2" data-testid="device-frames">
@@ -148,7 +155,12 @@ export const DeviceFrames: React.FC<DeviceFramesProps> = ({ doc, urlFor, page, m
         // focusable (WAI-ARIA carousel: a labelled region).
         role="region"
         tabIndex={0}
-        className={cn('flex min-w-0 snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-[var(--ds-radius-sm)] [scrollbar-width:none]', FOCUS_RING)}
+        className={cn(
+          'flex min-w-0 snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-[var(--ds-radius-sm)] [scrollbar-width:none]',
+          'transition-all duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none',
+          FOCUS_RING
+        )}
+        style={heights[DEVICE_ORDER[current]] ? { height: Math.ceil(heights[DEVICE_ORDER[current]]!) } : undefined}
         aria-roledescription="carousel"
         aria-label="The comic on three screens"
       >

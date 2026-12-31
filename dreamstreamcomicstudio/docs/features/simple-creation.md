@@ -227,7 +227,8 @@ steps, then suggestions, then the fallback):
   - looks drawn, or drawing, with none used yet.
 - **Beside an Approve one quiet chip may stay**, and it only opens or asks for something else: "See page 1 in 4 looks" with
   its price while no look was chosen, else "Read the pages". A tap on the first opens its own Approve; the book's offer
-  stays.
+  stays. While the Approve on the screen is the one for those looks, the chip that asks for them is left out
+  (`looksAsked`), and "Read the pages" may have its seat.
 - **An answered question blocks nothing.** A typed reply takes the chips away at once, as before.
 - **A Picked card blocks nothing either** (KID-2): it reports a choice already made.
 
@@ -781,7 +782,7 @@ What happens to the card (`server/src/comic/workPlan.ts`):
 | A reply changed none of it | No card. The free chip "See your book" brings the card into view (`show_book`) |
 | The reply asks something | No card; the open one is priced again where it is |
 | A free change on the card or the board, an Undo | The same card, priced again in place (`refreshOfferedBook`): no message, the ticks stay on their rows |
-| Pages were written in a reply | The card, with **See page 1 in 4 looks** and its price beside it while no look was chosen, else **Read the pages** (free, `READ_THE_PAGES`), unless the pages are on screen already |
+| Pages were written in a reply | The card, with **See page 1 in 4 looks** and its price beside it while no look was chosen, else **Read the pages** (free, `READ_THE_PAGES`), unless the pages are on screen already. While the looks themselves wait for their Approve, their chip is left out and **Read the pages** may have its seat |
 | Pages were written outside one (a button, a background draft) | The card comes with the message that shows the pages (`offerAfterPages`) |
 | "approve", "draw everything" or "how much will it cost?" typed | The card comes under the message at once, for free (`answerWithBook`). Typed words never spend; the button is the Approve. A yes right after a question (in any language's question marks, or a card that asks) answers that question instead, and a bare yes is the card's only under the reply that carries it |
 | Looks, layouts or findings the person asked for, in a reply beside the card | Both stay (`shapeCards`); while looks are out the Book card is its one waiting line |
@@ -841,16 +842,20 @@ An idea alone, with no characters yet, still has the hero's picture row, with th
 after Make it! is the book that was approved, not a plan that grew.
 
 **The pickers** (`PicturePicker`) open on the bottom sheet at its half detent on a phone (pull up for full; a short
-picker rests at its own height) and a popover elsewhere; Escape closes one and puts the focus back on its row. Look offers
-the looks drawn for this comic first (a tap uses one, free, as on the looks card), then three sample looks a page
-("Different ones" brings the next three) and "Your drawing" when there are drawings. Length
+picker rests at its own height) and a popover elsewhere; Escape closes one and puts the focus back on its row. Look is one
+list: the looks drawn for this comic, "Your drawing" or the Studio Original's look when the comic has one, then all six
+sample looks. A tap uses one, free, with Undo on the card. A quiet **All looks** closes the picker and opens the Look tab,
+which has the rest. A drawn look that did not come out is not in the list, and neither is one the content check holds back
+or one over the comic's rating: those are used from the Look tab, where the picture says what it is. **When pages are
+already drawn, a tap asks once first** ("Switch to Noir ink?", with what happens to the drawn pages; Switch look or Keep),
+the same question as on the looks card and on the Look tab; with nothing drawn it applies at once. Length
 offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the comic's own count when it is none of
 them: the one `BOOK_LENGTHS` list in `shared/comic/bookShape.ts` (owner decision 5), which the server's shorter book that
 fits (`shortBookOf`) reads too. Characters renames (typed or said), adds and takes out a character, and stays open for the
 next one; a row shows the stored name whenever it is not being typed in (so an Undo brings the old name back). Each pick
 is a free, undoable patch (its own entry in the studio's Undo) with "Changed to 6 pages · Undo" under the rows: a sample
-look is the Style tab's own patch, and "Your drawing" takes the sample look away again so the drawings guide the look
-(`drawingLookOps`). After every free action the server prices the offered book again under the same plan, so Approve
+look is the Style tab's own patch, and "Your drawing" takes the sample or drawn look away again so the drawings guide the
+look (`drawingLookOps`). After every free action the server prices the offered book again under the same plan, so Approve
 always carries the new price.
 
 **When it does not fit**, the plan carries `short` (and `fits`, the longest length the balance covers, only while the

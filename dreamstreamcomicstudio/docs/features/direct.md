@@ -209,8 +209,9 @@ does not have yet). Zero questions and no age words.
 ## 10. One Redraw for all your changes (VIS-2)
 
 **The Redraw tray** (`layout/direct/RedrawTray.tsx`, lazy; `shared/comic/direct/tray.ts`, pure). A slim ink bar above the
-Pages board's page list, and at the top of the page editor's tools for that page, whenever a drawing is out of date:
-"3 changes waiting · pages 3 and 5". It loads only when some page is out of date or a directed take landed while the
+Pages board's page list, and at the top of the page editor's tools for that page, whenever a drawing is out of date.
+Its line counts pages, not reasons: "Page 3 changed", "Pages 3 and 5 changed", "12 pages changed" when it is all of
+them. It loads only when some page is out of date or a directed take landed while the
 studio was open (`trayGate.ts trayMayShow`, a light module: the doc, the per-panel record and the safety verdict only). A tap opens it inline on tablets and desktops, and as a bottom sheet from a 44 px bar on phones.
 
 | What | How |
@@ -222,6 +223,70 @@ studio was open (`trayGate.ts trayMayShow`, a light module: the doc, the per-pan
 | Redraw all | asks for ONE Approve in the tray (`trayApproveReason`: two or more jobs, past the big-spend line or confirm 'always'), then runs the jobs one after another, each re-read fresh and sent when the one before finished (no timers). The comic's budget is never the tray's to approve: only the server's budget gate can pass it, so `trayRunPlan` takes just the jobs that still fit under it ("One more waits: it goes over the budget set for this comic"), and when not even the first fits that one is sent alone and the server's gate is its one Approve, in the chat. A price that moved past the approved one by more than the plan's tolerance, a refusal, a gate, a failure, or a stream the person stopped stops the run and says how many ran; it never starts the next job beside one that may still be drawing. A dropped connection (the phone locked, the network went: RES-1's `lost`, owner decision 25) is no stop and never an error: the run keeps its approved jobs and their approved prices (`lostJobState` reads the doc): once the catch-up shows the job in flight landed, the rest carry on by themselves with no second Approve; if the doc shows it ended without a drawing, the run says so and starts nothing more; if nothing says whether it started, **Carry on** (no second Approve) or **Stop here**. A single item whose stream dropped shows no "Try again" (the doc shows what became of it). Out of credit, only a young creator (`caps.youngCreator`, owner decision 3) reads "Ask a grown-up for more"; everyone else, storybook authors included, reads "The chat says how to go on". Focus moves to Approve when it appears and back to Redraw all (or the status line) when it goes. |
 | Keep the old drawing | `keepOldDrawingOps`: the exact inverses of this visit's edits that touch only that item's panels (from the studio's undo stack, `StudioController.undoEntries`), taken until those panels match the drawing again; one free, undoable patch. Changes made before this visit can't be reverted exactly (parts are fingerprints), so it isn't offered and the item says to change it back in the Panel sheet. |
 | States | hidden, one, many, approve, running ("Redrawing 1 of 2…" in a polite live region), a page drawing ("Page 3 is being drawn · its changes wait"), failed, not enough, waiting for Approve, offline (disabled, "You're offline"). Kid words follow the Panel sheet's rule (`kidsControlsOf`). |
+
+### The changed pages are one job
+
+When every page has a picture and only whole pages are left to draw again, the board's bar sells them as one thing:
+"12 pages changed" and one button, **Redraw the changed pages · price** (`tray.ts changedPagesOffer`, in
+`layout/direct/RedrawTray.tsx`). The tap sends one action, `render_pages`, with the price it showed. It is the chat's
+own action and the chat's own price (`quoteRenderPages`), so the button, the chip in the chat, the Approve and what is
+drawn are one number (`server/src/comic/direct/changedPages.parity.test.ts`). The tap is the person's yes to that price,
+as it is on "Draw all pages": it starts at once, unless it goes over the comic's budget or the price moved, and then the
+server asks. A young creator approves it in the bar first ("Draw these 12 pages again?", **Approve · price**, **Not now**),
+as they do for "Redraw all".
+
+- A character picture the pages share is drawn once and counted once. Added up page by page it would cost more, so the
+  bar never shows the sum of whole pages.
+- A page whose words do not fit its panels is left out. A page whose last drawing failed, or whose picture the
+  safety check holds back, comes along, and the line names it: "page 2 to try again". Whenever the button draws other
+  pages than the ones that changed, it says how many it draws: "Redraw 11 pages".
+- The cover is never in it.
+- **One at a time** opens the pages, each with its own price and **Keep the old drawing**.
+- When a panel can be drawn again on its own, the bar stays as it was: just those panels, which cost less.
+- While a page has no picture yet, the button at the top of the Pages tab draws what is missing and what changed, and
+  the bar has no price.
+
+A new look, another layout or a character picture drawn again changes a page without a panel to name. `redrawTray` has
+no item for such a page; the board reads `boardTray`, which adds one whole-page job for it. The page editor, the pins
+and the server keep reading `redrawTray`.
+
+### One thing for sale at a time
+
+While the Book card waits, and while the book it started is being drawn (or is paused with pages or the cover left),
+nothing on the board has a price (`board/bookHold.ts`). One line stands where the button was:
+
+| What is going on | The line |
+|---|---|
+| The Book card still needs a look | Pick a look in the chat first. |
+| The Book card waits for an answer, a character's picture or a drawing | The card's own line (`workPlan.ts OFFER_WAIT_WORDS`) |
+| The Book card has its price | Your Book card has the price. Approve it in the chat. |
+| Its pages are being written | Your pages are being written first, then drawn. |
+| Its pages are being drawn | Your pages are being drawn, one step after another. |
+| Its cover is being drawn | Your cover is being drawn. |
+| It is paused | The drawing is paused. Resume or end it in the chat. |
+
+A held card can still be opened and edited: only its draw button and its price are gone. That is the difference to an
+open approval for that page, which also locks the card and says it waits for your OK. While a page's approval is open,
+the redraw bar has no price either. Decline it, and the prices are back. The cover's own tab holds its paid buttons the
+same way; its free choices stay. The chat's "Your book" card and its page details have no price then either. The way
+back to the earlier picture after a redraw ("Back to the earlier take · Free") also stays.
+
+After that, one button sells the whole step, in this order: pages without a picture, then the changed pages, then the
+cover. A changed page's card has no price of its own, because the bar lists it; its ⋯ menu still draws that one page and
+says its price. On the board the cover's card asks for nothing while pages changed: drawing them may bring a character's
+new picture first, and a cover drawn before it would be out of date at once and paid for twice. The chat keeps the same
+order. The Cover tab is where somebody goes for the cover alone, so its button stays while pages changed, with a line
+that says when the changed pages are better drawn first (`coverTooEarly`); it waits only while the pages are being drawn
+again, or for the cover's own open approval (`coverHold`). While a page has no picture yet, the cover can already be made
+on its own card.
+
+**The board's cards.** Until somebody picks a size, cards are small while a page has no picture yet, and large once
+every page has one; on a phone they are always small. A size somebody picked always wins. The cover's button says "Make
+the cover", then "Make another cover" once there is one, everywhere it stands. A page's picture as the cover is "Use a
+page's picture · Free".
+
+**Panel layout words.** In a young creator's studio the sheet that moves panels is "Panels on page 3", and the button
+that opens it "Move the panels". "Look" is only used for the drawing style.
 
 **Free light filters** (`shared/comic/direct/light.ts`). On a drawn page a Mood tap (`directEdit` 'mood') also lays a
 shape overlay clipped to the panel, named "Light: Night", with the mood's fill, blend and opacity (`LIGHT_FILTERS`, one
@@ -266,7 +331,9 @@ docs/features/comic-studio-motion.md § Studio feel) sits beside it, and an undo
 
 **Gallery and QA:** "Redraw your changes" (`layout/direct/RedrawGallery.tsx`: one, many, drawing, a landed take, big
 pictures); QA scene `redraw-tray` (`&state=one|many|drawing|take`, `&who=key|allowance|kids`). Tests:
-`shared/comic/direct/tray.test.ts`, `server/src/comic/direct/vis2.server.test.ts`,
+`shared/comic/direct/tray.test.ts`, `server/src/comic/direct/changedPages.parity.test.ts` (one price for the changed
+pages), `components/comicstudio/board/PagesTab.test.tsx` (one thing for sale at a time, card sizes),
+`server/src/comic/direct/vis2.server.test.ts`,
 `server/src/comic/direct/vis2.undo.server.test.ts` (the paid take's pair end to end, fit, use_preset, relayout,
 session.commit), `layout/direct/RedrawTray.test.tsx`, `useStudio.undo.test.tsx` (the note, the drawing-changed guard),
 `mobile/touch/touch.test.tsx` (finger taps), `qa/app/scenes/redraw-tray.test.tsx`.
@@ -292,8 +359,8 @@ on the left ✓ · Maya happy ~ close". Until the check lands, or when it read n
   directed takes (`direct_panel`, `redraw_changes`) and with them the Card type, its settle rules and its CardRenderer
   entry; this card is the board's and the editor's.
 - Hold to compare on the page canvas itself: the Change card's hold and `\` cover the take.
-- Undo entries for whole-page redraws, and "N changes waiting" on the stage strip and the parts tree: both already
-  name every out-of-date page ("· 1 out of date", "Page 3, Out of date"), and the tray is the one place that counts
+- Undo entries for whole-page redraws, and the tray's line on the stage strip and the parts tree: both already
+  name every changed page ("· 1 changed", "Page 3, Out of date"), and the tray is the one place that counts
   changes. A link from publish readiness's out-of-date row to the tray waits for the Publish sheet release 7 is
   rebuilding (PUB-1).
 
@@ -308,7 +375,7 @@ byte what they were (a test pins it). Its one rule is a short tool hint, not a V
 | Tool | What it does |
 |---|---|
 | `direct_panel {page, panel, shot?, angle?, lens?, mood?, scope?, people?, redraw?}` | The Panel sheet's own `directEdit` changes (vocabulary ids only; an unknown id is refused with the list), committed as one Director edit through the conflict guard (the receipt row has its Undo). A page not drawn yet: free and done. A drawn page: staged for the Redraw tray ("Staged, free: it waits in the Redraw tray (Redraw panel 2 · price)") unless `redraw: 'now'` **and** the person's own words asked for it now (`asksRedrawNow`: a change verb, "can you …?" included, and no "try / what if / later / don't redraw"; never a price question, a question about the change ("should I redraw…?") or a "don't spend / never redraw", read with the server's own spend words, `shared/comic/spendWords.ts`) on a panel their turn names (`targetedPanelIds`, the session guard's own reading: "page 3 panel 2", "panel 2 on page 3", or "On page 3, make panel 2…" with one page named). Then ONE panel redraw starts at once as their direct ask: the Redraw tray's own job for that panel (`redrawTray`: instruction, picks, quote), through tools.ts `spend` with `asked`, so the reply's cost clause is the run's "Started drawing … (≈ $0.05 …)" (a share of usage for governed people). Only the turn's first paid step can be a direct ask (`DirectorTurn.directAsks`): a second panel in the same turn, or one after the turn already started a spend, waits for Approve. Past the big-spend line or under "always ask" it waits for one Approve too (`directAskWaits` → gate 'policy'; a governed person's stored "never" is read as "big"); the balance check, the budget gate, a fresher price and the plan of work still stop it. A page that needs a whole-page redraw is saved and says so with its price; a page drawing now keeps its art, so the change waits in the tray and the reply says so. USER-SET: a part the person set in the Panel sheet on a panel the turn does not name is refused in words and not sent (the session's own guard stays as the second line). The reply names only what the commit really changed (a held-back or guarded change is never claimed). |
-| `redraw_changes {pages?}` | The Redraw tray's quote. Nothing waiting says so. One job: started at once when the words asked for it now; only quoted (no approval card, a next step **Open the Redraw tray**) when they asked about it ("how much would it cost to redraw my changes?", "should I redraw them?") or ruled a spend out; else its one Approve. Two or more: nothing starts; the reply lists them with prices and a next step **Open the Redraw tray** (its Redraw all asks for one Approve and runs them one after another). |
+| `redraw_changes {pages?}` | The Redraw tray's quote. Nothing waiting says so. One job: started at once when the words asked for it now; only quoted (no approval card, a next step **See what changed**) when they asked about it ("how much would it cost to redraw my changes?", "should I redraw them?") or ruled a spend out; else its one Approve. Two or more: nothing starts; the reply lists them with prices and a next step **See what changed** (its Redraw all asks for one Approve and runs them one after another). |
 
 **Picture questions.** `OptionVisual` gains `{kind:'shot', shot, angle?}`, `{kind:'mood', mood}`, `{kind:'pose', pose}`
 and `{kind:'face', face}`, vocabulary ids only (`shared/comic/direct/pictures.ts pictureVisualOf`, used by

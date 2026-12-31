@@ -63,7 +63,8 @@ export const ToolRail: React.FC<ToolRailProps> = ({ tool, working, build, consol
           // The tool in hand goes back to Pick when it is pressed again.
           onClick={() => onTool(on ? 'pick' : t.id)}
           // Each tool is as wide as its name needs, and shares what is left: five equal ones cut the two longest names
-          // on a phone. On a narrow one "Pull apart" takes two lines, and where five names cannot stand the icons do.
+          // on a phone. On a narrow one "Pull apart" takes two lines, and where five names cannot stand the icons do. No
+          // tool is narrower than a fingertip (44 px).
           className={`${cn(
             'relative flex min-h-11 flex-auto flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-xs font-medium leading-4 transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none [@container(min-width:34rem)]:flex-none',
             RADIUS_CONTROL,
@@ -72,7 +73,7 @@ export const ToolRail: React.FC<ToolRailProps> = ({ tool, working, build, consol
           )} ${FOCUS_RING_FLUSH}`}
         >
           <t.icon className="size-4 shrink-0" aria-hidden />
-          <span className="min-w-9 text-center [@container(max-width:15.6rem)]:sr-only">{t.label}</span>
+          <span className="min-w-10 text-center [@container(max-width:15.9rem)]:sr-only">{t.label}</span>
           {t.id === 'build' ? <BuildDot build={build} /> : <WorkingDot on={working.has(t.id)} />}
         </button>
       );

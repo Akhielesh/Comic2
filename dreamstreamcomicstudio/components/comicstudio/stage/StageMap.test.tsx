@@ -134,7 +134,7 @@ describe('the stage map from the strip', () => {
   it('a target closes the map and goes there; nothing spends', () => {
     const onGo = mount();
     fireEvent.click(screen.getByRole('button', { name: 'Stage map' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Stage map' })).getByRole('button', { name: 'Open Style' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Stage map' })).getByRole('button', { name: 'Open Look' }));
     expect(onGo).toHaveBeenCalledWith('style');
     expect(screen.queryByRole('dialog', { name: 'Stage map' })).toBeNull();
   });

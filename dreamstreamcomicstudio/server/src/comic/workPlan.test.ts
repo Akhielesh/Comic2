@@ -482,7 +482,7 @@ describe('stops', () => {
 
   it.each<[string, (doc: ComicDoc) => DocOp, string, string]>([
     ['the title, while the cover was drawn', () => ({ op: 'cover', patch: { title: 'Another title' } }), 'Draw the cover again', 'render_cover'],
-    ['a drawn page, while the cover was drawn', (d) => ({ op: 'page_panels', id: d.pages[0].id, panels: d.pages[0].panels.map((p, n) => (n ? p : { ...p, action: 'Everyone runs for the roof' })) }), 'Redraw the changed pages', 'render_pages']
+    ['a drawn page, while the cover was drawn', (d) => ({ op: 'page_panels', id: d.pages[0].id, panels: d.pages[0].panels.map((p, n) => (n ? p : { ...p, action: 'Everyone runs for the roof' })) }), 'Redraw page 1', 'render_pages']
   ])('changed by the person: %s. What they approved is told as drawn, never as unfinished and never as a finished comic', async (_what, change, label, type) => {
     const session = newSession(plannedDoc());
     const ctx = testContext(session);

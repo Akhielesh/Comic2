@@ -39,6 +39,20 @@ describe('RunAnnouncer', () => {
     expect(said(container)).toBe('All 3 pages are drawn.');
   });
 
+  it('page 1 was there: the start says what was started, the end speaks of the whole book', () => {
+    const rest = (states: ('drawn' | 'drawing' | 'failed')[]): ComicDoc => {
+      const doc = withPages(['drawn', ...states]);
+      doc.pages[0].render = { ...doc.pages[0].render, asset: { ...doc.pages[0].render.asset!, at: 1 } };
+      (doc.conversation[0].cards![0] as Extract<Card, { type: 'renders' }>).targets.shift();
+      return doc;
+    };
+    const { container, rerender } = render(<RunAnnouncer doc={idle()} />);
+    rerender(<RunAnnouncer doc={rest(['drawing', 'drawing'])} />);
+    expect(said(container)).toBe('Drawing 2 pages.');
+    rerender(<RunAnnouncer doc={rest(['drawn', 'drawn'])} />);
+    expect(said(container)).toBe('All 3 pages are drawn.');
+  });
+
   it('a page that did not draw is said in the end words', () => {
     const { container, rerender } = render(<RunAnnouncer doc={withPages(['drawn', 'drawing'])} />);
     rerender(<RunAnnouncer doc={withPages(['drawn', 'failed'])} />);

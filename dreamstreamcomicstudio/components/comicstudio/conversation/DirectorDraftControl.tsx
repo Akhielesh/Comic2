@@ -148,9 +148,10 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const doc = studio.doc;
-  // The stage strip's count (shared/comic/stage.ts): drawn, current and shown to you. A withheld picture is never ready.
+  // The stage strip's count (shared/comic/stage.ts): pages with a picture shown to you, changed since or not. A withheld
+  // picture is never counted.
   // Once per doc: the facts also read what waits on the person (a pass over the conversation).
-  const readyPages = useMemo(() => (doc && ledByDirector(doc) ? stageFacts(doc).current : 0), [doc]);
+  const readyPages = useMemo(() => (doc && ledByDirector(doc) ? stageFacts(doc).drawn : 0), [doc]);
   if (!doc || !ledByDirector(doc)) return null;
 
   const status = doc.directorDraft?.status;
@@ -171,7 +172,7 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
         </button>
         {readable
           ? <button type="button" onClick={() => studio.runClientAction({ type: 'open_reader', immersive: true })} className={next}><BookOpen size={15} aria-hidden />Read comic</button>
-          : drawing ? <span role="status" className="min-w-0 truncate text-[12.5px] tabular-nums text-[var(--ds-muted)]">Drawing your comic · {readyPages} of {total} {total === 1 ? 'page' : 'pages'} drawn</span>
+          : drawing ? <span role="status" className="min-w-0 truncate text-[12.5px] text-[var(--ds-muted)]">Drawing your comic</span>
           : reviewable
           ? <button type="button" onClick={() => { setOpen(false); studio.setTab('pages'); }} className={next}><BookOpen size={15} aria-hidden />Review page plan</button>
           : statusText && <span role="status" className="text-[12.5px] text-[var(--ds-muted)]">{statusText}</span>}

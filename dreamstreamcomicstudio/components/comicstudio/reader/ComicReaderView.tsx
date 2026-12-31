@@ -70,18 +70,44 @@ import { pageProgress, pageVisualStatus } from '../board/boardModel';
 import { FOCUS_ITEM, FOCUS_RING, Z } from '../../chat/studioDesign';
 import { theirPagesHere } from '../handmade/theirHere';
 /**
- * One "drawn" definition (declutter F7; PROGRAM3 B25): the board's — drawn and current (`pageProgress`) —
- * plus how many drawn pages are out of date. The reader used to count every page with art, so the board
- * said 6 and the reader 7 for the same comic.
+ * The author's own count, the one the stage strip says (shared/comic/stage.ts, whose words these are; counted here from
+ * the picture itself, so a shared reader does not load the studio's stages): `drawn` pages have a picture, whatever is
+ * left to do to it. `ready` ones have nothing left; the rest changed since, are being drawn again, or could not be.
  */
-export const drawnCount = (doc: ComicDoc): { ready: number; total: number; outOfDate: number } => ({
-  ...pageProgress(doc),
-  outOfDate: doc.pages.filter((p) => !!p.render.asset?.path && pageVisualStatus(doc, p) === 'stale').length
-});
+export interface DrawnCount {
+  ready: number;
+  total: number;
+  drawn: number;
+  outOfDate: number;
+  redrawing: number;
+  redrawFailed: number;
+}
 
-/** "6 of 12 pages drawn", plus " · 1 out of date" when some drawn pages no longer match their script. */
-export const drawnLabel = (d: { ready: number; total: number; outOfDate: number }): string =>
-  `${d.ready} of ${d.total} ${d.total === 1 ? 'page' : 'pages'} drawn${d.outOfDate ? ` · ${d.outOfDate} out of date` : ''}`;
+export const drawnCount = (doc: ComicDoc): DrawnCount => {
+  const { ready, total } = pageProgress(doc);
+  const count = { outOfDate: 0, redrawing: 0, redrawFailed: 0 };
+  for (const p of doc.pages) {
+    if (!p.render.asset || !canServeToOwner(p.render.asset)) continue;
+    const status = pageVisualStatus(doc, p);
+    if (status === 'stale') count.outOfDate += 1;
+    else if (status === 'queued' || status === 'rendering') count.redrawing += 1;
+    else if (status === 'failed') count.redrawFailed += 1;
+  }
+  return { ready, total, drawn: ready + count.outOfDate + count.redrawing + count.redrawFailed, ...count };
+};
+
+/** "6 of 12 pages drawn", "12 pages drawn · 12 changed", "All 12 pages drawn". */
+export const drawnLabel = (d: DrawnCount): string => {
+  const pages = `${d.total} ${d.total === 1 ? 'page' : 'pages'} drawn`;
+  return [
+    d.drawn < d.total ? `${d.drawn} of ${pages}` : d.ready === d.total && d.total > 1 ? `All ${pages}` : pages,
+    d.outOfDate ? `${d.outOfDate} changed` : '',
+    d.redrawing ? `${d.redrawing} redrawing` : '',
+    d.redrawFailed ? `${d.redrawFailed} ${d.redrawFailed === 1 ? 'redraw' : 'redraws'} failed` : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
+};
 
 export type ReaderChrome = 'docked' | 'auto-hide';
 export type InlineLayoutChoice = 'auto' | 'single' | 'spread';
@@ -167,7 +193,7 @@ export interface ComicReaderViewProps {
    */
   overlay?: React.ReactNode;
   /**
-   * The author's working status in the toolbar ("6 of 12 pages drawn · 1 out of date"), for the comic's owner in the
+   * The author's working status in the toolbar ("7 of 12 pages drawn · 1 changed"), for the comic's owner in the
    * studio's Read tab only. Off by default: a reader of a shared or public comic never sees how far its drawing got.
    */
   showDrawnStatus?: boolean;
@@ -1060,8 +1086,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
 
   // ── Labels ────────────────────────────────────────────────────────────────
   // Pages in the reading order (anything with art, an out-of-date page included): page numbering.
-  // "Drawn" means one thing everywhere (the board's Pages badge, the timeline, here): drawn AND current.
-  // An out-of-date page still reads (it has art) and is counted apart: "6 of 12 pages drawn · 1 out of date".
+  // "Drawn" means one thing everywhere (the strip, both badges, here): the page has a picture (shared/comic/stage.ts).
+  // One that changed since still reads, and is named beside the count: "7 of 12 pages drawn · 1 changed".
   const drawn = drawnCount(doc);
   const shown = (currentView?.items ?? []).map((i) => items[i]).filter(Boolean);
   const endWords = t(closingWords(doc) === 'The End' ? 'theEnd' : 'toBeContinued');

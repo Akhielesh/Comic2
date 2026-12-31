@@ -125,6 +125,16 @@ describe('MyComicCard: stage, status and the next step', () => {
     expect(next).toHaveAccessibleDescription('Opens the comic’s Pages tab');
   });
 
+  it('a drawn book whose pages all changed: "Pages changed", twelve drawn pages, and the way to redraw them', () => {
+    const changed: StageFacts = { ...draw(12), stage: 'publish', done: ['story', 'style', 'plan', 'draw'], current: 0, outOfDate: 12, next: 'publish' };
+    const { card, actions: a } = renderCard(studio(), { stage: changed, attention: null });
+    expect(card.querySelector('[data-slot="stage-line"]')).toHaveTextContent('Stage 5 of 5: Pages changed');
+    expect(statusOf(card)).toBe('12 pages drawn · 12 changed · 2h ago');
+    expect(card.textContent).not.toMatch(/0 of 12|Ready to publish/);
+    fireEvent.click(within(card).getByRole('link', { name: 'Next: redraw the changed pages, Spice Market' }));
+    expect(a.open).toHaveBeenCalledExactlyOnceWith('s1', 'pages');
+  });
+
   it('a new tab or a modifier click follows the link; a plain click opens here and nothing starts', () => {
     const { card, actions: a } = renderCard(studio(), { stage: draw(6), attention: null });
     const next = within(card).getByRole('link', { name: /^Next:/ });
@@ -388,13 +398,13 @@ describe('MyComicCard on a phone (360 px, 16 px gutters)', () => {
 
   it('the whole status shows at 360 px: its parts break onto their own lines, nothing is cut or left to a tooltip', async () => {
     const { card } = renderCard(studio(), { stage: { ...draw(11), outOfDate: 1, current: 10 }, attention: null });
-    expect(statusOf(card)).toBe('10 of 12 pages drawn · 1 out of date · 2h ago');
+    expect(statusOf(card)).toBe('11 of 12 pages drawn · 1 changed · 2h ago');
     const status = statusLine(card);
     // 13 px words in a 194 px column hold about 27 characters: the line has to break, and it may only between parts.
     expect(tokens(status)).not.toEqual(expect.arrayContaining(['truncate']));
     expect(tokens(status).some((t) => t.startsWith('line-clamp'))).toBe(false);
     const parts = [...status.querySelectorAll('[data-slot="status-part"]')];
-    expect(parts.map((part) => part.textContent)).toEqual(['10 of 12 pages drawn\u00a0·', '1 out of date\u00a0·', '2h ago']);
+    expect(parts.map((part) => part.textContent)).toEqual(['11 of 12 pages drawn\u00a0·', '1 changed\u00a0·', '2h ago']);
     for (const part of parts) expect(tokens(part)).toEqual(expect.arrayContaining(['inline-block', 'max-w-full', '[overflow-wrap:anywhere]']));
     const root = await compile(['inline-block', 'max-w-full']);
     expect(rule(root, 'inline-block').decls).toEqual({ display: 'inline-block' });

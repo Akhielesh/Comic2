@@ -1,7 +1,7 @@
 // Gallery demo "Redraw your changes" (VIS-2; docs/features/direct.md § The Redraw tray): the Redraw tray and the Change
 // card on the synthetic comic the Panel sheet's demo uses — one change waiting (with its free light filter), two
-// waiting (Redraw all asks for one Approve), a page drawing, a landed take (Before/After, Back to the earlier take) and
-// the big-picture words. Taps land on the local copy: a redraw answers at once that nothing is drawn or charged here.
+// waiting (Redraw all asks for one Approve), a whole book in a new look (one button for all its pages), a page drawing, a
+// landed take (Before/After, Back to the earlier take) and the big-picture words. Taps land on the local copy: a redraw answers at once that nothing is drawn or charged here.
 
 import React, { useMemo } from 'react';
 import { cn } from '../../../../lib/utils';
@@ -69,6 +69,23 @@ export const redrawDemoDoc = (state: RedrawDemoState, opts: { kids?: boolean } =
   return doc;
 };
 
+/** The same comic with `pages` drawn pages, all of them out of date since the book got a new look. */
+export const changedBookDemoDoc = (pages = 6): ComicDoc => {
+  const drawn = directDemoDoc('drawn');
+  const [page] = drawn.pages;
+  return {
+    ...drawn,
+    pages: Array.from({ length: pages }, (_, i) => ({
+      ...page,
+      id: `pg_direct_${i + 1}`,
+      n: i + 1,
+      panels: page.panels.map((p) => ({ ...p, id: `${p.id}_${i + 1}`, lines: p.lines.map((l) => ({ ...l, id: `${l.id}_${i + 1}` })) })),
+      balloons: [],
+      render: { status: 'stale' as const, history: [], asset: page.render.asset }
+    }))
+  };
+};
+
 /** The demo studio with synthetic pictures for the page's takes. */
 const useRedrawDemoStudio = (doc: ComicDoc): StudioController => {
   const studio = useDirectDemoStudio(doc);
@@ -76,8 +93,8 @@ const useRedrawDemoStudio = (doc: ComicDoc): StudioController => {
   return useMemo(() => ({ ...studio, urlFor: (asset?: AssetRef | string | null) => demoArt(asset), takeLanded: () => true }) as StudioController, [studio]);
 };
 
-const Demo: React.FC<{ title: string; note: string; state: RedrawDemoState; kids?: boolean; testId: string }> = ({ title, note, state, kids, testId }) => {
-  const initial = useMemo(() => redrawDemoDoc(state, { kids }), [state, kids]);
+const Demo: React.FC<{ title: string; note: string; state: RedrawDemoState | 'book'; kids?: boolean; testId: string }> = ({ title, note, state, kids, testId }) => {
+  const initial = useMemo(() => (state === 'book' ? changedBookDemoDoc() : redrawDemoDoc(state, { kids })), [state, kids]);
   const studio = useRedrawDemoStudio(initial);
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-1.5" data-testid={testId}>
@@ -85,7 +102,7 @@ const Demo: React.FC<{ title: string; note: string; state: RedrawDemoState; kids
         <span className={OVERLINE}>{title}</span>
         <span className={cn('text-[12px] leading-snug', MUTED)}>{note}</span>
       </figcaption>
-      {studio.doc && <RedrawTray studio={studio} doc={studio.doc} byok defaultOpen />}
+      {studio.doc && <RedrawTray studio={studio} doc={studio.doc} byok defaultOpen={state !== 'book'} />}
     </figure>
   );
 };
@@ -138,6 +155,7 @@ export const RedrawGallery: React.FC = () => (
   <div className="grid min-w-0 gap-5 lg:grid-cols-2" data-testid="redraw-gallery">
     <Demo title="One change waiting" note="Panel 2 became a close-up at night: a free light filter shows the night now; one panel redraw draws it for real." state="one" testId="redraw-gallery-one" />
     <Demo title="Two changes waiting" note="Two panels changed: each is its own small redraw, and Redraw all asks for one Approve first." state="many" testId="redraw-gallery-many" />
+    <Demo title="A new look for the whole book" note="Every page changed: one button draws them all, at the price the chat shows. One at a time opens the pages." state="book" testId="redraw-gallery-book" />
     <Demo title="While a page draws" note="Changes wait until the page finishes; nothing here can start a second run." state="drawing" testId="redraw-gallery-drawing" />
     <Demo title="A redraw landed" note="Before and after, side by side (a slider on phones): keep it, go back to the earlier take for free, or try another." state="take" testId="redraw-gallery-take" />
     <Demo title="Big pictures" note="A picture book: the same tray in plain words." state="one" kids testId="redraw-gallery-kids" />

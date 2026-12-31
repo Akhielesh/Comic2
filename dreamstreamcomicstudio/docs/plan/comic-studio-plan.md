@@ -70,8 +70,30 @@ Last updated: 2026-12-31, with the comic chat's second round (the web app comes 
 | #383 | The Library as a film service that a person can arrange (below). |
 | #386 | The comic chat answers what is asked, and every finished page says its next step (below). |
 | #387 | Privacy: a photo keeps only its picture, one support address, and a Privacy page that says what the product does (below). |
+| #388 | One answer to "what now?" in the comic studio: one next step, one price, one count, and a look chosen by looking at it (below). |
 
-## In this release (#387, privacy)
+## In this release (#388, one answer to "what now?")
+
+- **One next step everywhere.** The strip, a phone's title line, the board and the chat's first chip name the same step,
+  and the same price where it costs something. `components/comicstudio/board/oneAnswer.test.tsx` holds them together,
+  one test for each state of a book, from the offer to the finished comic.
+- **One thing for sale at a time.** The board and the chat's "Your book" card have no price while the Book card waits or
+  its run draws (`board/bookHold.ts`), and no chip sells what an open approval already asks for. Changed pages are one job
+  with one button (`shared/comic/direct/tray.ts changedPagesOffer`). The cover comes after the pages.
+- **A button is named for what it draws:** "Draw all pages", "Draw 2 pages", "Redraw page 4". A redraw that failed keeps
+  its picture and is offered again by its number.
+- **While something is being made, that is said:** the pages being written, looks being drawn and the cover on its way have
+  their own words in the strip, on a phone, on the board and in the dock (`stage/liveStep.ts`). Nothing waits for a yes
+  that nobody can give yet.
+- **One count:** pages that have a picture (`shared/comic/stage.ts pagePicture`), in the strip, the header, the Board tab,
+  the side panel, My comics, Share, the chat and the reader.
+- **Looks are chosen before they are paid for:** the approval for page 1 in four looks shows them by name and picture and
+  lets each be swapped; one picker for the chat, the Book card and the Look page.
+- **A calmer chat:** one line about a run, a replaced Book card leaves, "See the price" when an Approve waits below, and a
+  complaint always ends with the way to mend it. "What's left?" is answered with the comic's own next step.
+- **The whole review is the chat's list,** with the three screens side by side from 600 px.
+
+## Shipped in #387 (privacy)
 
 - **A photo keeps only its picture.** Where and when it was taken, the camera and anything a phone keeps behind the
   picture are left out before it leaves the device: in the older comic editors, the cover designer, the page studio and
@@ -249,9 +271,8 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **One answer to "what now?"** (built; in checks): the chat, the stages above it and the board name the same next step
-  at one price, a drawn page is a page with a picture, and a look is chosen by looking at it.
-- **Later in the chat:** panel motion, and a chat that knows the whole book.
+- **A chat that knows the whole book:** any question about any page, answered from the pages themselves.
+- **Later in the chat:** panel motion, and one window for the versions of a picture.
 
 **Waiting:** the native iPhone and iPad app (#373 and the wave after it) is paused while the web app comes first. What it
 reads from the server keeps working: no summary key, card type or endpoint it uses changes meanwhile.

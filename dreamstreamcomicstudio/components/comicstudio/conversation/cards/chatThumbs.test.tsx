@@ -146,7 +146,8 @@ describe.each([1, 2, 3])('the f8312c86-shaped chat at device pixel ratio %i', (d
   it('every tile and avatar requests the 480w variant, lazily, never an original', () => {
     // Finished: each run shows its pictures in one strip; the cast card shows its 4 characters (tiles and avatars).
     const done = openChat();
-    expect(done.container.querySelectorAll('[data-renders-done]')).toHaveLength(2);
+    // A run whose pages are all there is its row of pages; the other one says what it was.
+    expect(done.container.querySelectorAll('[data-renders-done]')).toHaveLength(1);
     expect(allSmall(done.container).length).toBeGreaterThanOrEqual(14);
     done.unmount();
     // Mid-run: the pages strip fills in with the 9 drawn pages, the cover still drawing.

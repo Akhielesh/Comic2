@@ -172,7 +172,7 @@ const titleOf = (row: ComicActivityRow | undefined, project: Project | undefined
 };
 
 /** Where a comic stands, short enough to be read whole in the panel's width: the count only while its pages are drawn. */
-const shortStage = (facts: StageFacts, stage: StageView): string => (facts.stage === 'draw' && facts.pages > 0 ? `${stage.word} · ${facts.current} of ${facts.pages}` : stage.word);
+const shortStage = (facts: StageFacts, stage: StageView): string => (facts.stage === 'draw' && facts.pages > 0 ? `${stage.word} · ${facts.drawn} of ${facts.pages}` : stage.word);
 
 /** What a comic without stages opens in. */
 const unstagedLabel = (project: Project | undefined) => (resolveProjectView(project) === 'pagestudio' ? PAGE_STUDIO_LABEL : CLASSIC_LABEL);

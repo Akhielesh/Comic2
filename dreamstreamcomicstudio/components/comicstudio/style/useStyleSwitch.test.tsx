@@ -32,6 +32,12 @@ const led = (edit: (d: ComicDoc) => void = () => undefined) =>
 /** The one question before a look changes under drawn pages. */
 const sayYes = () => fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
 
+/** A drawn look is used from its large picture. */
+const useHeroic = async () => {
+  fireEvent.click(within(screen.getAllByTestId('style-option')[0]).getByRole('button', { name: 'See Heroic large' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Looks drawn for your story' })).getByRole('button', { name: 'Use this look' }));
+};
+
 describe('useStyleSwitch in the Style tab', () => {
   it('opens on Your look with the Your drawings tile leading it, and no separate references strip', () => {
     const studio = makeStudio(led((d) => (d.style.status = 'empty')), { caps: ON });
@@ -64,8 +70,7 @@ describe('useStyleSwitch in the Style tab', () => {
     const studio = makeStudio(doc, { caps: ON, act: vi.fn(async () => ({ ok: true, gated: false, aborted: false, retryable: false })) as never });
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
-    const heroic = screen.getAllByTestId('style-option')[0];
-    fireEvent.click(within(heroic).getByRole('button', { name: 'Use the Heroic look' }));
+    await useHeroic();
     expect(studio.act).not.toHaveBeenCalled();
     sayYes();
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a', switchFrom: 'samples' });
@@ -84,7 +89,7 @@ describe('useStyleSwitch in the Style tab', () => {
     const studio = makeStudio(doc, { caps: ON, act: act as never, undoEntries: () => entries });
     const view = render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
-    fireEvent.click(within(screen.getAllByTestId('style-option')[0]).getByRole('button', { name: 'Use the Heroic look' }));
+    await useHeroic();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
     expect(await screen.findByText('Your book now uses “Heroic”.')).toBeInTheDocument();
@@ -96,7 +101,7 @@ describe('useStyleSwitch in the Style tab', () => {
     const none = makeStudio(doc, { caps: ON, act: vi.fn(async () => ({ ok: true, gated: false, aborted: false, retryable: false })) as never, undoEntries: () => [] });
     render(<StyleTab studio={none} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
-    fireEvent.click(within(screen.getAllByTestId('style-option')[0]).getByRole('button', { name: 'Use the Heroic look' }));
+    await useHeroic();
     await waitFor(() => expect(none.act).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });

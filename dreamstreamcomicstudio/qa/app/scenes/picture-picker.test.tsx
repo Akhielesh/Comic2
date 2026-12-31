@@ -29,7 +29,7 @@ describe('picture-picker QA scene', () => {
     const picker = await screen.findByRole('dialog', { name: 'Pick a look' });
     expect(picker).toHaveAttribute('data-picture-picker', 'popover');
     expect(within(picker).getByRole('radiogroup', { name: 'Looks' })).toBeInTheDocument();
-    expect(within(picker).getByRole('button', { name: 'Different ones' })).toBeInTheDocument();
+    expect(within(picker).getByRole('button', { name: 'All looks' })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\$\s?\d/);
   });
 

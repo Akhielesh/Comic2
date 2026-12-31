@@ -22,6 +22,11 @@
 // pass: the run takes only the jobs that fit under it, and a job past it meets the server's budget gate, its one Approve
 // in the chat (trayRunPlan).
 //
+// The board's own reading (boardTray) also lists the pages redrawTray has no reason for: a new look, another layout or a
+// character picture drawn again puts a page out of date without a panel to name. When every page has a picture and only
+// whole pages are left (changedPagesOffer), the board sells them as ONE action at the chat's own quote (quoteRenderPages,
+// overfull pages held back), never as the sum of the pages' prices: a character picture they share is paid for once.
+//
 // Keep the old drawing (keepOldDrawingOps) is free: the exact inverses of this visit's picks on that item's panels, from
 // the studio's undo stack. Changes made before this visit can't be reverted exactly (parts are fingerprints), so it is
 // offered only where the revert makes the item current.
@@ -34,16 +39,29 @@ import { panelEditBounds } from '../panelEdit.js';
 import { panelFixJobs } from '../panelFix.js';
 import { estimateDocJobs, quoteRenderPages } from '../plan.js';
 import { canServeToOwner } from '../safety.js';
+import { REDRAW_CHANGED } from '../chipPolicy.js';
 import { compactOps } from '../undo.js';
 import { compileChangeInstruction, redrawPicks } from './instruction.js';
 import { pageStaysStale, pageWideStale } from './redrawMeta.js';
 import { lightLayersOn } from './light.js';
+import { everyPageHasPicture, pageChanged } from './pictured.js';
 import { pinsRegion, sayingPins, spotInstruction, spotLines } from './pins.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const listNs = (ns: readonly number[]): string =>
-  ns.length <= 1 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`;
+const listOf = (words: readonly (string | number)[]): string =>
+  words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+
+/** "2, 5 and 9", "1 to 6 and 8 to 12": three pages in a row or more are said as one stretch. */
+const listNs = (ns: readonly number[]): string => {
+  const runs: number[][] = [];
+  for (const n of ns) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[last.length - 1] + 1) last.push(n);
+    else runs.push([n]);
+  }
+  return listOf(runs.flatMap((r): (string | number)[] => (r.length > 2 ? [`${r[0]} to ${r[r.length - 1]}`] : r)));
+};
 
 /** Why a page is one page job instead of its panels' own ('pins': pinned spots in more than one panel, one page edit). */
 export type TrayPageWhy = 'cheaper' | 'page' | 'unchecked' | 'legacy' | 'pins';
@@ -313,10 +331,113 @@ export function redrawTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
   };
 }
 
-/** "3 changes waiting · pages 3 and 5" (kid words: "3 changes to draw · page 3"). */
-export const trayLine = (tray: Pick<RedrawTray, 'changes' | 'pageNs'>, kid = false): string => {
-  const where = tray.pageNs.length === 1 ? `page ${tray.pageNs[0]}` : `pages ${listNs(tray.pageNs)}`;
-  return `${plural(tray.changes, 'change')} ${kid ? 'to draw' : 'waiting'} · ${where}`;
+/**
+ * The tray as the board reads it: redrawTray, and one page job for each page that is out of date with no reason of its
+ * own (the look, the layout, a character picture drawn again). Pins on such a page wait for its new drawing.
+ */
+export function boardTray(doc: ComicDoc, o: TrayOptions): RedrawTray {
+  const tray = redrawTray(doc, o);
+  const told = new Set(tray.items.filter((i) => !i.pinsOnly).map((i) => i.pageId));
+  const only = o.pageIds ? new Set(o.pageIds) : null;
+  const untold = doc.pages.filter((p) => !told.has(p.id) && (!only || only.has(p.id)) && pageChanged(doc, p));
+  if (!untold.length) return tray;
+  const redrawn = new Set(untold.map((p) => p.id));
+  const items = [
+    ...tray.items.filter((i) => !redrawn.has(i.pageId)),
+    ...untold.map((p) => {
+      const pins = sayingPins(p).length;
+      return { ...pageItem(doc, p, [], 'page', o), ...(pins ? { pinsWait: pins } : {}) };
+    })
+  ].sort((a, b) => a.pageN - b.pageN);
+  return {
+    items,
+    busy: tray.busy,
+    changes: items.reduce((n, i) => n + i.changes, 0),
+    pageNs: [...new Set(items.map((i) => i.pageN))],
+    usd: round4(items.reduce((sum, i) => sum + i.usd, 0))
+  };
+}
+
+/** The board's one button for a book whose pages are all drawn and changed since. */
+export interface ChangedPagesOffer {
+  /** The one action it sends: the chat's own, with the price it shows. */
+  action: Extract<SpendAction, { type: 'render_pages' }>;
+  usd: number;
+  /** The pages it draws (page.n), ascending, and their ids. */
+  pageNs: number[];
+  pageIds: string[];
+  /** The pages that changed (page.n), ascending: with the ones left out because their words do not fit. */
+  changedNs: number[];
+  /** The other pages it draws (page.n), ascending: their last drawing failed, or the safety check holds it back. */
+  againNs: number[];
+  /** Character pictures it draws first (they are in the price). */
+  sheets: number;
+}
+
+/**
+ * The changed pages as one job, or null while something else is the way: a page has no picture yet, one page alone is
+ * left to draw, or a panel can be drawn again on its own (cheaper than its page). The price is the chat's
+ * (quoteRenderPages, as "Draw all pages" is quoted): pages whose words do not fit are left out, a page whose last drawing
+ * failed or is held back by the safety check comes along, and a picture the pages share is counted once. The cover is
+ * never in it. `tray`: the board's own reading, when the caller has it.
+ */
+export function changedPagesOffer(doc: ComicDoc, o: Pick<TrayOptions, 'byok' | 'prices'>, tray: RedrawTray = boardTray(doc, o)): ChangedPagesOffer | null {
+  if (!everyPageHasPicture(doc)) return null;
+  const jobs = tray.items.filter((i) => !i.pinsOnly);
+  if (!jobs.length || jobs.some((i) => i.kind === 'panel')) return null;
+  const quote = quoteRenderPages(doc, {
+    byok: o.byok,
+    tier: doc.settings.quality,
+    modelOverride: doc.settings.imageModelOverride,
+    holdBack: {},
+    ...(o.prices ? { prices: o.prices } : {})
+  });
+  if (!quote.pageIds.length) return null;
+  // Never a page that changed and would silently be left behind.
+  const covered = new Set([...quote.pageIds, ...(quote.heldBackIds ?? [])]);
+  if (covered.size < 2 || jobs.some((i) => !covered.has(i.pageId))) return null;
+  const drawn = doc.pages.filter((p) => quote.pageIds.includes(p.id)).sort((a, b) => a.n - b.n);
+  const pageNs = drawn.map((p) => p.n);
+  const changedNs = [...new Set(jobs.map((i) => i.pageN))].sort((a, b) => a - b);
+  return {
+    action: { type: 'render_pages', quotedUsd: quote.usd },
+    usd: quote.usd,
+    pageNs,
+    pageIds: drawn.map((p) => p.id),
+    changedNs,
+    againNs: pageNs.filter((n) => !changedNs.includes(n)),
+    sheets: quote.sheetIds.length
+  };
+}
+
+/**
+ * Its button: the chat's words, "Redraw the changed pages". When it draws other pages than the ones that changed (one is
+ * held back, or one whose last drawing failed comes along) it says how many it draws, as the chat does.
+ */
+export const changedPagesLabel = (offer: Pick<ChangedPagesOffer, 'pageNs' | 'changedNs'>): string =>
+  offer.pageNs.join() === offer.changedNs.join() ? REDRAW_CHANGED : `Redraw ${plural(offer.pageNs.length, 'page')}`;
+
+/** "12 pages changed" (all of them), "Pages 3 and 5 changed", "Page 4 changed". `pages`: how many the book has. */
+export const changedLine = (ns: readonly number[], pages?: number): string => {
+  if (ns.length === 1) return `Page ${ns[0]} changed`;
+  return ns.length === pages ? `${ns.length} pages changed` : `Pages ${listNs(ns)} changed`;
+};
+
+/**
+ * What waits, by page: the pages that changed, then the pages the one job tries again (`againNs`), then the pinned spots
+ * ("Page 4 changed · page 7 to try again · 2 spots to fix on page 3").
+ */
+export const trayLine = (tray: Pick<RedrawTray, 'items'>, pages?: number, againNs: readonly number[] = []): string => {
+  const nsOf = (items: readonly TrayItem[]) => [...new Set(items.map((i) => i.pageN))].sort((a, b) => a - b);
+  const changed = nsOf(tray.items.filter((i) => !i.pinsOnly));
+  const pinned = tray.items.filter((i) => i.pinsOnly);
+  const spots = pinned.reduce((n, i) => n + (i.pinIds?.length ?? i.changes), 0);
+  const on = nsOf(pinned);
+  return [
+    changed.length ? changedLine(changed, pages) : '',
+    againNs.length ? `${againNs.length === 1 ? 'page' : 'pages'} ${listNs(againNs)} to try again` : '',
+    spots ? `${plural(spots, 'spot')} to fix on ${on.length === 1 ? 'page' : 'pages'} ${listNs(on)}` : ''
+  ].filter(Boolean).join(' · ');
 };
 
 /** The item's button words: "Redraw panel 2", "Redraw page 3", "Redraw in this light for real". */
