@@ -67,9 +67,9 @@ Last updated: 2026-12-31, with the Library as a film service (the web app comes 
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
 | #374 | Delete my account: a request, thirty days to change one's mind, then the account and its comics are gone (`server/sql/account_deletion.sql`, applied on 2026-12-30). |
 | #380 | The comic chat knows what a book is, and says one thing at a time (below). |
-| Library | The Library as a film service that a person can arrange (below). |
+| #383 | The Library as a film service that a person can arrange (below). |
 
-## In this release (the Library)
+## In this release (#383, the Library)
 
 - **A page of sections.** A featured comic of the day, Continue reading, For you, Coming soon, Series and collections, New
   comics, Studio Originals, Kids-friendly, Browse by style, All comics and Studio samples. A section shows only when it has
