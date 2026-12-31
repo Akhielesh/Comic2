@@ -98,9 +98,11 @@ describe('the tab’s icon', () => {
   it('is the mark of the studio on screen, on the page’s own two links', () => {
     document.head.insertAdjacentHTML('beforeend', readFileSync('index.html', 'utf8').match(/<link rel="icon"[^>]*>/g)!.join(''));
     expect(icons()).toEqual([MARK_ICON.main.png, MARK_ICON.main.svg]);
-    for (const [view, ctx, mark] of [['chat', main, 'chat'], ['chat', comics, 'chat'], ['dashboard', main, 'comic'], ['comicstudio', main, 'comic'], ['settings', comics, 'comic'], ['home', main, 'main'], ['gallery', main, 'main']] as const) {
+    for (const [view, ctx, mark] of [['chat', main, 'chat'], ['chat', comics, 'chat'], ['dashboard', main, 'comic'], ['comicstudio', main, 'comic'], ['settings', comics, 'comic'], ['home', main, 'main'], ['gallery', main, 'main'],
+      // A studio the account does not have: the page that says so wears the address's mark (StaticSiteHeader), and so does the tab.
+      ['dashboard', { ...main, gated: true }, 'main'], ['chat', { ...main, gated: true }, 'main'], ['chat', { ...comics, gated: true }, 'comic']] as const) {
       nameTab(view, ctx);
-      expect(icons(), `${view} ${ctx.comicsHost}`).toEqual([MARK_ICON[mark].png, MARK_ICON[mark].svg]);
+      expect(icons(), `${view} ${JSON.stringify(ctx)}`).toEqual([MARK_ICON[mark].png, MARK_ICON[mark].svg]);
     }
   });
 });

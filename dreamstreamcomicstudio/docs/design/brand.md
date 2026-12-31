@@ -54,7 +54,8 @@ The comics address serves the same page as the main site, so `comics-edge/src/br
 splash (its mark and its name) there: on every page, a shared comic's too, which keeps the words of its own head.
 
 **The mark in a header is a button, and opens the home of what it names:** Chat Studio's an empty chat, Comic Studio's My
-comics (the front page on the comics address), Stream Studio's its dashboard, DreamStream's the front page.
+comics, Stream Studio's its dashboard, DreamStream's the front page. On the comics address, Comic Studio's mark opens the
+front page instead from the public pages: the front page itself, the Library, sign-in and the legal pages.
 
 ## Changing one
 

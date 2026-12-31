@@ -71,6 +71,11 @@ describe('waitForMarks', () => {
     expect(wait).toBeLessThan(yml.search(/run: npx .*wrangler.* deploy/));
   });
 
+  // Waiting takes minutes: without a queue an older push that gives up last would deploy over a newer one.
+  it.each(['deploy-comics-edge.yml', 'deploy-email-worker.yml', 'deploy-api-proxy.yml'])('%s runs one at a time', (file) => {
+    expect(read(`../.github/workflows/${file}`)).toMatch(/\nconcurrency:\n {2}group: [\w-]+\n {2}cancel-in-progress: false\n/);
+  });
+
   it.each(['deploy-comics-edge.yml', 'deploy-email-worker.yml', 'deploy-api-proxy.yml'])('%s is never stopped by an icon', (file) => {
     const yml = read(`../.github/workflows/${file}`);
     const step = yml.slice(yml.indexOf('- name: Wait for the web app to serve the same marks'), yml.indexOf('run: node dreamstreamcomicstudio/scripts/ci/waitForMarks.mjs'));

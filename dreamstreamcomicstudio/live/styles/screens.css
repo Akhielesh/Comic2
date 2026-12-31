@@ -34,10 +34,11 @@
 .dash-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
 .dash-main, .dash-side { min-width: 0; }
 @media (max-width: 980px) { .stats-grid { grid-template-columns: 1fr 1fr; } .dash-cols { grid-template-columns: minmax(0, 1fr); } }
-/* Phones: the streams card's head puts its tabs on a row of their own under the title (always, so
-   the layout doesn't depend on whether a "Live 1" badge happens to fit), and the tabs scroll
-   sideways rather than overflow when there is still no room. */
-@media (max-width: 640px) {
+/* Phones, and two columns beside an open rail (the left one is under 440 px there): the streams card's
+   head puts its tabs on a row of their own under the title (always, so the layout doesn't depend on
+   whether a "Live 1" badge happens to fit), and the tabs scroll sideways rather than overflow when
+   there is still no room. */
+@media (max-width: 640px), (min-width: 981px) and (max-width: 1140px) {
   .dash-main .card-head { flex-wrap: wrap; row-gap: 2px; }
   /* The scroll box keeps 4 px of room on every side for the focus outline (and the active
      underline at bottom: -1px), taken back by negative margins; the first tab's label lines up

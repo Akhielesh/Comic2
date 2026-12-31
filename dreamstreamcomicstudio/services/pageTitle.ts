@@ -35,6 +35,8 @@ export interface ViewTitleContext {
   profileName?: string | null;
   /** My comics shows its New comic form (the comics workspace's frame says "New comic"). */
   newComic?: boolean;
+  /** The account does not include this view's studio: the page says so, under the mark of the address. */
+  gated?: boolean;
 }
 
 /** Product views: named after the host. */
@@ -107,5 +109,5 @@ export function applyTabIcon(mark: MarkId, head: ParentNode | undefined = typeof
 /** The tab for the view on screen: its name, unless the view names the tab itself, and its studio's mark. */
 export function nameTab(view: string, ctx: ViewTitleContext): void {
   applyViewTitle(viewTitle(view, ctx));
-  applyTabIcon(placeMark(placeOfView(view, ctx.comicsHost), ctx.comicsHost));
+  applyTabIcon(placeMark(ctx.gated ? null : placeOfView(view, ctx.comicsHost), ctx.comicsHost));
 }

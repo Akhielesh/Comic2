@@ -30,6 +30,11 @@ on:
 permissions:
   contents: read
 
+# One at a time: a run can wait minutes for the marks (below), and must not then deploy over a newer one.
+concurrency:
+  group: deploy-email-worker
+  cancel-in-progress: false
+
 jobs:
   deploy-worker:
     runs-on: ubuntu-latest

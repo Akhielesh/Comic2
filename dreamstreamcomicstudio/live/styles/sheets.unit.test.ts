@@ -114,9 +114,18 @@ describe('one design', () => {
     expect(px('views/account/account.css', '.gate-top', 'padding-left', PHONE)).toBe(4);
     expect(px('styles/features.css', '.mtop', 'padding', PHONE)).toBe(4);
     expect(px('styles/app.css', '.rail-logo', 'padding')).toBe(4);
-    expect(HEADER_INNER).toContain('pl-[calc(0.5rem+');
-    expect(HEADER_INNER).toContain('sm:pl-[calc(0.75rem+');
+    expect(HEADER_INNER.split(' ')).toEqual(['w-full', 'px-2', 'sm:px-3']);
     expect(read('../components/layout/BrandLockup.tsx')).toMatch(/'-ml-1 [^']*\bpx-1\b/);
+  });
+
+  // From two columns up to where the left one holds the title and the tabs in one line: 422 px, "Live 1" badge included, beside the
+  // open rail (256), the page's padding (80), the gap (18) and the side column (340). In between the tabs ran into the next card.
+  it('the streams card gives its tabs a row of their own while two columns are too narrow for one', () => {
+    const inMedia = (selector: string, prop: string) => RULES.find((r) => r.file === 'styles/screens.css')!.rules.find((r) => r.selector === selector && r.parents[0] && declaration(r.body, prop) !== null)!.parents[0];
+    const [, oneColumnTo] = /max-width: (\d+)px/.exec(inMedia('.dash-cols', 'grid-template-columns'))!;
+    const [, from, to] = /\(min-width: (\d+)px\) and \(max-width: (\d+)px\)/.exec(inMedia('.dash-main .card-head .tabs', 'overflow-x'))!;
+    expect(+from).toBe(+oneColumnTo + 1);
+    expect(+to).toBeGreaterThanOrEqual(422 + 256 + 80 + 18 + 340);
   });
 
   it('nothing of the cream studio is left: no serif title, no cream, clay or warm grey', () => {

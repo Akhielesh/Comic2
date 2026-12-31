@@ -36,6 +36,7 @@ vi.mock('./components/UniversalAssistant', () => ({ UniversalAssistant: () => nu
 vi.mock('./components/QuickFinder', () => ({ QuickFinder: () => null }));
 
 import App from './App';
+import { MARK_ICON } from './shared/brand/icons';
 
 vi.mock('./components/chat/AIChatPlatform', () => ({ AIChatPlatform: () => <p>Chat open</p> }));
 
@@ -71,10 +72,16 @@ describe('an account with only Stream Studio', () => {
 describe('an account without the studio it asked for', () => {
   it('sees why, under the same header and studio menu as everywhere', async () => {
     h.allowed = new Set(['comic_studio']);
+    const icon = Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/svg+xml' });
+    document.head.append(icon);
     window.history.replaceState(null, '', '/?view=chat');
     render(<App />);
     expect(await screen.findByText(/doesn[’']t include Chat Studio/)).toBeInTheDocument();
     expect(screen.queryByText('Chat open')).toBeNull();
     expect(screen.getByRole('button', { name: 'DreamStream Chat Studio, switch studio' })).toBeInTheDocument();
+    // The header and the tab wear DreamStream's mark, not that of the studio the account does not have.
+    expect(document.querySelector('header [data-mark]')).toHaveAttribute('data-mark', 'main');
+    await waitFor(() => expect(document.title).toBe('Chat Studio · DreamStream'));
+    expect(icon).toHaveAttribute('href', MARK_ICON.main.svg);
   });
 });

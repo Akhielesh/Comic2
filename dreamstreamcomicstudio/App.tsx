@@ -1453,7 +1453,17 @@ const App: React.FC = () => {
   // The tab names the view on screen (services/pageTitle.ts): a signed-out visit to a protected view reads as the
   // sign-in page it shows. An open comic and the comic readers name the tab themselves (viewTitle is null there).
   // Not before auth resolves: until then the page's own head (the edge's on the comics host) is the title.
-  const titleView: string = !user && PROTECTED_VIEWS.has(currentView) ? 'auth' : currentView;
+  const titleView: AppView = !user && PROTECTED_VIEWS.has(currentView) ? 'auth' : currentView;
+  // Product gate (product_access): confined accounts only reach their active studios.
+  // Catches every entry path (nav clicks, URL ?view= restore, internal setCurrentView).
+  // null access = unrestricted or still loading → always allow; admins are never gated.
+  const gatedProductLabel = (() => {
+    if (!user || isAdmin || !allowedProducts) return null;
+    if (!(titleView in VIEW_PRODUCT)) return null;
+    const product = VIEW_PRODUCT[titleView];
+    if (!product || allowedProducts.has(product)) return null;
+    return PRODUCT_LABELS[product];
+  })();
   // My comics on the comics workspace shows its New comic form (ProjectDashboard reports it).
   const [newComicForm, setNewComicForm] = useState(false);
   const [myComicsVisit, setMyComicsVisit] = useState(0);
@@ -1467,7 +1477,8 @@ const App: React.FC = () => {
     comicTitle: titleProject?.name ?? null,
     studioReader: titleView === 'reader' && isStudioV4Project(titleProject),
     profileName: viewedProfile,
-    newComic: titleView === 'dashboard' && newComicForm
+    newComic: titleView === 'dashboard' && newComicForm,
+    gated: Boolean(gatedProductLabel)
   };
   const tabKey = JSON.stringify([titleView, titleContext]);
   const titleRef = useRef({ view: titleView, ctx: titleContext });
@@ -1558,17 +1569,6 @@ const App: React.FC = () => {
   // instead of letting them reach a console that fails every call with 401.
   const isProtectedViewStrict = PROTECTED_VIEWS.has(currentView);
   const effectiveView: AppView = !user && isProtectedViewStrict ? 'auth' : currentView;
-
-  // Product gate (product_access): confined accounts only reach their active studios.
-  // Catches every entry path (nav clicks, URL ?view= restore, internal setCurrentView).
-  // null access = unrestricted or still loading → always allow; admins are never gated.
-  const gatedProductLabel = (() => {
-    if (!user || isAdmin || !allowedProducts) return null;
-    if (!(effectiveView in VIEW_PRODUCT)) return null;
-    const product = VIEW_PRODUCT[effectiveView];
-    if (!product || allowedProducts.has(product)) return null;
-    return PRODUCT_LABELS[product];
-  })();
 
   const activeProject = activeProjectId ? getProject(activeProjectId) : undefined;
   // The editor is a focused, full-screen workspace with its own
