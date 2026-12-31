@@ -7,12 +7,14 @@ import { lazyImportWithRetry } from './services/lazyImportWithRetry';
 import { prefetchIdle, registerView } from './services/viewPrefetch';
 import { forgetPlaces } from './services/scrollMemory';
 import { focusShownView } from './services/viewFocus';
+import { noteBootEntry } from './services/bootEntry';
 import { useAppNavigation } from './services/useAppNavigation';
 import { forgetAdminAccess } from './services/adminAccess';
 import { PendingViewContext, TopProgress } from './components/app/PendingView';
 import { RevealHeader } from './components/app/RevealHeader';
 import { ViewSkeleton } from './components/app/ViewSkeleton';
 import { ViewBoundary } from './components/app/ViewBoundary';
+noteBootEntry();
 // Lazy Load Heavy Components
 const ProjectDashboard = lazyImportWithRetry(registerView('dashboard', () => import('./components/ProjectDashboard').then(module => ({ default: module.ProjectDashboard }))));
 const ComicEditor = lazyImportWithRetry(registerView('editor', () => import('./components/ComicEditor').then(module => ({ default: module.ComicEditor }))));
