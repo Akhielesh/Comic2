@@ -1,9 +1,16 @@
 // What one drawn page asks for, in the comic's own words (docs/features/comic-studio-v4.md § One calm reply). Pure and
 // free: it reads the notes the page's own check stored when it was drawn, never a picture and never a model. A note set
 // aside is not a reason, and a page whose check belongs to an older drawing has none.
+//
+// pageReason: the one thing the page's check says about it. pageStepOf: what comes next for the page, in one order for
+// every place that says it (the line under a finished drawing in the chat): failed or held back, then a fault, then a
+// change since it was drawn, then reading on. Every step is free: it opens something or reads something. A fix or a
+// redraw is paid only inside what it opened, on a button with its price.
 
-import type { ComicDoc, Page } from './doc.js';
+import { isPageStale, type ComicDoc, type Page } from './doc.js';
+import { panelEditBounds } from './panelEdit.js';
 import { savedReviewNotes } from './reviewNotes.js';
+import { canServeToOwner } from './safety.js';
 
 export interface PageReason {
   /** The note as part of a sentence: "the boat has nobody steering it" (no full stop, no panel number). */
@@ -48,4 +55,75 @@ export function pageReason(doc: ComicDoc, page: Page): PageReason | null {
     major: note.issueIndex === undefined && majorOf(note.id),
     ...(note.readOnly ? { readOnly: true } : {})
   };
+}
+
+// ── The next step ────────────────────────────────────────────────────────────
+
+/** Where a page stands, in the order the steps are tried ('drawing' and 'undrawn' pages have no picture to judge). */
+export type PageStepKind = 'drawing' | 'undrawn' | 'failed' | 'withheld' | 'fault' | 'changed' | 'fine';
+
+/** What the step's button does. All free. */
+export type PageStepDoes =
+  /** That panel's own fixes (the Panel sheet, on Fix). */
+  | { type: 'fix_panel'; panelId: string }
+  /** The page itself, where its fixes, its redraw and its reasons are. */
+  | { type: 'open_page' }
+  /** The reader, at this page. */
+  | { type: 'read' };
+
+export interface PageStep {
+  pageId: string;
+  /** page.n */
+  n: number;
+  kind: PageStepKind;
+  /** The page in one sentence: "Page 7: the map is missing." */
+  line: string;
+  /** The one step it leads with; none while the page is being drawn. */
+  step?: { label: string; does: PageStepDoes };
+  /** The page after this one in the comic; none on the last page. */
+  nextPageId?: string;
+}
+
+/** A page that wants a look before it is read (it is picked first on a run's result). */
+export const wantsALook = (step: Pick<PageStep, 'kind'>): boolean =>
+  step.kind === 'failed' || step.kind === 'withheld' || step.kind === 'fault' || step.kind === 'changed';
+
+/** The panel a note is about, when it can be fixed on its own: its edges are checked and its drawing can be shown. */
+function fixablePanel(page: Page, reason: PageReason): string | undefined {
+  if (reason.readOnly || !reason.panel || !page.render.asset || !canServeToOwner(page.render.asset)) return undefined;
+  const panel = page.panels.find((p) => p.n === reason.panel);
+  return panel && panelEditBounds(page, panel.n).ok ? panel.id : undefined;
+}
+
+/**
+ * Where one page stands and the one step that comes next. `offPlan`: the run that drew it marked it as different from
+ * its layout (RendersCard.attention 'layout'), which is a fault even when the page's own check has no words for it.
+ */
+export function pageStepOf(doc: ComicDoc, page: Page, opts: { offPlan?: boolean } = {}): PageStep {
+  const at = doc.pages.findIndex((p) => p.id === page.id);
+  const next = at >= 0 ? doc.pages[at + 1] : undefined;
+  const base = { pageId: page.id, n: page.n, ...(next ? { nextPageId: next.id } : {}) };
+  const open: PageStepDoes = { type: 'open_page' };
+  const { status, asset } = page.render;
+  if (status === 'queued' || status === 'rendering') return { ...base, kind: 'drawing', line: `Page ${page.n} is being drawn.` };
+  if (status === 'failed') return { ...base, kind: 'failed', line: `Page ${page.n} could not be drawn.`, step: { label: 'See why', does: open } };
+  if (!asset?.path) return { ...base, kind: 'undrawn', line: `Page ${page.n} is not drawn yet.`, step: { label: 'Open the page', does: open } };
+  if (!canServeToOwner(asset)) return { ...base, kind: 'withheld', line: `Page ${page.n} is held back by the safety check.`, step: { label: 'See why', does: open } };
+
+  const reason = pageReason(doc, page);
+  if (reason || opts.offPlan) {
+    const text = reason?.text ?? 'it came out differently from the plan';
+    const panelId = reason ? fixablePanel(page, reason) : undefined;
+    return {
+      ...base,
+      kind: 'fault',
+      line: `Page ${page.n}: ${text}${/[?…]$/u.test(text) ? '' : '.'}`,
+      // A safety note is told, never offered as something to fix.
+      step: { label: reason?.readOnly ? 'See why' : 'Fix something', does: panelId ? { type: 'fix_panel', panelId } : open }
+    };
+  }
+  if (status === 'stale' || isPageStale(doc, page)) {
+    return { ...base, kind: 'changed', line: `Page ${page.n} changed since it was drawn.`, step: { label: 'See what changed', does: open } };
+  }
+  return { ...base, kind: 'fine', line: `Page ${page.n} is ready to read.`, step: { label: 'Read from here', does: { type: 'read' } } };
 }
