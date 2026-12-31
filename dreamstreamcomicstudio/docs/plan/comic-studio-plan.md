@@ -224,7 +224,15 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **In the chat:** each page card's own next step, "Review my comic" from the chat, and panel motion.
+- **In the chat, the round after #380** (built and joined; in checks):
+  - **"Review my comic"** answers in the chat at once and free, from the checks made when each page was drawn: one card, page
+    by page, with a small picture, the fault in plain words and one button. A complaint ("page 3 looks wrong") brings the
+    same card and never starts a paid drawing without Approve.
+  - **Every drawn page shows its own next step** under its picture, and a tap opens the reader at that page.
+  - **A change reaches its picture:** new clothes, a new look or new colours mark the pictures that show the old ones, so
+    the next redraw draws them first and its price has them in. An upload, or an older picture the person went back to, is
+    left alone.
+- **Later in the chat:** panel motion.
 
 **Waiting:** the native iPhone and iPad app (#373 and the wave after it) is paused while the web app comes first. What it
 reads from the server keeps working: no summary key, card type or endpoint it uses changes meanwhile.

@@ -24,6 +24,7 @@ import {
   newId,
   pageByNumber,
   resolveCharacter,
+  specHashFor,
   type AssetRef,
   type Card,
   type CastKind,
@@ -76,7 +77,8 @@ import { OFF_PANEL_SHOTS, PANEL_LIMITS, panelCountNote } from '../../../shared/c
 import { STORY_SHAPES, STORY_SHAPE_IDS } from '../../../shared/comic/storyShape.js';
 import { planFlagOn } from './planFlags.js';
 import { bookHasCover } from '../../../shared/comic/book.js';
-import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
+import { coverNeedsDraw, missingSheetsFor, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
+import { pictureMarks } from '../../../shared/comic/pictureFreshness.js';
 import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
 import { looksWaiting } from '../../../shared/comic/keptLook.js';
 import { STYLE_PRESETS, getStylePreset, pageLookPresets } from '../../../shared/comic/stylePresets.js';
@@ -118,6 +120,7 @@ import {
   spendIsByok,
   estimateSpendAction,
   startAction,
+  withPictureMarks,
   type ActionOutcome
 } from './jobs.js';
 import {
@@ -437,9 +440,6 @@ const summaryFromLook = (look: Partial<CharacterLook>): string =>
     .map((s) => text(s, 200))
     .filter(Boolean)
     .join(', ');
-
-const lookChanged = (before: CharacterLook, patch: Partial<CharacterLook>) =>
-  Object.entries(patch).some(([k, v]) => (before as unknown as Record<string, unknown>)[k] !== v);
 
 const castKindArg = (v: unknown): CastKind | undefined => (typeof v === 'string' && (CAST_KINDS as readonly string[]).includes(v) ? (v as CastKind) : undefined);
 /** 2–12 for a group; 1 / absent = a single being. */
@@ -829,13 +829,23 @@ export const priceOf = (ctx: StudioContext, kind: 'page' | 'cover' | 'sheet', co
   return estimateJobs([{ kind, count }], doc.settings.quality, { override: doc.settings.imageModelOverride, byok: imageQuoteIsByok(ctx, kind), ...(lock ? { lock } : {}) }).usd;
 };
 
+/**
+ * What bringing these pages (and the cover) up to date costs after a change: the pictures of their characters the change
+ * makes wrong are drawn first and are in the price, as they are in the redraw button's.
+ */
+function redrawUsd(ctx: StudioContext, before: ComicDoc, after: ComicDoc, pages: readonly Page[], cover: boolean): number {
+  const pictures = missingSheetsFor(applyOps(after, pictureMarks(before, after)), [...pages]).length;
+  return (pages.length ? priceOf(ctx, 'page', pages.length) : 0) + (cover ? priceOf(ctx, 'cover') : 0) + (pictures ? priceOf(ctx, 'sheet', pictures) : 0);
+}
+
 /** What a change of look says instead of happening when it would make drawn pages or the cover out of date; '' when nothing would. */
 function lookStales(ctx: StudioContext, before: ComicDoc, ops: DocOp[], cost: Pick<CostFormatter, 'approx'>): string {
   const after = applyOps(before, ops);
-  const pages = before.pages.filter((p) => p.render.status === 'ready' && !isPageStale(before, p) && isPageStale(after, p)).length;
+  const stale = before.pages.filter((p) => p.render.status === 'ready' && !isPageStale(before, p) && isPageStale(after, p));
+  const pages = stale.length;
   const cover = before.cover.render.status === 'ready' && !isTargetStale(before, { kind: 'cover' }) && isTargetStale(after, { kind: 'cover' });
   if (!pages && !cover) return '';
-  const usd = (pages ? priceOf(ctx, 'page', pages) : 0) + (cover ? priceOf(ctx, 'cover') : 0);
+  const usd = redrawUsd(ctx, before, after, stale, cover);
   const what = [pages ? `${pages} drawn page${pages === 1 ? '' : 's'}` : '', cover ? 'the cover' : ''].filter(Boolean).join(' and ');
   return `Not changed yet: this makes ${what} out of date (redrawing ${cost.approx(usd)}). Tell the user and ask; call again with confirm:true to apply (their drawings stay as they are until they are drawn again).`;
 }
@@ -1174,7 +1184,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
   // The director's own gates, judged for this person (a governed person cannot turn approvals off).
   const gateReason = (d: ComicDoc, kind: SpendKind, o: { redraw?: boolean } = {}) => forcedGateReason(d, state, kind, { ...o, governed: neverAskOffFor(ctx) });
   // Every director edit is one undoable step with a short human label (origin 'director', contract §7).
-  const commit = (ops: DocOp[], label?: string) => ctx.session.commit(ops, { origin: 'director', ...(label ? { label } : {}) });
+  // New clothes, a look or colours mark the pictures that show the old ones, exactly as a change in the editor does; an
+  // upload or an older picture the person chose is left alone (pictureFreshness.ts).
+  const commit = (ops: DocOp[], label?: string) => ctx.session.commit(withPictureMarks(ctx.session.doc, ops), { origin: 'director', ...(label ? { label } : {}) });
   const byok = () => spendIsByok(ctx.keys);
   // Your drawings lead (COMIC_STYLE_SAMPLES): off, the director sees today's tools byte for byte.
   const samplesOn = styleSamplesOn(ctx.caps);
@@ -1406,7 +1418,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const staled = before.pages.filter((p) => p.render.status === 'ready' && !isPageStale(before, p) && isPageStale(preview, p));
         const coverStaled = before.cover.render.status === 'ready' && !isTargetStale(before, { kind: 'cover' }) && isTargetStale(preview, { kind: 'cover' });
         if ((staled.length || coverStaled) && args.confirm !== true) {
-          const usd = priceOf(ctx, 'page', staled.length) + (coverStaled ? priceOf(ctx, 'cover') : 0);
+          const usd = redrawUsd(ctx, before, preview, staled, coverStaled);
           const what = [staled.length ? `${staled.length} drawn page${staled.length === 1 ? '' : 's'}` : '', coverStaled ? 'the cover' : ''].filter(Boolean).join(' and ');
           return `Not changed yet: this makes ${what} out of date (redrawing ${cost.approx(usd)}). Tell the user and ask; call again with confirm:true to apply (they can also keep the drawings as they are).`;
         }
@@ -1416,7 +1428,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const length = await askLength();
         if (patch.pageCount !== undefined || patch.pageAspect) captured(`${f.pageCount} page${f.pageCount === 1 ? '' : 's'}, ${f.pageAspect}`);
         else captured('the format');
-        const stale = staled.length ? ` ${staled.length} drawn page${staled.length === 1 ? ' is' : 's are'} now out of date (redraw ${cost.approx(priceOf(ctx, 'page', staled.length))}, or keep them).` : '';
+        const stale = staled.length ? ` ${staled.length} drawn page${staled.length === 1 ? ' is' : 's are'} now out of date (redraw ${cost.approx(redrawUsd(ctx, before, preview, staled, false))}, or keep them).` : '';
         const lettering = patch.kind !== undefined || patch.lettering !== undefined ? followLetteringPreset() : '';
         // A storybook set above its new-plan maximum: say what new plans will do (PD-2; existing pages untouched).
         const clamp = patch.panelsPerPage !== undefined || patch.kind !== undefined ? panelCountNote(f) : undefined;
@@ -1490,20 +1502,24 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           if (Object.keys(look).length) patch.look = look as unknown as CharacterLook;
           if (!Object.keys(patch).length && !refs.length) throw argError(`Nothing to change for ${upper(existing.name)}.`);
           const ops: DocOp[] = Object.keys(patch).length ? [{ op: 'character', id, patch }] : [];
-          const changedLook = patch.look && lookChanged(existing.look, patch.look);
-          if ((changedLook || patch.count !== undefined || patch.kind) && existing.sheet.status === 'ready') {
-            ops.push({ op: 'render', target: { kind: 'sheet', id }, patch: { status: 'stale' } });
-            note = ` ${upper(finalName)}'s picture still shows the old look (a new one ${cost.approx(priceOf(ctx, 'sheet'))}, when the user wants it).`;
-          }
           const before = d;
           if (ops.length) commit(ops, `Cast: ${upper(finalName)}`);
+          const target = { kind: 'sheet', id } as const;
+          const drawn = existing.sheet.status === 'ready' && !!existing.sheet.asset;
+          const marked = drawn && doc().cast.find((c) => c.id === id)?.sheet.status === 'stale';
+          if (marked) {
+            note = ` ${upper(finalName)}'s picture still shows the old look (a new one ${cost.approx(priceOf(ctx, 'sheet'))}, when the user wants it).`;
+          } else if (drawn && specHashFor(before, target) !== specHashFor(doc(), target)) {
+            // Their own drawing or upload, an older one they went back to, or one from before the record: never drawn over by itself.
+            note = ` ${upper(finalName)}'s picture was kept as it is, so new drawings still follow it. Say so (a new one ${cost.approx(priceOf(ctx, 'sheet'))}, only if the user asks).`;
+          }
           // The drawn pages that show them change with it: named, with the one price that draws the picture and the pages.
           const now = doc();
           const behind = now.pages.filter((p) => p.render.status === 'ready' && isPageStale(now, p) && !isPageStale(before, before.pages.find((b) => b.id === p.id) ?? p));
           if (behind.length) {
             // The quote their redraw chip shows and the run bills: the missing picture is drawn first, inside it.
             const usd = estimateSpendAction(now, { type: 'render_pages', pageIds: behind.map((p) => p.id) }, byok(), await priceBookWithin(ctx)).usd;
-            note = ` ${behind.length === 1 ? `Page ${behind[0].n} still shows` : `Pages ${behind.map((p) => p.n).join(', ')} still show`} the old look. Say so in one clause, with the one price to bring ${behind.length === 1 ? 'it' : 'them'} up to date (${cost.approx(usd)}${note ? `, ${upper(finalName)}'s new picture included` : ''}); draw nothing without their yes.`;
+            note = `${marked ? '' : note} ${behind.length === 1 ? `Page ${behind[0].n} still shows` : `Pages ${behind.map((p) => p.n).join(', ')} still show`} the old look. Say so in one clause, with the one price to bring ${behind.length === 1 ? 'it' : 'them'} up to date (${cost.approx(usd)}${marked ? `, ${upper(finalName)}'s new picture included` : ''}); draw nothing without their yes.`;
           }
         } else {
           const nonHuman = !!kind && kind !== 'person';
@@ -1580,7 +1596,6 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         }
         const id = existing?.id || newId('pl');
         const ops: DocOp[] = Object.keys(patch).length || !existing ? [{ op: 'place', id, patch }] : [];
-        if (existing && look && existing.sheet.status === 'ready') ops.push({ op: 'render', target: { kind: 'place', id }, patch: { status: 'stale' } });
         if (ops.length) commit(ops, `${existing ? 'Place' : 'Add place'}: ${upper(finalName)}`);
         if (!existing) (state.added ??= []).push(id);
         const refNote = refs.length ? ` ${await attachRefs(ctx, { kind: 'place', id }, refs)}` : '';

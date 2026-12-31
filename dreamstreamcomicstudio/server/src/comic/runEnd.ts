@@ -3,8 +3,9 @@
 // one card, what it cost in one sentence, and one next step. Pure: jobs.ts finishProgress commits what this returns.
 
 import { isPageStale, renderTargetKey, type Card, type ComicDoc, type Msg, type NextStep, type RenderTarget } from '../../../shared/comic/doc.js';
-import { FIX_A_PAGE, isBlockingCard, isOwnNoteStep, KEEP_IT } from '../../../shared/comic/chipPolicy.js';
+import { FIX_A_PAGE, fixStepOf, isBlockingCard, isOwnNoteStep, KEEP_IT, REVIEW_MY_COMIC } from '../../../shared/comic/chipPolicy.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
+import type { PageReason } from '../../../shared/comic/pageStep.js';
 import { saysAlready } from '../../../shared/comic/replyShape.js';
 import type { CostFormatter } from './costText.js';
 import { withoutStudioLine } from './voice/lines/index.js';
@@ -28,10 +29,26 @@ export function costSentence(cost: CostFormatter, usd: number): string {
 const listed = (items: readonly (string | number)[]): string =>
   items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
-/** "Have a look at pages 7 and 12: they came out differently from the plan." ('' for none). */
-export function lookSentence(ns: readonly number[]): string {
+const ended = (s: string): string => (/[.!?…]$/u.test(s) ? s : `${s}.`);
+
+/** A reason longer than this is read on the page itself, never in the sentence that ends a run. */
+const REASON_MAX = 160;
+
+/**
+ * Which pages of a run are worth a look, and why ('' for none): "Have a look at page 7: the boat has nobody steering it."
+ * The reason is the page's own stored note (chipPolicy.ts pageFault); of several pages the most serious one says its own.
+ * Without one the plain sentence stays.
+ */
+export function lookSentence(ns: readonly number[], reasonOf: (n: number) => Pick<PageReason, 'text' | 'major'> | null = () => null): string {
   const pages = [...new Set(ns)].sort((a, b) => a - b);
   if (!pages.length) return '';
+  const why = pages.flatMap((n) => {
+    const reason = reasonOf(n);
+    return reason?.text && reason.text.length <= REASON_MAX ? [{ n, ...reason }] : [];
+  });
+  const first = why.find((r) => r.major) ?? why[0];
+  if (first && pages.length === 1) return `Have a look at page ${first.n}: ${ended(first.text)}`;
+  if (first) return `Have a look at ${pages.length > 6 ? `the ${pages.length} marked pages` : `pages ${listed(pages)}`}. Page ${first.n}: ${ended(first.text)}`;
   if (pages.length > 6) return `Have a look at the ${pages.length} marked pages: they came out differently from the plan.`;
   return pages.length === 1
     ? `Have a look at page ${pages[0]}: it came out differently from the plan.`
@@ -115,10 +132,14 @@ export interface CarriedRun {
   since?: number;
   attention: Attention[];
 }
-/** Only from a step that went well: a failure, a card that asks something or a chip keeps its own message. */
+/** A chip that only opens something the comic has: the next step's own chips take its place, and nothing is lost. */
+const onlyOpens = (s: NextStep): boolean => !s.action && !s.say && !!s.client && ['open_reader', 'open_tab', 'open_share', 'show_book', 'new_comic'].includes(s.client.type);
+
+/** Only from a step that went well: a failure, a card that asks something, or a chip that does something, keeps its own
+ *  message. */
 export function carriedRun(doc: Pick<ComicDoc, 'conversation'>, runAt: number | undefined, next: readonly RenderTarget[]): CarriedRun | null {
   const msg = runMessage(doc, runAt);
-  if (!msg || msg.nextSteps?.length || !msg.cards!.every((c) => c.type === 'renders' && (c.attention ?? []).every((a) => a.why === 'layout'))) return null;
+  if (!msg || !(msg.nextSteps ?? []).every(onlyOpens) || !msg.cards!.every((c) => c.type === 'renders' && (c.attention ?? []).every((a) => a.why === 'layout'))) return null;
   const card = msg.cards![msg.cards!.length - 1] as RendersCard;
   const again = new Set(next.map(renderTargetKey));
   const targets = (card.targets || []).filter((t) => (t.kind === 'page' || t.kind === 'cover') && !again.has(renderTargetKey(t)));
@@ -143,13 +164,15 @@ const sameLabel = (a: NextStep, b: NextStep): boolean => a.label.toLowerCase() =
 
 /**
  * The chips after a run drew pages: once every page is drawn, one next step (the cover, else reading it) and "Fix a
- * page" as the quiet other; the rest follow behind the cap. While pages are left, the steps stay as they are.
+ * page" as the quiet other, or "Review my comic" once the book is finished and its checks noted something; the rest
+ * follow behind the cap. While pages are left, the steps stay as they are.
  */
 export function afterDrawingSteps(doc: ComicDoc, own: readonly NextStep[]): NextStep[] {
   if (!allDrawn(doc)) return [...own];
   const main = own.find((s) => s.action?.type === 'render_cover') ?? own.find((s) => s.client?.type === 'open_reader') ?? own[0];
-  if (!main) return [FIX_A_PAGE];
-  return [main, FIX_A_PAGE, ...own.filter((s) => s !== main && !sameLabel(s, FIX_A_PAGE))];
+  const fix = fixStepOf(doc);
+  if (!main) return [fix];
+  return [main, fix, ...own.filter((s) => s !== main && !sameLabel(s, FIX_A_PAGE) && !sameLabel(s, REVIEW_MY_COMIC))];
 }
 
 /** The chips after one picture was drawn again: keep it (free), or try again (with its price; an edit goes back, free).

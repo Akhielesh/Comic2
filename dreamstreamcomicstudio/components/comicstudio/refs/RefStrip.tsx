@@ -4,7 +4,7 @@
 // Always shows an "Add photos" tile (camera-roll friendly multi-picker) — the old strip had no way to
 // add and a hover-only remove that touch screens could never reach. Tapping a thumbnail or the count
 // opens the drawer. Dropping or pasting images onto the strip uploads to this owner. A character whose
-// ready sheet was drawn from older photos shows the soft hint "New photos since this sheet — redraw
+// ready sheet was drawn from older photos shows the soft hint "New photos since this picture — redraw
 // ≈ $0.07" (a hint, never a stale mark, never an automatic redraw). Uploads started here show their
 // queue rows under the strip (progress + cancel, and every refusal: blocked, over the cap, a failed
 // upload with [Retry], "looks the same as photo 3") — a card never swallows an upload silently.
@@ -168,7 +168,7 @@ export const RefStrip: React.FC<RefStripProps> = ({ studio, owner, max = 5, onOp
           className="mt-1 inline-flex min-h-[44px] max-w-full items-center gap-1.5 rounded-xl px-2 text-left text-[12px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]"
         >
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--ds-accent)]" aria-hidden />
-          <span className="min-w-0">New photos since this sheet — redraw{hint.price ? ` ${hint.price}` : ''}</span>
+          <span className="min-w-0">New photos since this picture — redraw{hint.price ? ` ${hint.price}` : ''}</span>
         </button>
       )}
       {!onOpen && <RefsDrawer studio={studio} owner={owner} open={open} onClose={() => setOpen(false)} transport={transport} />}

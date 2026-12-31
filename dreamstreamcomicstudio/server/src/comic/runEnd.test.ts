@@ -4,7 +4,7 @@
 // Fakes only: no paid call, invented comics.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRender, newId, type Card, type ComicDoc, type Msg, type NextStep, type RenderTarget } from '../../../shared/comic/doc.js';
-import { chipPolicy, FIX_A_PAGE, isKeepStep, KEEP_IT } from '../../../shared/comic/chipPolicy.js';
+import { chipPolicy, FIX_A_PAGE, isKeepStep, KEEP_IT, REVIEW_MY_COMIC, SHARE_IT } from '../../../shared/comic/chipPolicy.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { SpendAction } from '../../../shared/comic/ops.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
@@ -89,6 +89,19 @@ describe('the words', () => {
     expect(lookSentence([7])).toBe('Have a look at page 7: it came out differently from the plan.');
     expect(lookSentence([12, 7, 7])).toBe('Have a look at pages 7 and 12: they came out differently from the plan.');
     expect(lookSentence([1, 2, 3, 4, 5, 6, 7])).toBe('Have a look at the 7 marked pages: they came out differently from the plan.');
+  });
+
+  it('say why, in the page’s own words: the most serious one leads, and without a note today’s sentence stays', () => {
+    const why = (notes: Record<number, { text: string; major: boolean }>) => (n: number) => notes[n] ?? null;
+    expect(lookSentence([7], why({ 7: { text: 'the boat has nobody steering it', major: true } }))).toBe('Have a look at page 7: the boat has nobody steering it.');
+    expect(lookSentence([7, 12], why({ 7: { text: 'the map is missing', major: false }, 12: { text: 'who is speaking?', major: true } }))).toBe('Have a look at pages 7 and 12. Page 12: who is speaking?');
+    expect(lookSentence([1, 2, 3, 4, 5, 6, 7], why({ 3: { text: 'the map is missing', major: false } }))).toBe('Have a look at the 7 marked pages. Page 3: the map is missing.');
+    expect(lookSentence([7], why({ 7: { text: 'x'.repeat(200), major: true } }))).toBe('Have a look at page 7: it came out differently from the plan.');
+    expect(lookSentence([7], why({}))).toBe('Have a look at page 7: it came out differently from the plan.');
+    // The sentence is kept when a finished book tells its story once.
+    expect(finishedStory('All 12 pages are drawn. That cost about $1.10. Have a look at page 7: the boat has nobody steering it.', 'Your comic is finished.')).toBe(
+      'Your comic is finished.\n\nHave a look at page 7: the boat has nobody steering it.'
+    );
   });
 
   it('drop the studio’s own “drawing now” line once it is over, in every voice, and nothing the Director wrote', () => {
@@ -224,7 +237,7 @@ describe('the pages to look at', () => {
     const { session, ctx } = setup();
     await tap(ctx, { type: 'render_pages' });
     const [m] = conv(session);
-    expect(m.text).toMatch(/ Have a look at pages 1 and 3: they came out differently from the plan\.$/);
+    expect(m.text).toMatch(/ Have a look at pages 1 and 3\. Page 1: looks off\.$/);
     expect(m.cards!.map((c) => c.type)).toEqual(['renders']);
     expect(rendersOf(m)[0].attention).toEqual([
       { pageId: 'pg_1', why: 'layout' },
@@ -324,6 +337,11 @@ describe('one approval, one message', () => {
     expect(carriedRun(ran(), 101, targets('pg_2'))).toBeNull(); // another approval
     expect(carriedRun(ran({ runAt: undefined }), undefined, targets('pg_2'))).toBeNull();
     expect(carriedRun(ran({ nextSteps: [KEEP_IT] }), 100, [])).toBeNull();
+    // Chips that only open something never stop the next step; one that spends or says something does.
+    const carried = (nextSteps: NextStep[]) => !!carriedRun(ran({ nextSteps }), 100, targets('pg_2'));
+    expect(carried([{ label: 'Read it', client: { type: 'open_reader' } }, FIX_A_PAGE, SHARE_IT])).toBe(true);
+    expect(carried([{ label: 'Redraw page 1', action: { type: 'render_pages', pageIds: ['pg_1'], force: true }, usd: 0.07 }])).toBe(false);
+    expect(carried([FIX_A_PAGE, REVIEW_MY_COMIC])).toBe(false);
     expect(carriedRun(ran({}, { attention: [{ pageId: 'pg_1', why: 'failed' }] }), 100, [])).toBeNull();
     // A page to look at is carried along with its mark.
     expect(carriedRun(ran({}, { attention: [{ pageId: 'pg_1', why: 'layout' }] }), 100, [{ kind: 'cover' }])).toMatchObject({ attention: [{ pageId: 'pg_1', why: 'layout' }] });

@@ -81,6 +81,15 @@ describe('bookReview', () => {
     expect(bookReview({ ...doc, cover: { ...doc.cover, render: { status: 'none' } } } as unknown as ComicDoc, NO_DEVICE).lines).toEqual([]);
   });
 
+  it('an earlier cover the person went back to on purpose is not something to look at', () => {
+    const doc = finished();
+    const first = doc.cover.render;
+    doc.cover = { ...doc.cover, title: 'Another title' };
+    const later = { path: 'u/p/cover-later.png', at: (first.asset?.at ?? 1) + 100, specHash: coverSpecHash(doc) };
+    doc.cover = { ...doc.cover, render: { ...first, history: [...(first.history ?? []), later as never] } };
+    expect(bookReview(doc, NO_DEVICE).lines.map((l) => l.key)).toEqual([]);
+  });
+
   it('serious notes come first, then what changed, then the small ones', () => {
     let doc = finished();
     doc = noted(doc, 1, [{ id: 'small', panel: 0, severity: 'minor', note: 'The sky is a little flat' }]);

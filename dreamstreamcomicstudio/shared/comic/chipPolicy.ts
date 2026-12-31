@@ -1,14 +1,18 @@
 // How many next-step chips a reply offers, and when it offers none (docs/features/simple-creation.md § Chips).
 // Chips never stack under an open question, an open Approve or a plan of work waiting for its Approve: the card is the
-// one thing to answer. What stays beside a card: "What would you change?" beside an Approve (free, it asks), the way back
-// to the plan these pages replaced (comic-studio-v4.md § Writing again), and the person's own notes the Director never
-// read (nothing they wrote is dropped without a way to send it). Otherwise a reply offers one main step and one quiet
+// one thing to answer. What stays beside a card: "What would you change?" beside an Approve (free, it asks), "Read the
+// pages" just written, or page 1 in four looks in its place while no look was chosen, the way back to the plan these pages
+// replaced (comic-studio-v4.md § Writing again), and the person's own notes the Director never read (nothing they wrote is
+// dropped without a way to send it). Otherwise a reply offers one main step and one quiet
 // other, in every voice; a quiet "Make another" and those notes never count toward the cap. Pure; the server runs a
 // reply's suggestions through it and the client runs whatever it would show.
 
-import { isPageStale, type Card, type ComicDoc, type NextStep } from './doc.js';
+import { isPageStale, type Card, type ComicDoc, type NextStep, type Page } from './doc.js';
 import { looksWaiting } from './keptLook.js';
+import { pageReason, type PageReason } from './pageStep.js';
+import { coverOutOfDate } from './pictureFreshness.js';
 import { planButtonPassed, writeAgainOf } from './planAsk.js';
+import { REVIEW_MY_COMIC } from './reviewAsk.js';
 import { VOICES, voiceProfile, type Voice } from './voice.js';
 
 /** The chips each voice offers: read from the one profile (voiceProfile), never a second copy of the numbers. */
@@ -67,6 +71,15 @@ const isReadPagesStep = (s: NextStep | null | undefined): boolean => s?.label ==
 /** A chip that only brings the pages on screen: nothing to offer while they already are. */
 export const opensPages = (s: NextStep | null | undefined): boolean => s?.client?.type === 'open_tab' && s.client.tab === 'pages' && !s.action;
 const isFixStep = (s: NextStep): boolean => s.label === FIX_A_PAGE.label && s.client?.type === 'open_tab';
+/** "Review my comic": what the checks noted when the pages were drawn, answered in the chat for free. */
+export { REVIEW_MY_COMIC };
+const isReviewStep = (s: NextStep): boolean => (s.say ?? s.label) === REVIEW_MY_COMIC.say && !s.action && !s.client;
+
+/** "See page 1 in 4 looks": the page itself in several looks, with its price (a tap opens the approval). Trying a look that
+ *  failed again names its own directions, and is another step. */
+const isPageLooksStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'render_style_options' && !!s.action.pageId && (s.action.presetIds?.length ?? 0) > 1;
+/** The person has chosen a look: page 1 in four looks is not offered any more, also not by an older reply. */
+const lookChosen = (doc: ChipDocView): boolean => !!doc?.style && (doc.style.chosen === true || doc.style.status === 'locked');
 
 /** "Keep it": the picture just drawn again stays. The chat answers it on this device (nothing is sent, nothing is spent)
  *  and shows the comic's own next step; an app that does not know it sends the words. */
@@ -98,14 +111,17 @@ const asStep = (chip: unknown): NextStep | undefined =>
 const isPlanStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'restore_plan' || (s?.action?.type === 'plan_pages' && s.action.replaces === true);
 
 /** The chips a reply may show: under a blocking card only what stays beside it, else the voice's cap (order kept). */
-export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput<T>): T[] => {
-  if (!Array.isArray(chips) || !chips.length) return [];
+export const chipPolicy = <T>(offered: readonly T[], input: ChipPolicyInput<T>): T[] => {
+  if (!Array.isArray(offered) || !offered.length) return [];
   const stepOf = input.stepOf ?? asStep;
+  const chips = lookChosen(input.doc) ? offered.filter((c) => !isPageLooksStep(stepOf(c))) : offered;
   const blocking = (input.cards || []).filter((c) => isBlockingCard(c, input.doc));
   if (blocking.length) {
     const approval = blocking.every((c) => c!.type === 'gate' || c!.type === 'work_plan');
     const change = approval ? chips.find((c) => asksForChange(stepOf(c))) : undefined;
-    return chips.filter((c) => c === change || (approval && isReadPagesStep(stepOf(c))) || isPlanStep(stepOf(c)) || isOwnNoteStep(stepOf(c)));
+    // One seat beside the Approve: page 1 in four looks while no look was chosen, else the pages to read.
+    const beside = approval ? (chips.find((c) => isPageLooksStep(stepOf(c))) ?? chips.find((c) => isReadPagesStep(stepOf(c)))) : undefined;
+    return chips.filter((c) => c === change || c === beside || isPlanStep(stepOf(c)) || isOwnNoteStep(stepOf(c)));
   }
   const cap = CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced;
   let counted = 0;
@@ -145,6 +161,8 @@ export const PICK_A_LOOK: NextStep = { label: 'Pick a look', client: { type: 'op
 export const MAKE_ANOTHER: NextStep = { label: 'Make another', client: { type: 'new_comic' } };
 /** "Read it": the reader (a free client step, never words sent to the Director). */
 export const READ_IT: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+/** "Share it": opens Share (free), however the chip reached the chat. */
+export const SHARE_IT: NextStep = { label: 'Share it', client: { type: 'open_share' } };
 /**
  * "Read to me" (fn-readaloud): the book opens reading itself aloud in the device's own voices (free, nothing leaves the
  * device). Young and simple get it on a finished comic; the client drops it where the device has no voice for the comic.
@@ -169,10 +187,10 @@ export const isReadToMeStep = (s: NextStep | null | undefined): boolean =>
   !!s && ((s.client?.type === 'open_reader' && s.client.readAloud === true) || (!s.client && !s.action && /^read to me$/i.test(s.label.trim())));
 const isReadStep = (s: NextStep): boolean => !isReadToMeStep(s) && (s.client?.type === 'open_reader' || /^read it$/i.test(s.label.trim()));
 /** The finished comic's own doc-state chips that "Read it · Make another" stand in for (sharing, updating the copy). */
-const isDoneStateStep = (s: NextStep): boolean => isFixStep(s) || isReadStep(s) || isReadToMeStep(s) || s.client?.type === 'open_share' || s.client?.type === 'new_comic';
+const isDoneStateStep = (s: NextStep): boolean => isFixStep(s) || isReviewStep(s) || isReadStep(s) || isReadToMeStep(s) || s.client?.type === 'open_share' || s.client?.type === 'new_comic';
 /** A free studio step that arrived as words only (a reply's legacy text suggestions): it runs as the step, not as a message. */
 const knownStep = (s: NextStep): NextStep | undefined =>
-  s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER, READ_IT, READ_TO_ME].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());
+  s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER, READ_IT, READ_TO_ME, SHARE_IT].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());
 
 const staleOf = (doc: ComicDoc, page: ComicDoc['pages'][number]): boolean => {
   try {
@@ -182,24 +200,56 @@ const staleOf = (doc: ComicDoc, page: ComicDoc['pages'][number]): boolean => {
   }
 };
 
+const coverStaleOf = (doc: ComicDoc): boolean => {
+  try {
+    return coverOutOfDate(doc);
+  } catch {
+    return false;
+  }
+};
+
 /**
- * The comic is done for now: every page drawn and up to date, and the cover drawn. A page the creator changed since it
- * was drawn (out of date), or a cover still to draw, is work left, so its chips stay. A book the person wants without a
- * cover waits for none.
+ * The comic is done for now: every page and the cover drawn and up to date. A page the creator changed since it was
+ * drawn, a cover still to draw or one that shows the old clothes, look or title is work left, so its chips stay. A book
+ * the person wants without a cover waits for none, and an earlier cover they went back to is their choice.
  */
 export const comicDone = (doc: ChipDocFacts): boolean =>
   !!doc &&
   Array.isArray(doc.pages) &&
   doc.pages.length > 0 &&
-  (doc.book?.cover === 'none' || doc.cover?.render?.status === 'ready') &&
+  (doc.book?.cover === 'none' || (doc.cover?.render?.status === 'ready' && !coverStaleOf(doc))) &&
   doc.pages.every((p) => !!p && p.render?.status === 'ready' && !!p.render.asset && !staleOf(doc, p));
+
+/** What a check that read nothing stores in place of a finding (server vision.ts). It says nothing about the page. */
+export const UNREAD_CHECK = 'Automatic page check returned no usable result';
+const SHEET_WORDS = /\b(?:character|model|cast|reference) sheet(s?)\b/giu;
+
+/**
+ * Why a drawn page is worth a look, from its own stored check (pageStep.ts pageReason), in everyday words. Null when
+ * nothing is left to say, when no check read this picture, and for a safety note (told on its own card, never offered as
+ * something to fix).
+ */
+export const pageFault = (doc: ComicDoc, page: Page): PageReason | null => {
+  const { qc } = page.render;
+  if (!qc || !qc.checkedAt || qc.issues?.some((i) => typeof i === 'string' && i.startsWith(UNREAD_CHECK))) return null;
+  try {
+    const reason = pageReason(doc, page);
+    return reason && !reason.readOnly ? { ...reason, text: reason.text.replace(SHEET_WORDS, 'character picture$1') } : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The quiet other after a drawing run: the review of a finished book whose checks noted something, else "Fix a page". */
+export const fixStepOf = (doc: ComicDoc): NextStep => (comicDone(doc) && doc.pages.some((p) => !!pageFault(doc, p)) ? REVIEW_MY_COMIC : FIX_A_PAGE);
 
 /**
  * The chips a voice offers, from the steps the studio worked out: fillers go for everyone; young and simple get
- * "Pick a look" (free) instead of "Show me 3 styles", no character sheets before a plan, and, once the comic is done,
+ * "Pick a look" (free) instead of "Show me 3 styles", no character pictures before a plan, and, once the comic is done,
  * Read to me · Read it · Make another (young) or Read it · Read to me · Make another (simple) in place of its sharing
- * chips. A step the turn added on a done comic (a retry, a fix, words a
- * tap says) stays first, with Read it after it. `stepOf`/`make` let the client run it over its chip models.
+ * chips; the review the turn brought takes the second seat of the simple voice. A step the turn added on a done comic (a
+ * retry, a fix, words a tap says) stays first, with Read it after it. `stepOf`/`make` let the client run it over its chip
+ * models.
  */
 export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFacts, stepOf: (t: T) => NextStep, make: (s: NextStep) => T): T[] {
   const kept = (items || [])
@@ -217,7 +267,8 @@ export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFac
     const extras = kept.filter((t) => !isDoneStateStep(stepOf(t)));
     if (extras.length) return [...extras, read];
     // Done: doneSteps' order (Make another is the quiet last chip, outside the cap), with the turn's own Read it kept.
-    return doneSteps(voice).map((s) => (s === READ_IT ? read : make(s)));
+    const review = voice === 'simple' ? kept.find((t) => isReviewStep(stepOf(t))) : undefined;
+    return doneSteps(voice).map((s) => (s === READ_IT ? read : s === READ_TO_ME && review ? review : make(s)));
   }
   const noPlan = (doc?.planStatus ?? 'none') === 'none';
   const out: T[] = [];

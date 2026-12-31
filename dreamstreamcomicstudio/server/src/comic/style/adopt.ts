@@ -39,6 +39,7 @@ import { COMIC_PRIVATE_BUCKET } from '../../config.js';
 import { logger } from '../../lib/logger.js';
 import { logSourceAdopt, logSourceRefusal } from '../counters.js';
 import { isOwnedAssetPath } from '../assets.js';
+import { markPictures } from '../lookPage.js';
 import { limitMessage, ownerName, planRefAdds, roomFor } from '../refs/addRefs.js';
 import { StudioError, type StudioContext } from '../types.js';
 import { measureAfter, profileNow, sameMeasure } from './measure.js';
@@ -449,6 +450,7 @@ async function adoptLocked(ctx: StudioContext, id: Extract<SourceItemId, { kind:
   const named = to.kind === 'character' ? live.cast.find((c) => c.id === to.id)?.name : to.kind === 'place' ? live.places.find((p) => p.id === to.id)?.name : undefined;
   const where = to.kind === 'style' ? 'the look' : named?.trim() || 'this comic';
   ctx.session.commit(ops, { origin, label: title ? `Added from ${title}` : 'Added a picture' });
+  if (to.kind === 'style') markPictures(ctx.session, live);
   void ctx.publishUrls([adopted.path, ...(adopted.variants || []).map((v) => v.path)]).catch(() => undefined);
   measureAfter(ctx, ops);
   logSourceAdopt(id.kind, to.kind);
@@ -582,6 +584,7 @@ export async function adoptOriginal(ctx: StudioContext, key: string, itemId: str
   const leadOps: DocOp[] = leads ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
   const ops = withLookAnswered(live, withLeadDrafted(live, [...removeOps, ...plan.ops, ...placed, ...leadOps]));
   ctx.session.commit(ops, { origin, label: `${restore ? 'Put back' : 'Added'} ${kitLookWords(kit.title)}` });
+  markPictures(ctx.session, live);
   // The look itself (server-only) at once: the kit's words and numbers, with what the person did to the same kit kept (or
   // what an Undo carries back), and mixed with the drawings when they are measured already (else the measure that follows
   // mixes it in, keeping what is written here).

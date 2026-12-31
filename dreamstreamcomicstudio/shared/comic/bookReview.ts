@@ -8,8 +8,9 @@
 
 import { staleReasons } from './anchors.js';
 import { directorNotes, type DirectorNote, type DirectorNoteSource, type DirectorNotesOptions } from './directorNotes.js';
-import { isPageStale, isTargetStale, type ClientAction, type ComicDoc, type Page, type RenderState } from './doc.js';
+import { isPageStale, type ClientAction, type ComicDoc, type Page, type RenderState } from './doc.js';
 import { panelEditBounds } from './panelEdit.js';
+import { coverOutOfDate } from './pictureFreshness.js';
 import { COVER_REF, REVIEW_CARD_LIMITS, type ReviewCard } from './review/card.js';
 import { currentDrawingCheck } from './reviewNotes.js';
 import { canServeToOwner } from './safety.js';
@@ -165,7 +166,8 @@ const changedLines = (doc: ComicDoc, pages: readonly Page[]): ReviewLine[] => {
     });
   }
   const cover = doc.cover?.render;
-  if (doc.book?.cover !== 'none' && shows(cover) && (cover.status === 'stale' || isTargetStale(doc, { kind: 'cover' }))) {
+  // A cover the person went back to on purpose is theirs, never something to look at.
+  if (shows(cover) && coverOutOfDate(doc)) {
     out.push({
       key: 'changed:cover',
       source: 'changed',

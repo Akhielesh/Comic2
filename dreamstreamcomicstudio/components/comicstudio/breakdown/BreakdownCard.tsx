@@ -181,7 +181,7 @@ const STATUS_LABEL: Record<Status, string> = {
   queued: 'Queued',
   rendering: 'Drawing',
   ready: 'Drawn',
-  stale: 'Out of date',
+  stale: 'Changed',
   failed: 'Failed',
   custom: 'Your art'
 };
@@ -636,7 +636,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   if (!doc.pages.length) {
     const writeUsd = planUsd(doc.format.pageCount || 1, byok, prices);
     return (
-      <CardShell title={title} icon={icon} aria-label="Page breakdown" className="min-w-0 max-w-full">
+      <CardShell title={title} icon={icon} aria-label="Your pages" className="min-w-0 max-w-full">
         <p className="text-[13px] text-[var(--ds-muted)]">There are no pages yet. Tell me about the story and I’ll plan them. You’ll see every page here before anything is drawn.</p>
         {!inGate && !offered && (
           <div className="mt-3">
@@ -686,11 +686,11 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
     <button
       type="button"
       onClick={() => setView('cost')}
-      title="Show the cost breakdown"
+      title="See what each part costs"
       className={cx('inline-flex items-center rounded underline decoration-dotted underline-offset-2 hover:text-[var(--ds-ink)] coarse:min-h-11 coarse:px-1', FOCUS_RING)}
     >
       {amountInSentence(cost.badge(quote.usd))} to draw
-      <span className="sr-only">. Show the cost breakdown</span>
+      <span className="sr-only">. See what each part costs</span>
     </button>
   );
   const meta = (
@@ -726,7 +726,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   // ── View controls, in the card's header: Pages or Cost for Pro; Easy opens costs from the total and closes them here ──
   const controls = pro ? (
     <Segmented<'plan' | 'cost'>
-      label="Breakdown view"
+      label="Pages or cost"
       value={showCosts ? 'cost' : 'plan'}
       onChange={setView}
       options={[
@@ -936,7 +936,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
       : allDrawn
         ? coverNeeds && !coverBusy
           ? book.cover.status === 'stale'
-            ? 'Every page is drawn. The cover is out of date: the title, style or cast changed since it was drawn.'
+            ? 'Every page is drawn. The title, look or characters changed since the cover was drawn.'
             : 'Every page is drawn. The cover is the last step.'
           : 'Every page is drawn. Ask for changes any time. Only what you change is redrawn.'
         : !quote.nothing
@@ -953,7 +953,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   const lastPageN = doc.pages.reduce((n, p) => Math.max(n, p.n), 0);
 
   return (
-    <CardShell title={title} icon={icon} right={controls} aria-label="Page breakdown" className="min-w-0 max-w-full">
+    <CardShell title={title} icon={icon} right={controls} aria-label="Your pages" className="min-w-0 max-w-full">
       {meta}
       {scope.gone && (
         <p className="mb-2 text-[12px] text-[var(--ds-muted)]">The pages this card showed are no longer in the book. Here is the whole book.</p>

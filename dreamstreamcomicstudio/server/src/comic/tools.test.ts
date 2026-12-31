@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { castNoun, createEmptyDoc, emptyRender, isPageStale, pageSpecHash, type AssetRef, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
+import { castNoun, createEmptyDoc, emptyRender, isPageStale, pageSpecHash, specHashFor, type AssetRef, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { lakeDrawnDoc } from './golden/fixtures.js';
-import { JOB_TIMINGS, imageRouteFor, startAction } from './jobs.js';
+import { JOB_TIMINGS, estimateSpendAction, imageRouteFor, startAction } from './jobs.js';
 import { estimateJobs, formatUsd, resolveImageJob } from '../../../shared/comic/models.js';
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { costFormatterFor } from './costText.js';
@@ -163,9 +163,12 @@ describe('K1: set_format 2–6, panel budgets, off-panel voices, lock-aware quot
     doc.imageModel = lock;
     setup(doc);
     const out = await call('set_format', { pageAspect: '1:1' });
-    const locked = estimateJobs([{ kind: 'page', count: 1 }], doc.settings.quality, { byok: false, lock }).usd;
-    const unlocked = estimateJobs([{ kind: 'page', count: 1 }], doc.settings.quality, { byok: false }).usd;
+    // The one person on it has no picture yet, so redrawing the page draws theirs first: the sentence says what the redraw button would.
+    const redraw = [{ kind: 'page' as const, count: 1 }, { kind: 'sheet' as const, count: 1 }];
+    const locked = estimateJobs(redraw, doc.settings.quality, { byok: false, lock }).usd;
+    const unlocked = estimateJobs(redraw, doc.settings.quality, { byok: false }).usd;
     expect(locked).not.toBe(unlocked);
+    expect(estimateSpendAction(ctx.session.doc, { type: 'render_pages', pageIds: [doc.pages[0].id], force: true }, false).usd).toBeCloseTo(locked, 6);
     expect(out).toMatch(/^Not changed yet: this makes 1 drawn page out of date/);
     expect(out).toContain(`(redrawing ${costFormatterFor(ctx).approx(locked)})`);
   });
@@ -183,7 +186,7 @@ describe('cast & places', () => {
 
   it('updates by case-insensitive name, attaches images, and marks a ready sheet out of date', async () => {
     const doc = plannedDoc();
-    doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 's.webp', source: 'generated', at: 1 } };
+    doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 's.webp', source: 'generated', at: 1 }, specHash: specHashFor(doc, { kind: 'sheet', id: 'c_maya' }) };
     setup(doc, [attachment(1), attachment(2)]);
     const out = await call('upsert_character', { name: 'MAYA', look: { hair: 'long braid' }, attachmentRefs: [2] });
     expect(out).toContain('Saved MAYA (lead). Added 1 photo to MAYA.');
@@ -193,6 +196,22 @@ describe('cast & places', () => {
     expect(maya.look).toMatchObject({ summary: 'Young courier with a red scarf', hair: 'long braid' });
     expect(maya.refs.map((r) => r.path)).toEqual([attachment(2).path]);
     expect(maya.sheet.status).toBe('stale');
+  });
+
+  it.each([
+    ['an upload', 'upload' as const, (h: string) => h],
+    ['an older picture they went back to', 'generated' as const, () => 'drawn-from-other-words'],
+    ['one from before the record', 'generated' as const, () => undefined]
+  ])('new clothes never draw over %s, and the reply says it was kept', async (_what, source, stamp) => {
+    const doc = plannedDoc();
+    doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 's.webp', source, at: 1 }, specHash: stamp(specHashFor(doc, { kind: 'sheet', id: 'c_maya' })!) };
+    setup(doc);
+    const out = await call('upsert_character', { name: 'MAYA', look: { outfit: 'a blue coat' } });
+    expect(ctx.session.doc.cast[0].sheet.status).toBe('ready');
+    expect(out).toContain("MAYA's picture was kept as it is, so new drawings still follow it.");
+    expect(out).not.toContain('still shows the old look');
+    // Words that are not about how she looks say nothing about her picture.
+    expect(await call('upsert_character', { name: 'MAYA', personality: 'brave' })).not.toContain('picture');
   });
 
   it('rejects bad attachment numbers, duplicate names and missing names', async () => {

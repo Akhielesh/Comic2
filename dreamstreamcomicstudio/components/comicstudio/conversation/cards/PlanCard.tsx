@@ -61,7 +61,7 @@ export const estimatePlanRender = (
 
 const PageStatus: React.FC<{ doc: ComicDoc; page: Page }> = ({ doc, page }) => {
   const s = page.render.status;
-  if (s === 'ready' && isPageStale(doc, page)) return <span className={cx('text-[11px] font-medium', TONE_TEXT.warning)}>Out of date</span>;
+  if (s === 'ready' && isPageStale(doc, page)) return <span className={cx('text-[11px] font-medium', TONE_TEXT.warning)}>Changed</span>;
   if (s === 'ready')
     return (
       <span className={cx('inline-flex items-center gap-1 text-[11px] font-medium', TONE_TEXT.success)}>

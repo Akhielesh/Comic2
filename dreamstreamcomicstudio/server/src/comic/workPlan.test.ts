@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { emptyRender, type Card, type ComicDoc, type Line, type Page, type SpendEntry, type WorkPlan, type WorkPlanCard } from '../../../shared/comic/doc.js';
+import type { DocOp } from '../../../shared/comic/ops.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { planMaxUsd, planTotalUsd, remainingSteps } from '../../../shared/comic/workPlan.js';
 import { startAction, type RunActionOptions } from './jobs.js';
@@ -475,6 +476,43 @@ describe('stops', () => {
     await approve(ctx, fresh);
     expect(ctx.imagesFake.calls).toHaveLength(6);
     expect(session.doc.workPlan).toMatchObject({ id: fresh.id, status: 'done' });
+  });
+
+  it.each<[string, (doc: ComicDoc) => DocOp]>([
+    ['the title, while the cover was drawn', () => ({ op: 'cover', patch: { title: 'Another title' } })],
+    ['a drawn page, while the cover was drawn', (d) => ({ op: 'page_panels', id: d.pages[0].id, panels: d.pages[0].panels.map((p, n) => (n ? p : { ...p, action: 'Everyone runs for the roof' })) })]
+  ])('changed by the person: %s. What they approved is told as drawn, never as unfinished and never as a finished comic', async (_what, change) => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    ctx.imagesFake.behave = (_req, i) => {
+      // 2 characters, 3 pages, then the cover.
+      if (i === 5) session.commit([change(session.doc)], { origin: 'user' });
+      return undefined;
+    };
+    const plan = await offered(ctx);
+    await approve(ctx, plan);
+    expect(session.doc.workPlan).toMatchObject({ status: 'done' });
+    const { text } = session.doc.conversation.at(-1)!;
+    expect(text).toMatch(/^That is everything you approved\. It cost /);
+    expect(text).not.toMatch(/finished|didn.t finish|Resume/);
+    // The same approval never pays for a second drawing of it.
+    expect(ctx.imagesFake.calls).toHaveLength(6);
+  });
+
+  it('new clothes while the character pictures are drawn: the pages wait for the price with the new picture in it', async () => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    ctx.imagesFake.behave = (_req, i) => {
+      if (i === 1) session.commit([{ op: 'character', id: 'c_maya', patch: { look: { ...session.doc.cast[0].look, outfit: 'a blue coat' } } }], { origin: 'user' });
+      return undefined;
+    };
+    const plan = await offered(ctx);
+    await approve(ctx, plan);
+    // Both pictures were drawn once; the one that no longer matches is asked about, with everything after it.
+    expect(ctx.imagesFake.calls).toHaveLength(2);
+    expect(session.doc.workPlan).toMatchObject({ status: 'proposed', stop: { reason: 'price' } });
+    expect(session.doc.workPlan!.steps.map((s) => s.label)).toEqual(['Character pictures (1)', 'Draw 3 pages', 'Cover', 'Ready to publish']);
+    expect(session.doc.conversation.at(-1)!.text).toMatch(/Nothing more starts until you approve the rest\.$/);
   });
 
   it('credit: MA’s check before a paid row stops the run and offers the rest, worded as a share', async () => {

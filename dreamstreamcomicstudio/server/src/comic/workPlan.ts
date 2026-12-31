@@ -36,6 +36,7 @@
 
 import { simpleOn, styleSamplesOn, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import {
+  findPage,
   newId,
   renderTargetKey,
   type Card,
@@ -43,6 +44,7 @@ import {
   type Gate,
   type Msg,
   type NextStep,
+  type RenderState,
   type SpendEntry,
   type WorkPlan,
   type WorkPlanCard,
@@ -53,9 +55,10 @@ import {
   type WorkStepKind
 } from '../../../shared/comic/doc.js';
 import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
+import { splitHeldBack } from '../../../shared/comic/pagePlanCheck.js';
 import { pageTargets, sheetTargets } from '../../../shared/comic/plan.js';
 import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
-import { isBlockingCard } from '../../../shared/comic/chipPolicy.js';
+import { comicDone, isBlockingCard } from '../../../shared/comic/chipPolicy.js';
 import { bookComplete } from '../../../shared/comic/finish.js';
 import { gateClosedFor, gateStampOps } from '../../../shared/comic/settle.js';
 import { PRICE_QUESTION_RE } from '../../../shared/comic/spendWords.js';
@@ -1145,6 +1148,19 @@ export const rowSpendOf = (doc: ComicDoc, step: Pick<WorkStep, 'kind'>): ((entry
 const spentSince = (doc: ComicDoc, before: ReadonlySet<string>, own: (entry: SpendEntry) => boolean): number =>
   round4(doc.spend.entries.reduce((sum, e) => (before.has(e.id) || !own(e) ? sum : sum + (Number.isFinite(e.usd) ? e.usd : 0)), 0));
 
+/**
+ * All that a row still asks for was drawn in it, and the person changed the comic meanwhile (a new title while its cover
+ * was being drawn). The row did what was approved: it is never told as unfinished, and never drawn a second time under
+ * the same approval. The new picture is theirs to ask for.
+ */
+const changedWhileDrawn = (doc: ComicDoc, kind: WorkStepKind, since: number): boolean => {
+  const landed = (r: RenderState): boolean => (r.status === 'ready' || r.status === 'stale') && !!r.asset && r.asset.at >= since;
+  if (kind === 'sheets') return sheetTargets(doc).every((c) => landed(c.sheet));
+  // A page the plan-fit check holds back was never this row's to draw.
+  if (kind === 'pages') return splitHeldBack(doc, pageTargets(doc).map((p) => p.id)).draw.every((id) => landed(findPage(doc, id)!.render));
+  return kind === 'cover' && landed(doc.cover.render);
+};
+
 /** The outcome of running one row. */
 type RowResult = { kind: 'done' } | { kind: 'stop'; reason: WorkPlanStopReason };
 
@@ -1181,6 +1197,7 @@ async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: 
   }
   const action = stepAction(step);
   if (!action) return { kind: 'done' };
+  const startedAt = Date.now();
   const started = await startAction(ctx, { ...action, quotedUsd: Math.max(step.usd, step.maxUsd ?? 0) } as StudioAction, own);
   const outcome = started.outcome;
   if (outcome.status === 'nothing') return { kind: 'done' };
@@ -1198,7 +1215,7 @@ async function runRow(ctx: StudioContext, plan: WorkPlan, step: WorkStep, base: 
   if (runSignal.aborted) return { kind: 'stop', reason: 'stopped' };
   // The comic still needs this row's work: some of it did not finish (a failed page, a refused drawing).
   const still = planNeedsFor(plan.kind, ctx.session.doc, planOptsFor(ctx)).find((n) => n.kind === step.kind);
-  return still ? { kind: 'stop', reason: 'failed' } : { kind: 'done' };
+  return still && !changedWhileDrawn(ctx.session.doc, step.kind, startedAt) ? { kind: 'stop', reason: 'failed' } : { kind: 'done' };
 }
 
 /** The pieces of a stop's message. */
@@ -1336,7 +1353,7 @@ async function finishPlan(ctx: StudioContext, plan: WorkPlan, say: RunActionOpti
   const spent = doc.spend.totalUsd;
   const total = spent > 0 ? ` It cost ${costFormatterFor(ctx).approx(spent)} in all.` : '';
   const held = doc.handmade ? null : planCheckGate(doc, pageTargets(doc).map((p) => p.id));
-  const text = held?.heldBack.length && held.notice ? `I drew everything I could.${total} ${held.notice}` : `Your comic is finished.${total}`;
+  const text = held?.heldBack.length && held.notice ? `I drew everything I could.${total} ${held.notice}` : comicDone(doc) ? `Your comic is finished.${total}` : `That is everything you approved.${total}`;
   const steps = nextStepsFor(doc, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
   commitWithMessage(ctx, say, planOps(doc, done, 'done'), inVoice(ctx, text), [], steps, undefined, true);
   logger.info('comic_work_plan_done', { projectId: ctx.projectId, steps: done.steps.length });

@@ -88,7 +88,7 @@ describe('cross-package components render their real UI', () => {
     expect(screen.getByRole('dialog', { name: 'Your style references' })).toBeInTheDocument();
     expect(screen.getByText(/Your photos stay private to you/)).toBeInTheDocument();
     // The breakdown card prices what is left to draw before anything is drawn.
-    const breakdown = screen.getByRole('region', { name: 'Page breakdown' });
+    const breakdown = screen.getByRole('region', { name: 'Your pages' });
     expect(within(breakdown).getByText(/Nothing is drawn until you approve/)).toBeInTheDocument();
   });
 
