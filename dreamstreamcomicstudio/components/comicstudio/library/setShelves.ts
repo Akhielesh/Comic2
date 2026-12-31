@@ -1,4 +1,4 @@
-// The Library's set shelves (PUB-3; docs/features/public-library.md): Series, Collections & magazines, and New from series
+// The Library's set shelves (PUB-3; docs/features/public-library.md): Series and collections, and New from series
 // you follow. Pure: listing rows in (public set rows, which the server mirrors with state.setKind / setCount /
 // setMembers), shelves and issue labels out. A row is trusted only as far as the public listing rule and these shape
 // checks: a malformed key drops the row (or the label), never guesses. Family shelves are never public, so never here.
@@ -59,7 +59,7 @@ export const foldLine = (c: Pick<SetShelfCard, 'kind' | 'count'>): string => (c.
 export const latestN = (c: Pick<SetShelfCard, 'members'>): number => c.members.reduce((max, m) => Math.max(max, m.n), 0);
 
 /**
- * The shelves: Series, Collections & magazines, and New from series you follow (followed series, newest first; their
+ * The shelves: Series and collections, and New from series you follow (followed series, newest first; their
  * latest issue named). Kids-friendly keeps only G and PG sets (a set is rated as its most grown-up member).
  */
 export function setShelves(rows: readonly SetShelfCard[], followed: readonly SetShelfCard[], kidsOnly = false) {
