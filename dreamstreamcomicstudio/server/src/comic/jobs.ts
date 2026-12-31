@@ -226,7 +226,7 @@ import { recordImageCall } from './billing.js';
 import { planCheckGate, sanitizeDrawOverfull, type HeldBackPage, type PlanGateResult } from './planCheckGate.js';
 import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
-import { afterDrawingSteps, afterRedrawSteps, carriedRun, costSentence, finishedStory, isSingleRedraw, lookSentence, pointerLine, resultInReply, runMessage, saidRanges, startedLine, type Attention } from './runEnd.js';
+import { afterDrawingSteps, afterRedrawSteps, carriedRun, costSentence, finishedStory, isSingleRedraw, lookSentence, pointerLine, resultInReply, runMessage, saidRanges, startedLine, uncheckedSentence, type Attention } from './runEnd.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
 import { followedOf, type FollowedItem } from '../../../shared/comic/direct/followed.js';
@@ -281,7 +281,8 @@ import { sayLine, voiceFor, youngCreatorFor } from './voice.js';
 import { finishingCardsOf } from './finishing.js';
 import { plainCopy, VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
-import { pageFault, PICK_A_LOOK, SHARE_IT, UNREAD_CHECK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
+import { checkReadNothing } from '../../../shared/comic/reviewNotes.js';
+import { comicDone, DRAW_COVER_AGAIN, pageFault, PICK_A_LOOK, REDRAW_CHANGED, SHARE_IT, UNREAD_CHECK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import { SEE_YOUR_BOOK } from '../../../shared/comic/replyShape.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
@@ -1634,13 +1635,17 @@ export const commitWithMessage = (ctx: StudioContext, opts: RunActionOptions, op
   // The line that closes a plan (or says why it stopped) goes on in the message its last step wrote, while that is still
   // the newest one: a book approved once is told once, with its pictures and the next step in one place.
   const told = opts.origin === 'job' && !cards.length ? runMessage(ctx.session.doc, opts.runAt) : null;
-  const drewPages = !!told?.cards?.some((c) => c.type === 'renders' && c.targets.some((t) => t.kind === 'page'));
-  const next = dedupeSteps([...(told?.nextSteps ?? []), ...(drewPages ? afterDrawingSteps(ctx.session.doc, steps ?? []) : (steps ?? []))]);
+  const drew = !!told?.cards?.some((c) => c.type === 'renders' && endsDrawing(ctx.session.doc, c.targets));
+  const next = dedupeSteps([...(told?.nextSteps ?? []), ...(drew ? afterDrawingSteps(ctx.session.doc, steps ?? []) : (steps ?? []))]);
   // A finished book (`closes`) says so once: what each step drew and cost gives way to the line that says it all.
   const story = !told ? text : closes ? finishedStory(told.text, text) : `${told.text}\n\n${text}`;
   const own = governMsg(ctx, told ? assistantMessage(story, told.cards, next) : assistantMessage(text, cards, steps));
   commitAs(ctx, [...ops, { op: 'message', msg: stampRunAt(opts, told ? { ...own, id: told.id } : own) }], opts.origin ?? 'job', label);
 };
+
+/** A run whose reply closes with the drawn book's steps: it drew pages, or the cover that finished the book. */
+const endsDrawing = (doc: ComicDoc, targets: readonly RenderTarget[]): boolean =>
+  targets.some((t) => t.kind === 'page') || (targets.some((t) => t.kind === 'cover') && comicDone(doc));
 
 /** A render run is under way for this comic: a target is queued or drawing, or a run still holds pending spend. */
 export const hasActiveRun = (session: StudioSessionApi): boolean => {
@@ -3439,6 +3444,10 @@ class RenderRun {
   private readonly notices: Card[] = [];
   /** Pages of this run that came out differently from the plan: marked on the result card and named in one sentence. */
   private readonly lookAt = new Set<string>();
+  /** Pages of this run whose own check card stays on the message: it says the fault, so the sentence does not say it too. */
+  private readonly saidOnCard = new Set<string>();
+  /** Pages of this run whose check could not read the drawing: told as that, never as a fault. */
+  private readonly unread = new Set<string>();
   /** What the page check raised, per page: one page keeps its card with the fixes, more become marks (finishProgress). */
   private readonly checks: { pageId: string; card: Card }[] = [];
   /** Sentences of the run that belong in its result, not on a card (the look the studio picked). */
@@ -4347,9 +4356,10 @@ class RenderRun {
     parts.push(
       lookSentence(look.map((p) => p.n), (n) => {
         const page = look.find((p) => p.n === n);
-        return page ? pageFault(doc, page) : null;
+        return page && !this.saidOnCard.has(page.id) ? pageFault(doc, page) : null;
       })
     );
+    parts.push(uncheckedSentence([...this.unread].filter((id) => !this.lookAt.has(id)).flatMap((id) => findPage(doc, id)?.n ?? [])));
     if (failed.length) {
       const first = failed[0];
       const reason = first.error ? first.error.trim().replace(/[.!\s]+$/, '') : '';
@@ -4506,8 +4516,13 @@ class RenderRun {
     const hidden = new Set(this.results.filter((r) => r.blocked).map((r) => renderTargetKey(r.job.target)));
     const checks = this.checks.filter((c) => !hidden.has(`page:${c.pageId}`));
     const pages = new Set([...this.lookAt, ...checks.map((c) => c.pageId)]);
-    if (jobs.filter((j) => j.target.kind === 'page').length > 1 && pages.size > 1) checks.forEach((c) => this.lookAt.add(c.pageId));
-    else this.notices.push(...checks.map((c) => c.card));
+    if (jobs.filter((j) => j.target.kind === 'page').length > 1 && pages.size > 1)
+      for (const c of checks) (checkReadNothing(findPage(this.session.doc, c.pageId)?.render.qc) ? this.unread : this.lookAt).add(c.pageId);
+    else
+      for (const c of checks) {
+        this.notices.push(c.card);
+        this.saidOnCard.add(c.pageId);
+      }
   }
 
   /** The pages (and the cover) of this run the person can see that came back in another shape than asked. */
@@ -4589,7 +4604,7 @@ class RenderRun {
       ? []
       : clean && !change && !this.opts.chained && isSingleRedraw(jobs) && !ok[0].reuse
         ? afterRedrawSteps(this.tryAgainStep('drawn') ?? this.goBackStep(jobs[0]), own)
-        : drewSomething && jobs.some((j) => j.target.kind === 'page')
+        : drewSomething && endsDrawing(this.session.doc, jobs.map((j) => j.target))
           ? afterDrawingSteps(this.session.doc, own)
           : own;
     // A picture that was kept when its new take failed has no "didn't draw" line on the card, so the chip offers it.
@@ -8680,7 +8695,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
       if (idea) add(say(idea));
     } else if (doc.planStatus === 'approved') {
       if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }));
-      else if (stale.length) add(spend(label('Redraw', 'Redraw the changed pages'), { type: 'render_pages' }));
+      else if (stale.length) add(spend(label('Redraw', REDRAW_CHANGED), { type: 'render_pages' }));
       if (look?.action) add(look);
     }
     // Every page left to draw is held back: no draw chip ($0 to draw), so point at the free fix instead.
@@ -8695,7 +8710,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   if (page1?.render.status === 'ready' && !doc.handmade && !coverOld && doc.cover.render.status !== 'ready' && coverStillToDraw(doc)) add(spend('Make the cover', { type: 'render_cover' }));
   // The cover still shows the old clothes, look or title. Only once the pages are right: drawn before the characters'
   // new pictures it would be out of date again, and paid for twice.
-  if (coverOld && !castBusy && doc.pages.length && doc.pages.every((p) => p.render.status === 'ready' && !isPageStale(doc, p))) add(spend('Draw the cover again', { type: 'render_cover' }));
+  if (coverOld && !castBusy && doc.pages.length && doc.pages.every((p) => p.render.status === 'ready' && !isPageStale(doc, p))) add(spend(DRAW_COVER_AGAIN, { type: 'render_cover' }));
   const inOrder = [...doc.pages].sort((a, b) => a.n - b.n).filter((p) => p.render.status === 'ready');
   // A page to draw again: a low score, else a fault its check called serious (never one the person set aside, a safety
   // note, or a page that is drawn again with the changed ones).

@@ -139,6 +139,7 @@ import {
   type LetteringStyleOpPatch,
   type LetterStylePatch
 } from './lettering/style.js';
+import { keptOnPurpose } from './pictureFreshness.js';
 import { capFor, refsOf, refOwnerKey } from './refs.js';
 import { i18nOf, isFailureKey, normalizeBalloonOverride, normalizeGlossaryTerm, normalizeTextTranslation, normalizeTranslationFailure, TRANSLATION_FAILURES_MAX } from './i18n.js';
 import { languageSpec, sameLanguage } from './languages.js';
@@ -909,6 +910,8 @@ const patchRenderRaw = (prev: RenderState | undefined, patch: Partial<RenderStat
   }
   const overflow = patch.history ? [] : history.slice(MAX_RENDER_HISTORY);
   const render: RenderState = { ...withoutMeta(base), ...patch, history: history.slice(0, MAX_RENDER_HISTORY) };
+  // A cover they chose to keep stays that cover through an edit of it, never through a new drawing.
+  if (render.kept && !(patch.parentPath && patch.specHash === base.specHash)) delete render.kept;
   return { render, overflow };
 };
 
@@ -1192,7 +1195,9 @@ const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>)
   };
   delete render.error;
   delete render.errorDetail;
+  delete render.kept;
   let next = setRender(doc, op.target, render);
+  if (op.target.kind === 'cover' && keptOnPurpose(next, r)) next = setRender(next, op.target, { ...render, kept: true });
   if (page) {
     const balloons = restoredBalloons(page, chosenBalloons);
     if (balloons) next = { ...next, pages: next.pages.map((p) => (p.id === page.id ? { ...p, balloons } : p)) };

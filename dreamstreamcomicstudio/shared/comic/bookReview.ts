@@ -12,7 +12,8 @@ import { isPageStale, type ClientAction, type ComicDoc, type Page, type RenderSt
 import { panelEditBounds } from './panelEdit.js';
 import { coverOutOfDate } from './pictureFreshness.js';
 import { COVER_REF, REVIEW_CARD_LIMITS, type ReviewCard } from './review/card.js';
-import { currentDrawingCheck } from './reviewNotes.js';
+import { plainSheetWords } from './pageStep.js';
+import { checkReadNothing, currentDrawingCheck, UNREAD_CHECK } from './reviewNotes.js';
 import { canServeToOwner } from './safety.js';
 
 /** Where a line is. */
@@ -73,8 +74,7 @@ export const reviewablePages = (doc: ComicDoc | null | undefined): Page[] =>
   (Array.isArray(doc?.pages) ? doc!.pages : []).filter((p) => shows(p.render)).sort((a, b) => a.n - b.n);
 
 /** The check ran and could not read the drawing: that is no note about the comic, it is no check. */
-const NO_RESULT_RE = /^Automatic page check returned no usable result/i;
-const checked = (page: Page): boolean => !!currentDrawingCheck(page) && !(page.render.qc?.issues ?? []).some((i) => typeof i === 'string' && NO_RESULT_RE.test(i));
+const checked = (page: Page): boolean => !!currentDrawingCheck(page) && !checkReadNothing(page.render.qc);
 
 const upperFirst = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const list = (words: readonly string[]): string => (words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
@@ -83,7 +83,7 @@ const list = (words: readonly string[]): string => (words.length <= 1 ? words.jo
 const withoutPlace = (text: string, name?: string): string => {
   let t = text.trim().replace(/^(?:Page \d+:|On page \d+)\s+/, '').replace(/^(Panel \d+) · /, '$1: ');
   if (name && t.startsWith(`${name}: `)) t = t.slice(name.length + 2);
-  return upperFirst(t);
+  return upperFirst(plainSheetWords(t));
 };
 
 /** The phone's small letters without pixel sizes: what a reader would notice. */
@@ -97,7 +97,7 @@ const plainWords = (note: DirectorNote): string => {
 
 /** Plan notes that change nothing a reader can see: they stay in the whole review. So does a landscape book's shape. */
 const PLAN_ONLY_RE = /^cont:[^:]+:(?:repeats|clears_nothing):/;
-const isReviewLine = (note: DirectorNote): boolean => !PLAN_ONLY_RE.test(note.key) && !note.key.startsWith('proof:landscape_book') && !(note.source === 'page_check' && /Automatic page check returned no usable result/i.test(note.text));
+const isReviewLine = (note: DirectorNote): boolean => !PLAN_ONLY_RE.test(note.key) && !note.key.startsWith('proof:landscape_book') && !(note.source === 'page_check' && note.text.includes(UNREAD_CHECK));
 
 const openPage = (page: Pick<Page, 'id' | 'n'>): { label: string; client: ClientAction } => ({ label: `Open page ${page.n}`, client: { type: 'open_page', pageId: page.id } });
 
@@ -136,7 +136,8 @@ export const changedWords = (doc: ComicDoc, page: Page): string => {
   const rest: string[] = [];
   for (const r of reasons) {
     if (r.panel && r.part !== 'panel_added') {
-      const what = r.text.replace(/^Panel \d+:\s*/, '');
+      // The record of who is in a panel holds their clothes too: a new coat is not somebody new.
+      const what = r.part === 'cast' ? 'who is in it, or how they look' : r.text.replace(/^Panel \d+:\s*/, '');
       panels.set(r.panel, [...(panels.get(r.panel) ?? []), what]);
     } else if (r.part === 'continuity') rest.push('what people wear or carry');
     else rest.push(r.text[0].toLowerCase() + r.text.slice(1));
@@ -173,7 +174,8 @@ const changedLines = (doc: ComicDoc, pages: readonly Page[]): ReviewLine[] => {
       source: 'changed',
       severity: 'minor',
       place: { kind: 'cover' },
-      text: 'The title, the look or the characters changed since it was drawn.',
+      // Drawn before the pages, it would follow the old ones and be paid for twice.
+      text: `The title, the look or the characters changed since it was drawn.${out.length ? ' Redraw the changed pages first, then the cover.' : ''}`,
       act: { kind: 'open', label: 'Open the cover', client: { type: 'open_tab', tab: 'cover' } }
     });
   }
@@ -264,9 +266,12 @@ export const nothingNoted = (doc: ComicDoc, review: BookReview, about: readonly 
 };
 
 const ORDER: Record<ReviewPlace['kind'], number> = { cover: 0, page: 1, pages: 2, cast: 3, language: 4 };
+/** The cover comes first, as in the book, except while changed pages have to be drawn before it. */
+const orderOf = (l: ReviewLine, coverLast: boolean): number => (coverLast && l.place.kind === 'cover' ? ORDER.pages + 0.5 : ORDER[l.place.kind]);
+const isChangedPages = (l: ReviewLine): boolean => l.source === 'changed' && (l.place.kind === 'page' || l.place.kind === 'pages');
 /** The book's own order: the cover, the pages, then the characters and the editions. Lines of one place stay ranked. */
-export const inBookOrder = (lines: readonly ReviewLine[]): ReviewLine[] =>
+export const inBookOrder = (lines: readonly ReviewLine[], coverLast = lines.some(isChangedPages)): ReviewLine[] =>
   lines
     .map((l, i) => ({ l, i }))
-    .sort((a, b) => ORDER[a.l.place.kind] - ORDER[b.l.place.kind] || (a.l.place.kind === 'page' && b.l.place.kind === 'page' ? a.l.place.n - b.l.place.n : 0) || a.i - b.i)
+    .sort((a, b) => orderOf(a.l, coverLast) - orderOf(b.l, coverLast) || (a.l.place.kind === 'page' && b.l.place.kind === 'page' ? a.l.place.n - b.l.place.n : 0) || a.i - b.i)
     .map(({ l }) => l);

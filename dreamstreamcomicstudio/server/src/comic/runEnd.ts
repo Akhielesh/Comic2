@@ -55,6 +55,14 @@ export function lookSentence(ns: readonly number[], reasonOf: (n: number) => Pic
     : `Have a look at pages ${listed(pages)}: they came out differently from the plan.`;
 }
 
+/** The pages whose check could not read the drawing ('' for none): nothing is claimed about them, and they are worth a look. */
+export function uncheckedSentence(ns: readonly number[]): string {
+  const pages = [...new Set(ns)].sort((a, b) => a - b);
+  if (!pages.length) return '';
+  if (pages.length > 6) return `I couldn't check ${pages.length} of the pages, so have a look at them yourself.`;
+  return `I couldn't check ${pages.length === 1 ? `page ${pages[0]}` : `pages ${listed(pages)}`}, so have a look at ${pages.length === 1 ? 'it' : 'them'} yourself.`;
+}
+
 /** The line a progress message opens with. True however the run ends, so a restart in the middle never leaves a lie. */
 export const startedLine = (label: string, price: string): string => {
   const what = /^[A-Z][a-z]+ing\b/.test(label) ? `I started ${label[0].toLowerCase()}${label.slice(1)}` : label;

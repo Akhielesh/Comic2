@@ -7,19 +7,21 @@
 // other, in every voice; a quiet "Make another" and those notes never count toward the cap. Pure; the server runs a
 // reply's suggestions through it and the client runs whatever it would show.
 
-import { isPageStale, type Card, type ComicDoc, type NextStep, type Page } from './doc.js';
+import { isPageStale, type AssetRef, type Card, type ComicDoc, type NextStep, type Page } from './doc.js';
 import { looksWaiting } from './keptLook.js';
 import { pageReason, type PageReason } from './pageStep.js';
 import { coverOutOfDate } from './pictureFreshness.js';
 import { planButtonPassed, writeAgainOf } from './planAsk.js';
 import { REVIEW_MY_COMIC } from './reviewAsk.js';
+import { UNREAD_CHECK } from './reviewNotes.js';
+import { canServeToOwner } from './safety.js';
 import { VOICES, voiceProfile, type Voice } from './voice.js';
 
 /** The chips each voice offers: read from the one profile (voiceProfile), never a second copy of the numbers. */
 export const CHIP_CAPS: Readonly<Record<Voice, number>> = Object.fromEntries(VOICES.map((v) => [v, voiceProfile(v).chips])) as Record<Voice, number>;
 
 /** The doc state a card's openness reads (the open gate, the plan of work, the kept plan, the looks and the one in use). */
-export type ChipDocView = (Pick<ComicDoc, 'gate' | 'workPlan'> & Partial<Pick<ComicDoc, 'keptPlan' | 'style'>>) | null | undefined;
+export type ChipDocView = (Pick<ComicDoc, 'gate' | 'workPlan'> & Partial<Pick<ComicDoc, 'keptPlan' | 'style' | 'pages' | 'cover'>>) | null | undefined;
 
 /** A card that waits for the person's answer (its own buttons are the next step). */
 export const isBlockingCard = (card: Card | null | undefined, doc: ChipDocView): boolean => {
@@ -73,11 +75,31 @@ export const opensPages = (s: NextStep | null | undefined): boolean => s?.client
 const isFixStep = (s: NextStep): boolean => s.label === FIX_A_PAGE.label && s.client?.type === 'open_tab';
 /** "Review my comic": what the checks noted when the pages were drawn, answered in the chat for free. */
 export { REVIEW_MY_COMIC };
+export { UNREAD_CHECK };
 const isReviewStep = (s: NextStep): boolean => (s.say ?? s.label) === REVIEW_MY_COMIC.say && !s.action && !s.client;
 
 /** "See page 1 in 4 looks": the page itself in several looks, with its price (a tap opens the approval). Trying a look that
  *  failed again names its own directions, and is another step. */
 const isPageLooksStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'render_style_options' && !!s.action.pageId && (s.action.presetIds?.length ?? 0) > 1;
+/** "Draw the cover again": the cover shows the old title, look or clothes (jobs.ts nextStepsFor). */
+export const DRAW_COVER_AGAIN = 'Draw the cover again';
+/** "Redraw the changed pages": pages changed since they were drawn; some held back, it says how many it draws. */
+export const REDRAW_CHANGED = 'Redraw the changed pages';
+/**
+ * One of those two whose reason is gone (an Undo, or drawn another way since): an older reply offers it no more, and a
+ * tap never pays for a picture that is right. "Try again" after a drawing asks for another take, and stays.
+ */
+const isDrawnSince = (s: NextStep | null | undefined, doc: ChipDocView): boolean => {
+  const { pages, cover } = doc ?? {};
+  if (!s?.action || !pages || !cover) return false;
+  try {
+    if (s.label === DRAW_COVER_AGAIN) return s.action.type === 'render_cover' && cover.render.status === 'ready' && !coverOutOfDate(doc as ComicDoc);
+    if (s.action.type !== 'render_pages' || s.action.pageIds || s.action.force || !(s.label === REDRAW_CHANGED || /^Redraw \d+ pages? \(/.test(s.label))) return false;
+    return pages.length > 0 && pages.every((p) => p.render.status === 'ready' && !isPageStale(doc as ComicDoc, p));
+  } catch {
+    return false;
+  }
+};
 /** The person has chosen a look: page 1 in four looks is not offered any more, also not by an older reply. */
 const lookChosen = (doc: ChipDocView): boolean => !!doc?.style && (doc.style.chosen === true || doc.style.status === 'locked');
 
@@ -114,7 +136,8 @@ const isPlanStep = (s: NextStep | null | undefined): boolean => s?.action?.type 
 export const chipPolicy = <T>(offered: readonly T[], input: ChipPolicyInput<T>): T[] => {
   if (!Array.isArray(offered) || !offered.length) return [];
   const stepOf = input.stepOf ?? asStep;
-  const chips = lookChosen(input.doc) ? offered.filter((c) => !isPageLooksStep(stepOf(c))) : offered;
+  const chosen = lookChosen(input.doc);
+  const chips = offered.filter((c) => !(chosen && isPageLooksStep(stepOf(c))) && !isDrawnSince(stepOf(c), input.doc));
   const blocking = (input.cards || []).filter((c) => isBlockingCard(c, input.doc));
   if (blocking.length) {
     const approval = blocking.every((c) => c!.type === 'gate' || c!.type === 'work_plan');
@@ -200,6 +223,7 @@ const staleOf = (doc: ComicDoc, page: ComicDoc['pages'][number]): boolean => {
   }
 };
 
+const isHeldBack = (asset: AssetRef | undefined): boolean => !!asset && !canServeToOwner(asset);
 const coverStaleOf = (doc: ComicDoc): boolean => {
   try {
     return coverOutOfDate(doc);
@@ -211,18 +235,15 @@ const coverStaleOf = (doc: ComicDoc): boolean => {
 /**
  * The comic is done for now: every page and the cover drawn and up to date. A page the creator changed since it was
  * drawn, a cover still to draw or one that shows the old clothes, look or title is work left, so its chips stay. A book
- * the person wants without a cover waits for none, and an earlier cover they went back to is their choice.
+ * the person wants without a cover waits for none, and an earlier cover they went back to is their choice. A picture the
+ * safety check holds back is on show to nobody, so nothing with one in it is finished.
  */
 export const comicDone = (doc: ChipDocFacts): boolean =>
   !!doc &&
   Array.isArray(doc.pages) &&
   doc.pages.length > 0 &&
-  (doc.book?.cover === 'none' || (doc.cover?.render?.status === 'ready' && !coverStaleOf(doc))) &&
-  doc.pages.every((p) => !!p && p.render?.status === 'ready' && !!p.render.asset && !staleOf(doc, p));
-
-/** What a check that read nothing stores in place of a finding (server vision.ts). It says nothing about the page. */
-export const UNREAD_CHECK = 'Automatic page check returned no usable result';
-const SHEET_WORDS = /\b(?:character|model|cast|reference) sheet(s?)\b/giu;
+  (doc.book?.cover === 'none' || (doc.cover?.render?.status === 'ready' && !isHeldBack(doc.cover.render.asset) && !coverStaleOf(doc))) &&
+  doc.pages.every((p) => !!p && p.render?.status === 'ready' && !!p.render.asset && !isHeldBack(p.render.asset) && !staleOf(doc, p));
 
 /**
  * Why a drawn page is worth a look, from its own stored check (pageStep.ts pageReason), in everyday words. Null when
@@ -231,10 +252,10 @@ const SHEET_WORDS = /\b(?:character|model|cast|reference) sheet(s?)\b/giu;
  */
 export const pageFault = (doc: ComicDoc, page: Page): PageReason | null => {
   const { qc } = page.render;
-  if (!qc || !qc.checkedAt || qc.issues?.some((i) => typeof i === 'string' && i.startsWith(UNREAD_CHECK))) return null;
+  if (!qc || !qc.checkedAt) return null;
   try {
     const reason = pageReason(doc, page);
-    return reason && !reason.readOnly ? { ...reason, text: reason.text.replace(SHEET_WORDS, 'character picture$1') } : null;
+    return reason && !reason.readOnly ? reason : null;
   } catch {
     return null;
   }

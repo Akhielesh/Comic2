@@ -4,14 +4,14 @@
 // Fakes only: no paid call, invented comics.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRender, newId, type Card, type ComicDoc, type Msg, type NextStep, type RenderTarget } from '../../../shared/comic/doc.js';
-import { chipPolicy, FIX_A_PAGE, isKeepStep, KEEP_IT, REVIEW_MY_COMIC, SHARE_IT } from '../../../shared/comic/chipPolicy.js';
+import { chipPolicy, comicDone, FIX_A_PAGE, isKeepStep, KEEP_IT, REVIEW_MY_COMIC, SHARE_IT, UNREAD_CHECK } from '../../../shared/comic/chipPolicy.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { SpendAction } from '../../../shared/comic/ops.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { costFormatter, DOLLAR_VIEW } from './costText.js';
 import { commitWithMessage, JOB_TIMINGS, nextStepsFor, startAction, type RunActionOptions } from './jobs.js';
 import { fakeImages, newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
-import { afterDrawingSteps, carriedRun, costSentence, finishedStory, lookSentence, resultInReply, runMessage, saidRanges, startedLine } from './runEnd.js';
+import { afterDrawingSteps, carriedRun, costSentence, finishedStory, lookSentence, resultInReply, runMessage, saidRanges, startedLine, uncheckedSentence } from './runEnd.js';
 import type { StudioSession } from './session.js';
 import { StudioError } from './types.js';
 import { studioLine, withoutStudioLine } from './voice/lines/index.js';
@@ -91,6 +91,13 @@ describe('the words', () => {
     expect(lookSentence([1, 2, 3, 4, 5, 6, 7])).toBe('Have a look at the 7 marked pages: they came out differently from the plan.');
   });
 
+  it('name the pages whose check could not read the drawing, and claim nothing about them', () => {
+    expect(uncheckedSentence([])).toBe('');
+    expect(uncheckedSentence([2])).toBe("I couldn't check page 2, so have a look at it yourself.");
+    expect(uncheckedSentence([5, 2, 2])).toBe("I couldn't check pages 2 and 5, so have a look at them yourself.");
+    expect(uncheckedSentence([1, 2, 3, 4, 5, 6, 7])).toBe("I couldn't check 7 of the pages, so have a look at them yourself.");
+  });
+
   it('say why, in the page’s own words: the most serious one leads, and without a note today’s sentence stays', () => {
     const why = (notes: Record<number, { text: string; major: boolean }>) => (n: number) => notes[n] ?? null;
     expect(lookSentence([7], why({ 7: { text: 'the boat has nobody steering it', major: true } }))).toBe('Have a look at page 7: the boat has nobody steering it.');
@@ -130,6 +137,37 @@ describe('one story per run', () => {
     expect(m.text).not.toMatch(/—|–|sheet|render/i);
     // After the last page: one next step, and "Fix a page" as the quiet other.
     expect(labels(m.nextSteps).slice(0, 2)).toEqual(['Make the cover', FIX_A_PAGE.label]);
+  });
+
+  it('one page with a check card of its own: the card says the fault, the sentence does not say it again', async () => {
+    vi.mocked(analyzePageRender).mockResolvedValue({ qc: { score: 0.6, issues: ['The map is missing.'], checkedAt: 1 }, balloons: [], model: 'vision-x' });
+    const { session, ctx } = setup();
+    await tap(ctx, { type: 'render_pages', pageIds: ['pg_1'] });
+    const last = at(conv(session), -1);
+    expect(JSON.stringify(last.cards)).toContain('The map is missing');
+    expect(last.text).toMatch(/^Page 1 is drawn\. That cost \$0\.\d\d\.$/);
+  });
+
+  it('a check that read nothing is told as that, on a card for one page and in a sentence for several', async () => {
+    vi.mocked(analyzePageRender).mockResolvedValue({ qc: { score: 0.5, issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`], checkedAt: 1 }, balloons: [], model: 'vision-x' });
+    const one = setup();
+    await tap(one.ctx, { type: 'render_pages', pageIds: ['pg_1'] });
+    const told = at(conv(one.session), -1);
+    expect(told.cards!.find((c) => c.type === 'notice')).toMatchObject({ text: "I couldn't check page 1, so have a look at it yourself." });
+    expect(told.text).not.toContain('differently');
+    const all = setup();
+    await tap(all.ctx, { type: 'render_pages' });
+    const { text, cards } = at(conv(all.session), -1);
+    expect(text).toMatch(/^All 3 pages are drawn\. .*I couldn't check pages 1, 2 and 3, so have a look at them yourself\.$/s);
+    expect(JSON.stringify([text, cards])).not.toMatch(/Automatic page check|differently/);
+  });
+
+  it('the cover that finishes the book closes with the finished book’s own steps', async () => {
+    const { session, ctx } = setup();
+    await tap(ctx, { type: 'render_pages' });
+    await tap(ctx, { type: 'render_cover' });
+    expect(comicDone(session.doc)).toBe(true);
+    expect(labels(at(conv(session), -1).nextSteps)).toEqual(expect.arrayContaining(['Read it', FIX_A_PAGE.label]));
   });
 
   it('a person who sees a share of usage never reads dollars', async () => {

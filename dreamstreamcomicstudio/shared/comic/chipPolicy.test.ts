@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asset, makeSampleDoc } from '../../components/comicstudio/board/__fixtures__/sampleDoc';
-import { CHIP_CAPS, chipPolicy, comicDone, FIX_A_PAGE, fixStepOf, isBlockingCard, isOwnNoteStep, opensPages, pageFault, READ_THE_PAGES, REVIEW_MY_COMIC, SHARE_IT, UNREAD_CHECK, voiceSteps, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
+import { CHIP_CAPS, chipPolicy, comicDone, DRAW_COVER_AGAIN, FIX_A_PAGE, fixStepOf, isBlockingCard, isOwnNoteStep, opensPages, pageFault, READ_THE_PAGES, REDRAW_CHANGED, REVIEW_MY_COMIC, SHARE_IT, UNREAD_CHECK, voiceSteps, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
 import { coverSpecHash, pageSpecHash, type Card, type ComicDoc, type Gate, type NextStep, type WorkPlan } from './doc.js';
 
 const chips = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -163,6 +163,32 @@ describe('a finished book', () => {
     expect(comicDone(renamed)).toBe(false);
     expect(comicDone({ ...renamed, book: { ...renamed.book, cover: 'none' } as ComicDoc['book'] })).toBe(true);
     expect(comicDone({ ...doc, cover: { ...doc.cover, render: { status: 'none', history: [] } } })).toBe(false);
+  });
+
+  it('is not done while the safety check holds a page or the cover back: it is on show to nobody', () => {
+    const held = { assessed: 'X', at: 1 } as const;
+    expect(comicDone(finished((d) => (d.pages[1].render.asset!.safety = held)))).toBe(false);
+    expect(comicDone(finished((d) => (d.cover.render.asset!.safety = held)))).toBe(false);
+  });
+
+  it('an older reply stops offering a redraw whose reason is gone, and the next real step takes its seat', () => {
+    const doc = finished();
+    const cover: NextStep = { label: DRAW_COVER_AGAIN, action: { type: 'render_cover', quotedUsd: 0.06 }, usd: 0.06 };
+    const pages: NextStep = { label: REDRAW_CHANGED, action: { type: 'render_pages', quotedUsd: 0.2 }, usd: 0.2 };
+    const some: NextStep = { ...pages, label: 'Redraw 2 pages (page 3 held back)' };
+    const read: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+    const shown = (steps: NextStep[], d: ComicDoc) => chipPolicy(steps, { voice: 'balanced', doc: d }).map((s) => s.label);
+    expect(shown([cover, read, SHARE_IT], doc)).toEqual(['Read it', 'Share it']);
+    expect(shown([pages, some, read], doc)).toEqual(['Read it']);
+    // Still out of date: offered.
+    const renamed: ComicDoc = { ...doc, cover: { ...doc.cover, title: 'Another title' } };
+    expect(shown([cover, read], renamed)).toEqual([DRAW_COVER_AGAIN, 'Read it']);
+    const changed: ComicDoc = { ...doc, pages: doc.pages.map((p, i) => (i ? p : { ...p, panels: p.panels.map((x) => ({ ...x, action: 'They run for the roof' })) })) };
+    expect(shown([pages, read], changed)).toEqual([REDRAW_CHANGED, 'Read it']);
+    // Another take of a picture that is right is the person's to ask for.
+    expect(shown([{ ...cover, label: 'Try again' }, { ...pages, label: 'Redraw page 1', action: { type: 'render_pages', pageIds: [doc.pages[0].id], force: true } }], doc)).toEqual(['Try again', 'Redraw page 1']);
+    // A comic without its pages at hand (the reply gallery) is left alone.
+    expect(chipPolicy([cover], { voice: 'balanced' })).toEqual([cover]);
   });
 
   it('offers Review my comic in the seat of Fix a page when a check noted something', () => {

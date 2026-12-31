@@ -352,6 +352,17 @@ describe('the book kind (KID-4: Make my comic)', () => {
     expect(planGrew({ steps: [step('sheets', 0.04, { count: 2 })] }, [{ kind: 'sheets', count: 3 }])).toBe(true);
   });
 
+  it('a picture that has to be drawn again stops what would be drawn from the old one, and nothing after that', () => {
+    const at = (pages: 'todo' | 'done', cover: 'todo' | 'done') => ({
+      steps: [step('sheets', 0.04, { count: 2, status: 'done' }), step('pages', 0.2, { count: 4, status: pages }), step('cover', 0.06, { status: cover }), step('ready', 0)]
+    });
+    const again = [{ kind: 'sheets' as const, count: 1 }];
+    expect(planGrew(at('todo', 'todo'), [...again, { kind: 'pages', count: 4 }])).toBe(true);
+    expect(planGrew(at('done', 'todo'), again)).toBe(true);
+    expect(planGrew(at('done', 'done'), again)).toBe(false); // everything approved is drawn: the ending offers the rest
+    expect(planGrew(at('done', 'todo'), [{ kind: 'cover' }])).toBe(false);
+  });
+
   it('"Show me the pages before you draw" stops at the first paid row after the writing; with nothing to write there is none', () => {
     const steps = [step('read', 0.01), step('plan', 0.01), step('ready', 0), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 })];
     expect(pagesFirstRow(steps)?.kind).toBe('sheets');

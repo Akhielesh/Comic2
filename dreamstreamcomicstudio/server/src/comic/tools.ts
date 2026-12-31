@@ -77,7 +77,7 @@ import { OFF_PANEL_SHOTS, PANEL_LIMITS, panelCountNote } from '../../../shared/c
 import { STORY_SHAPES, STORY_SHAPE_IDS } from '../../../shared/comic/storyShape.js';
 import { planFlagOn } from './planFlags.js';
 import { bookHasCover } from '../../../shared/comic/book.js';
-import { coverNeedsDraw, missingSheetsFor, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
+import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
 import { pictureMarks } from '../../../shared/comic/pictureFreshness.js';
 import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
 import { looksWaiting } from '../../../shared/comic/keptLook.js';
@@ -830,22 +830,24 @@ export const priceOf = (ctx: StudioContext, kind: 'page' | 'cover' | 'sheet', co
 };
 
 /**
- * What bringing these pages (and the cover) up to date costs after a change: the pictures of their characters the change
- * makes wrong are drawn first and are in the price, as they are in the redraw button's.
+ * What bringing these pages (and the cover) up to date costs after a change: the quote of the redraw button that follows
+ * it, at this person's prices. The pictures of their characters the change makes wrong are drawn first, inside it.
  */
-function redrawUsd(ctx: StudioContext, before: ComicDoc, after: ComicDoc, pages: readonly Page[], cover: boolean): number {
-  const pictures = missingSheetsFor(applyOps(after, pictureMarks(before, after)), [...pages]).length;
-  return (pages.length ? priceOf(ctx, 'page', pages.length) : 0) + (cover ? priceOf(ctx, 'cover') : 0) + (pictures ? priceOf(ctx, 'sheet', pictures) : 0);
+async function redrawUsd(ctx: StudioContext, before: ComicDoc, after: ComicDoc, pages: readonly Page[], cover: boolean): Promise<number> {
+  const marked = applyOps(after, pictureMarks(before, after));
+  const prices = await priceBookWithin(ctx);
+  const usd = (action: SpendAction) => estimateSpendAction(marked, action, spendIsByok(ctx.keys), prices).usd;
+  return (pages.length ? usd({ type: 'render_pages', pageIds: pages.map((p) => p.id) }) : 0) + (cover ? usd({ type: 'render_cover' }) : 0);
 }
 
 /** What a change of look says instead of happening when it would make drawn pages or the cover out of date; '' when nothing would. */
-function lookStales(ctx: StudioContext, before: ComicDoc, ops: DocOp[], cost: Pick<CostFormatter, 'approx'>): string {
+async function lookStales(ctx: StudioContext, before: ComicDoc, ops: DocOp[], cost: Pick<CostFormatter, 'approx'>): Promise<string> {
   const after = applyOps(before, ops);
   const stale = before.pages.filter((p) => p.render.status === 'ready' && !isPageStale(before, p) && isPageStale(after, p));
   const pages = stale.length;
   const cover = before.cover.render.status === 'ready' && !isTargetStale(before, { kind: 'cover' }) && isTargetStale(after, { kind: 'cover' });
   if (!pages && !cover) return '';
-  const usd = redrawUsd(ctx, before, after, stale, cover);
+  const usd = await redrawUsd(ctx, before, after, stale, cover);
   const what = [pages ? `${pages} drawn page${pages === 1 ? '' : 's'}` : '', cover ? 'the cover' : ''].filter(Boolean).join(' and ');
   return `Not changed yet: this makes ${what} out of date (redrawing ${cost.approx(usd)}). Tell the user and ask; call again with confirm:true to apply (their drawings stay as they are until they are drawn again).`;
 }
@@ -1418,7 +1420,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const staled = before.pages.filter((p) => p.render.status === 'ready' && !isPageStale(before, p) && isPageStale(preview, p));
         const coverStaled = before.cover.render.status === 'ready' && !isTargetStale(before, { kind: 'cover' }) && isTargetStale(preview, { kind: 'cover' });
         if ((staled.length || coverStaled) && args.confirm !== true) {
-          const usd = redrawUsd(ctx, before, preview, staled, coverStaled);
+          const usd = await redrawUsd(ctx, before, preview, staled, coverStaled);
           const what = [staled.length ? `${staled.length} drawn page${staled.length === 1 ? '' : 's'}` : '', coverStaled ? 'the cover' : ''].filter(Boolean).join(' and ');
           return `Not changed yet: this makes ${what} out of date (redrawing ${cost.approx(usd)}). Tell the user and ask; call again with confirm:true to apply (they can also keep the drawings as they are).`;
         }
@@ -1428,7 +1430,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const length = await askLength();
         if (patch.pageCount !== undefined || patch.pageAspect) captured(`${f.pageCount} page${f.pageCount === 1 ? '' : 's'}, ${f.pageAspect}`);
         else captured('the format');
-        const stale = staled.length ? ` ${staled.length} drawn page${staled.length === 1 ? ' is' : 's are'} now out of date (redraw ${cost.approx(redrawUsd(ctx, before, preview, staled, false))}, or keep them).` : '';
+        const stale = staled.length ? ` ${staled.length} drawn page${staled.length === 1 ? ' is' : 's are'} now out of date (redraw ${cost.approx(await redrawUsd(ctx, before, preview, staled, false))}, or keep them).` : '';
         const lettering = patch.kind !== undefined || patch.lettering !== undefined ? followLetteringPreset() : '';
         // A storybook set above its new-plan maximum: say what new plans will do (PD-2; existing pages untouched).
         const clamp = patch.panelsPerPage !== undefined || patch.kind !== undefined ? panelCountNote(f) : undefined;
@@ -1655,7 +1657,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           const ops: DocOp[] = [{ op: 'style_lead', lead: 'samples', strength: now.style.strength ?? 'exact' }];
           // No style words are written: the drawings are the style. An empty style counts as drafted, so nothing drafts one.
           if (now.style.status === 'empty') ops.unshift({ op: 'style', patch: { status: 'drafted' } });
-          const wait = args.confirm === true ? '' : lookStales(ctx, now, ops, cost);
+          const wait = args.confirm === true ? '' : await lookStales(ctx, now, ops, cost);
           if (wait) return `${wait}${refNote}`;
           commit(ops, 'Your drawings lead');
           measureInBackground(ctx);
@@ -1717,7 +1719,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         // Switching away from the drawings: the words lead again; the drawings are kept in Style (Undo brings them back).
         if (ledNow && (patch.spec !== undefined || patch.presetId !== undefined)) ops.push({ op: 'style_lead', lead: null });
         // Tell BEFORE staling paid art, as set_format does: count the drawn pages this look would make out of date.
-        const wait = args.confirm === true ? '' : lookStales(ctx, d, ops, cost);
+        const wait = args.confirm === true ? '' : await lookStales(ctx, d, ops, cost);
         if (wait) return wait;
         // A look they asked for by name, or one that answers the looks drawn for them, is their choice: no chip asks again.
         if (patch.spec !== undefined && (looksWaiting(d) || namesLook(state.userText, label))) patch.chosen = true;

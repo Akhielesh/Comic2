@@ -8,7 +8,7 @@
 // The cover carries no mark. It is read against the comic (coverOutOfDate), and an earlier cover the person went back to
 // stays theirs.
 
-import { archiveOf, coverCastOf, coverSpecHash, getRender, specHashFor, type Character, type ComicDoc, type Place, type RenderState, type RenderTarget } from './doc.js';
+import { coverCastOf, coverSpecHash, getRender, specHashFor, type Character, type ComicDoc, type Place, type RenderState, type RenderTarget } from './doc.js';
 import type { DocOp } from './ops.js';
 import { canServeToOwner } from './safety.js';
 
@@ -77,28 +77,6 @@ export const changedWhileDrawing = (doc: ComicDoc, targets: readonly RenderTarge
     return matches(doc, target, r) ? [] : [{ op: 'render', target, patch: { status: 'stale' } }];
   });
 
-/** When the drawing under a version was made: an edit or a fit is as old as the picture it was made from. */
-const drawnAt = (at: number, parentPath: string | undefined, versions: readonly { path: string; at: number; parentPath?: string }[]): number => {
-  let when = at;
-  let parent = parentPath;
-  for (let i = 0; parent && i < 40; i += 1) {
-    const from = versions.find((v) => v.path === parent);
-    if (!from) break;
-    when = from.at;
-    parent = from.parentPath;
-  }
-  return when;
-};
-
-/** The person went back to this cover: a later one, drawn from other words or another look, is kept behind it. */
-export const wentBackToCover = (doc: ComicDoc): boolean => {
-  const { render } = doc.cover;
-  if (!render.asset?.path || !render.specHash) return false;
-  const versions = [...(render.history ?? []), ...archiveOf(doc).filter((v) => v.targetKey === 'cover')];
-  const mine = drawnAt(render.asset.at, render.parentPath, versions);
-  return versions.some((v) => v.at > mine && !!v.specHash && v.specHash !== render.specHash && canServeToOwner(v));
-};
-
 /** Every order of a short list. */
 const orders = <T>(list: readonly T[]): T[][] => (list.length < 2 ? [[...list]] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
 
@@ -115,8 +93,20 @@ const coverMatches = (doc: ComicDoc): boolean => {
   return people.length > 1 && people.length <= 4 && orders(people).some((cast) => coverSpecHash({ ...doc, pages: [], cast }) === specHash);
 };
 
+/**
+ * Whether the cover just put back (`doc` has it) is one the person keeps against what the comic says now: it shows other
+ * words, another look or other people, and it took the place of a cover drawn from something else. Not when it shows the
+ * comic as it is, not between two takes of the same words, and not when the cover before it was held back (the studio put
+ * this one back itself). Recorded at that moment (RenderState.kept), so a change made afterwards still counts.
+ */
+export const keptOnPurpose = (doc: ComicDoc, before: RenderState): boolean => {
+  const { specHash } = doc.cover.render;
+  if (!specHash || !before.asset?.path || !canServeToOwner(before.asset) || coverMatches(doc)) return false;
+  return before.kept === true || (!!before.specHash && before.specHash !== specHash);
+};
+
 /** The cover was drawn from other words, another look or other people than the comic has now, and not by choice. */
-export const coverMoved = (doc: ComicDoc): boolean => !!doc.cover.render.specHash && !coverMatches(doc) && !wentBackToCover(doc);
+export const coverMoved = (doc: ComicDoc): boolean => !!doc.cover.render.specHash && !coverMatches(doc) && !doc.cover.render.kept;
 
 /** The cover was drawn from an older title, look or character, and the person did not choose it that way. */
 export const coverOutOfDate = (doc: ComicDoc): boolean => {

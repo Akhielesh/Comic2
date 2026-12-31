@@ -536,6 +536,9 @@ export interface RenderState extends VersionMeta {
   updatedAt?: number;
   /** PUBLIC SNAPSHOT ONLY: art withheld from readers. Never set on a live doc. */
   withheld?: 'safety';
+  /** COVER ONLY: the person put this earlier cover back although it does not show what the comic says now
+   *  (pictureFreshness.ts keptOnPurpose). It is theirs: never called out of date. A new drawing clears it. */
+  kept?: true;
 }
 
 /** A version pushed out of a target's history — still restorable and GC-protected. Lean: no qc/balloons. */

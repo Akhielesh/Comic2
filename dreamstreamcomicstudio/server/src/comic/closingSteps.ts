@@ -19,7 +19,15 @@ export interface ClosingStepsInput {
   voice: Voice;
   byok: boolean;
   prices: PriceBook;
+  /** What the person said is wrong: page ids, and the cover as COVER_REF. Absent for the whole comic, or no complaint. */
+  about?: readonly string[];
 }
 
-export const closingSteps = ({ after, shown, cards, voice, byok, prices }: ClosingStepsInput): NextStep[] =>
-  chipPolicy(nextStepsFor(after, { voice, byok, prices }), { voice, cards: [...cards], doc: shown });
+/** Pays for a page the complaint does not name. */
+const elsewhere = (s: NextStep, about: readonly string[]): boolean => s.action?.type === 'render_pages' && !!s.action.pageIds?.length && !s.action.pageIds.every((id) => about.includes(id));
+
+export const closingSteps = ({ after, shown, cards, voice, byok, prices, about }: ClosingStepsInput): NextStep[] =>
+  chipPolicy(
+    nextStepsFor(after, { voice, byok, prices }).filter((s) => !about || !elsewhere(s, about)),
+    { voice, cards: [...cards], doc: shown }
+  );

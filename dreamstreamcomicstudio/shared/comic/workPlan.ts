@@ -418,13 +418,17 @@ export type NextMove =
 /** Kinds whose appearance mid-run means the plan grew even when the plan had no such row (new cast to draw). */
 const GROWS_WHEN_NEW: ReadonlySet<WorkStepKind> = new Set(['sheets']);
 
-/** The plan grew: a row still to run has more to do than approved (past the room its at-most covers), or new cast
- *  needs sheets the plan did not have. */
+/** Rows drawn from the character pictures: they wait for a picture that has to be drawn again. */
+const DRAWN_FROM_SHEETS: ReadonlySet<WorkStepKind> = new Set(['pages', 'cover']);
+
+/** The plan grew: a row still to run has more to do than approved (past the room its at-most covers), new cast needs
+ *  sheets the plan did not have, or a character changed after their picture was drawn: the pages and the cover drawn from
+ *  the old one would be paid for twice. */
 export const planGrew = (plan: Pick<WorkPlan, 'steps'>, needs: readonly StepNeed[]): boolean =>
   needs.some((need) => {
     const step = plan.steps.find((s) => s.kind === need.kind);
     if (!step) return GROWS_WHEN_NEW.has(need.kind);
-    if (step.status === 'done') return false;
+    if (step.status === 'done') return need.kind === 'sheets' && DRAWN_FROM_SHEETS.has(remainingSteps(plan)[0]?.kind);
     return typeof need.count === 'number' && typeof step.count === 'number' && need.count > step.count + (step.room ?? 0);
   });
 

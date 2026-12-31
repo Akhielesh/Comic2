@@ -735,7 +735,8 @@ card the creator approves once; the server then runs every step itself, one afte
 - **Stops:**
   - **Fresh card** (the rest of the plan, priced now; the old card reads "Replaced by a fresh plan…"), with the reason
     as its headline:
-    - the plan grew (more pages, more cast, a step it did not have);
+    - the plan grew (more pages, more cast, a step it did not have, or a character whose picture has to be drawn again
+      before the pages or the cover that follow it);
     - a price moved past the approved quote × 1.15 + $0.01 (per step or in sum);
     - the payer's balance check says there is not enough ("Not enough … for drawing 6 pages", then the payer's own ways
       out: "Top up or switch key" on an own key, "Ask for a top-up or use your own key" on DreamStream's allowance,

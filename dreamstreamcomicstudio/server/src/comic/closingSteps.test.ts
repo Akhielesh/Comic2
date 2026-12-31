@@ -59,6 +59,16 @@ describe('the chips that close a reply', () => {
     }
   });
 
+  it('under a complaint about a page: never a step that pays for another page', () => {
+    const doc = finished();
+    const [one, two] = doc.pages;
+    two.render.qc = { score: 0.3, issues: ['The map is missing.'], checkedAt: 2 };
+    const about = (...ids: string[]) => closingSteps({ after: doc, shown: doc, cards: [], voice: 'balanced', byok: false, prices: PRICES, about: ids }).map((s) => s.label);
+    expect(under(doc).map((s) => s.label)).toContain('Redraw page 2');
+    expect(about(one.id)).not.toContain('Redraw page 2');
+    expect(about(two.id)).toContain('Redraw page 2');
+  });
+
   it('nothing while the reply asks something', () => {
     const question: Card = { type: 'options', id: 'c1', question: 'Which coat?', choices: [{ id: 'a', label: 'Green' }, { id: 'b', label: 'Blue' }] };
     expect(under(change(finished(), COAT), [question])).toEqual([]);

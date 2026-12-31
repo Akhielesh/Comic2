@@ -365,7 +365,9 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   completion (no polling). Every paid step still passes the ordinary spend checks, with the plan as its approval, and
   never beyond the approved ceiling.
 - **Fresh card:** the run stops and offers the rest, priced now, when:
-  - the plan grew;
+  - the plan grew: more to do than approved, or a character changed after their picture was drawn ("Mira looks different
+    now, so a new picture of them comes first."), so the pages and the cover are never drawn from the old one and paid for
+    twice;
   - a price moved by more than 15 % + $0.01;
   - the balance check fails;
   - a ticked checkpoint is reached.
@@ -477,7 +479,8 @@ person can always tell what happened, what to do next and what it costs without 
   When the last step is done, that message starts with "Your comic is finished. It cost … in all." (`finishedStory`): what
   each step drew and cost gives way to it, and only a page worth a second look is named after it. When the person changed
   the comic while it was being drawn, it starts with "That is everything you approved. It cost … in all." instead: every
-  drawing they approved is told as drawn, and none is drawn a second time under the same approval.
+  drawing they approved is told as drawn, and none is drawn a second time under the same approval. The chips under it offer
+  what is out of date now, with its price. A page or a cover held back by the safety check is never called finished.
   A run that had already failed when the reply was written is told once, in the reply.
   The line a run opens with ("I started drawing pages 1 to 6 (≈ $0.98). You can keep talking.") stays true if the studio
   restarts in the middle.
@@ -486,7 +489,9 @@ person can always tell what happened, what to do next and what it costs without 
   speaking?" (the most serious one). The reason comes from `pageReason` (`shared/comic/pageStep.ts`) through `pageFault`
   (`shared/comic/chipPolicy.ts`): a note the person set aside, a safety note, a check that read nothing and a very long
   note give none, and then the sentence says the page came out differently from the plan. Never on cards of their own. A
-  run with one such page keeps that page's own card with its fixes.
+  run with one such page keeps that page's own card with its fixes, and the sentence leaves that fault to the card.
+- **A page its check could not read** is never told as a fault (`checkReadNothing`, `shared/comic/reviewNotes.ts`): "I
+  couldn't check page 2, so have a look at it yourself.", with the check again as the one paid offer.
 - **Every drawn page shows its own next step** (`shared/comic/pageStep.ts`; `cards/PageStepRow.tsx`). Under a finished
   drawing one page is always picked, with one line of its own ("Page 7: the map is missing.") and one step:
   - something its check found: **Fix something** opens the fixes for that very panel. When the panel's edges are not
@@ -557,9 +562,13 @@ New clothes are only on the page when the character's own picture shows them: ev
   the studio kept a hash are never marked, so none is ever redrawn at their cost.
 - **The cover** carries no mark. It is read against the comic (`coverOutOfDate`): when it still shows the old clothes, look
   or title, the chip **Draw the cover again** offers it with its price, and the book is not called done until then. The chip
-  waits until every page is drawn and current; drawn earlier, it would be paid for twice. An earlier cover the person went
-  back to is theirs as well, and moving people between panels changes no cover: the same people in another order are the
-  same cover. The board, the breakdown and the prices read the same answer (`coverMoved`).
+  waits until every page is drawn and current; drawn earlier, it would be paid for twice (the review lists the cover after
+  the changed pages for the same reason). An earlier cover the person went back to is theirs as well: it is remembered at
+  that moment (`RenderState.kept`, set by `render_use` when the cover does not show the comic as it is), so a change made
+  afterwards counts for every other cover. A new drawing clears it. Moving people between panels changes no cover: the same people in another order are
+  the same cover. The board, the breakdown and the prices read the same answer (`coverMoved`).
+- **A chip whose reason is gone** (Undo, or drawn another way since) leaves the reply that offered it: "Draw the cover
+  again" and "Redraw the changed pages" never pay for a picture that is right (`chipPolicy.ts isDrawnSince`).
 - **A page whose check noted something serious** has its own chip, **Redraw page N** with its price (or **Compare versions**
   when it has two).
 

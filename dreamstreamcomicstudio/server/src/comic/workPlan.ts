@@ -1225,8 +1225,14 @@ const why = (ctx: StudioContext, reason: WorkPlanStopReason, plan: WorkPlan, ste
     case 'grew': {
       const grown = needs.find((n) => {
         const row = plan.steps.find((s) => s.kind === n.kind);
-        return row ? row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) + (row.room ?? 0) : n.kind === 'sheets';
+        if (n.kind === 'sheets' && (!row || row.status === 'done')) return true;
+        return !!row && row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) + (row.room ?? 0);
       });
+      // Nobody new: they have a picture, and it shows the old clothes or the old look.
+      const anew = grown?.kind === 'sheets' ? sheetTargets(ctx.session.doc) : [];
+      if (anew.length && anew.every((c) => !!c.sheet.asset?.path)) {
+        return anew.length === 1 ? `${anew[0].name.trim() || 'a character'} looks different now, so a new picture of them comes first.` : `${anew.length} characters look different now, so new pictures of them come first.`;
+      }
       if (grown?.kind === 'sheets') return `the story has ${grown.count === 1 ? 'a new character' : `${grown.count} characters`} to draw, more than you approved.`;
       if (grown?.kind === 'pages') return `there are ${grown.count} pages to draw, more than you approved.`;
       return 'there is more to do than you approved.';
@@ -1354,7 +1360,8 @@ async function finishPlan(ctx: StudioContext, plan: WorkPlan, say: RunActionOpti
   const total = spent > 0 ? ` It cost ${costFormatterFor(ctx).approx(spent)} in all.` : '';
   const held = doc.handmade ? null : planCheckGate(doc, pageTargets(doc).map((p) => p.id));
   const text = held?.heldBack.length && held.notice ? `I drew everything I could.${total} ${held.notice}` : comicDone(doc) ? `Your comic is finished.${total}` : `That is everything you approved.${total}`;
-  const steps = nextStepsFor(doc, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
+  // The steps of the comic with this plan closed: while one runs, nothing that draws is offered.
+  const steps = nextStepsFor({ ...doc, workPlan: done }, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
   commitWithMessage(ctx, say, planOps(doc, done, 'done'), inVoice(ctx, text), [], steps, undefined, true);
   logger.info('comic_work_plan_done', { projectId: ctx.projectId, steps: done.steps.length });
 }

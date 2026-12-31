@@ -3,11 +3,12 @@
 // failed), and a paused plan's card carries Resume and End plan. Synthetic docs and fakes only: no network, no paid call.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
-import { emptyRender, type Card, type ComicDoc, type Line, type Page, type SpendEntry, type WorkPlan, type WorkPlanCard } from '../../../shared/comic/doc.js';
+import { emptyRender, isPageStale, type Card, type ComicDoc, type Line, type Page, type SpendEntry, type WorkPlan, type WorkPlanCard } from '../../../shared/comic/doc.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
+import { coverOutOfDate } from '../../../shared/comic/pictureFreshness.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { planMaxUsd, planTotalUsd, remainingSteps } from '../../../shared/comic/workPlan.js';
-import { startAction, type RunActionOptions } from './jobs.js';
+import { startAction, withPictureMarks, type RunActionOptions } from './jobs.js';
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { WORK_PLAN_RESTART_TEXT, recoveryOps } from './session.js';
 import { buildDirectorTools, createDirectorTurn, planCarries, workPlanOffered } from './tools.js';
@@ -224,7 +225,7 @@ describe('approve: one Approve runs every step', () => {
     expect(findWorkPlanCard(after, plan.id)?.card.closed).toBe('done');
     const last = after.conversation.at(-1)!;
     // One approval, one message: the pages and the cover in one row, and one line that says it is finished and what it cost.
-    expect(last.text).toMatch(/^Your comic is finished\. It cost [^\n]+ in all\.\n\nHave a look at pages 1, 2 and 3: they came out differently from the plan\.$/);
+    expect(last.text).toMatch(/^Your comic is finished\. It cost [^\n]+ in all\.\n\nI couldn't check pages 1, 2 and 3, so have a look at them yourself\.$/);
     expect(last.cards!.map((c) => c.type)).toEqual(['renders']);
     expect((last.cards![0] as Extract<Card, { type: 'renders' }>).targets.map((t) => t.kind)).toEqual(['page', 'page', 'page', 'cover']);
     expect(after.conversation.filter((m) => m.runAt === runAt)).toHaveLength(1);
@@ -478,10 +479,10 @@ describe('stops', () => {
     expect(session.doc.workPlan).toMatchObject({ id: fresh.id, status: 'done' });
   });
 
-  it.each<[string, (doc: ComicDoc) => DocOp]>([
-    ['the title, while the cover was drawn', () => ({ op: 'cover', patch: { title: 'Another title' } })],
-    ['a drawn page, while the cover was drawn', (d) => ({ op: 'page_panels', id: d.pages[0].id, panels: d.pages[0].panels.map((p, n) => (n ? p : { ...p, action: 'Everyone runs for the roof' })) })]
-  ])('changed by the person: %s. What they approved is told as drawn, never as unfinished and never as a finished comic', async (_what, change) => {
+  it.each<[string, (doc: ComicDoc) => DocOp, string, string]>([
+    ['the title, while the cover was drawn', () => ({ op: 'cover', patch: { title: 'Another title' } }), 'Draw the cover again', 'render_cover'],
+    ['a drawn page, while the cover was drawn', (d) => ({ op: 'page_panels', id: d.pages[0].id, panels: d.pages[0].panels.map((p, n) => (n ? p : { ...p, action: 'Everyone runs for the roof' })) }), 'Redraw the changed pages', 'render_pages']
+  ])('changed by the person: %s. What they approved is told as drawn, never as unfinished and never as a finished comic', async (_what, change, label, type) => {
     const session = newSession(plannedDoc());
     const ctx = testContext(session);
     ctx.imagesFake.behave = (_req, i) => {
@@ -495,8 +496,11 @@ describe('stops', () => {
     const { text } = session.doc.conversation.at(-1)!;
     expect(text).toMatch(/^That is everything you approved\. It cost /);
     expect(text).not.toMatch(/finished|didn.t finish|Resume/);
-    // The same approval never pays for a second drawing of it.
+    // The same approval never pays for a second drawing of it: the reply offers it, first, with its price.
     expect(ctx.imagesFake.calls).toHaveLength(6);
+    const [first] = session.doc.conversation.at(-1)!.nextSteps ?? [];
+    expect(first).toMatchObject({ label, action: { type } });
+    expect(first.usd).toBeGreaterThan(0);
   });
 
   it('new clothes while the character pictures are drawn: the pages wait for the price with the new picture in it', async () => {
@@ -510,9 +514,32 @@ describe('stops', () => {
     await approve(ctx, plan);
     // Both pictures were drawn once; the one that no longer matches is asked about, with everything after it.
     expect(ctx.imagesFake.calls).toHaveLength(2);
-    expect(session.doc.workPlan).toMatchObject({ status: 'proposed', stop: { reason: 'price' } });
+    expect(session.doc.workPlan).toMatchObject({ status: 'proposed', stop: { reason: 'grew' } });
     expect(session.doc.workPlan!.steps.map((s) => s.label)).toEqual(['Character pictures (1)', 'Draw 3 pages', 'Cover', 'Ready to publish']);
-    expect(session.doc.conversation.at(-1)!.text).toMatch(/Nothing more starts until you approve the rest\.$/);
+    const { text } = session.doc.conversation.at(-1)!;
+    expect(text).toMatch(/Maya looks different now, so a new picture of them comes first\./i);
+    expect(text).toMatch(/Nothing more starts until you approve the rest\.$/);
+  });
+
+  it('new clothes while page 1 is drawn: the pages under way finish, and the cover waits instead of being drawn in the old ones and paid for twice', async () => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    ctx.imagesFake.behave = (_req, i) => {
+      // 2 characters, then the pages.
+      if (i === 2) session.commit(withPictureMarks(session.doc, [{ op: 'character', id: 'c_maya', patch: { look: { ...session.doc.cast[0].look, outfit: 'a blue coat' } } }]), { origin: 'user' });
+      return undefined;
+    };
+    const plan = await offered(ctx);
+    await approve(ctx, plan);
+    expect(session.doc.cover.render.asset).toBeUndefined();
+    const fresh = session.doc.workPlan!;
+    expect(fresh).toMatchObject({ status: 'proposed', stop: { reason: 'grew' } });
+    expect(kinds(fresh)).toEqual(['sheets', 'pages', 'cover', 'ready']);
+    expect(fresh.steps[0].label).toBe('Character pictures (1)');
+    // Approving the rest leaves nothing behind: every picture shows the new coat.
+    await approve(ctx, fresh);
+    expect(session.doc.workPlan).toMatchObject({ id: fresh.id, status: 'done' });
+    expect(session.doc.pages.some((p) => isPageStale(session.doc, p)) || coverOutOfDate(session.doc)).toBe(false);
   });
 
   it('credit: MA’s check before a paid row stops the run and offers the rest, worded as a share', async () => {

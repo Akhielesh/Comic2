@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, normalizeDoc, pageSpecHash, type ComicDoc, type Page, type QcReport } from './doc';
 import { panelFixBlocker } from '../../components/comicstudio/layout/panelFixModel';
 import { noteClause, pageReason, pageStepOf, wantsALook, type PageStep } from './pageStep';
+import { UNREAD_CHECK } from './reviewNotes';
 
 const withQc = (qc: Partial<QcReport>): ComicDoc => {
   const doc = createEmptyDoc('lighthouse', 'Lighthouse');
@@ -34,6 +35,13 @@ describe('pageReason: what one drawn page asks for', () => {
   it('a note set aside is not a reason, and a page with no note has none', () => {
     expect(reasonOf({ findings: [finding('f1', 'The map is missing.', { dismissed: true })] })).toBeNull();
     expect(reasonOf({})).toBeNull();
+  });
+  it('a check that read nothing is not a reason, whatever else it stored', () => {
+    expect(reasonOf({ issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`] })).toBeNull();
+  });
+  it('the studio’s own name for a character’s picture is said in everyday words', () => {
+    expect(reasonOf({ findings: [finding('f1', 'The coat does not match the character sheet.')] })?.text).toBe('the coat does not match the character picture');
+    expect(noteClause('Two model sheets show a hat; a bed sheet hangs from the mast.')).toBe('two character pictures show a hat; a bed sheet hangs from the mast');
   });
   it('a name keeps its capital; an ordinary first word does not', () => {
     expect(noteClause('Mira’s coat is blue here. It should be red.', ['Mira'])).toBe('Mira’s coat is blue here');

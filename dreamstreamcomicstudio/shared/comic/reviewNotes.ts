@@ -34,6 +34,12 @@ export function currentDrawingCheck(page: Page): DrawingCheck | undefined {
   return { path: asset.path, checkedAt: qc.checkedAt };
 }
 
+/** What a check that read nothing stores in place of a finding (server vision.ts). It says nothing about the page. */
+export const UNREAD_CHECK = 'Automatic page check returned no usable result';
+const readNothing = (text: unknown): boolean => typeof text === 'string' && text.trimStart().toLowerCase().startsWith(UNREAD_CHECK.toLowerCase());
+/** The page's check ran and could not read the drawing: no check of it at all, never a fault. */
+export const checkReadNothing = (qc: Pick<QcReport, 'issues'> | undefined): boolean => !!qc && Array.isArray(qc.issues) && qc.issues.some(readNothing);
+
 export const sameDrawingCheck = (a?: DrawingCheck, b?: DrawingCheck): boolean =>
   !!a && !!b && a.path === b.path && a.checkedAt === b.checkedAt;
 

@@ -10,7 +10,7 @@
 import { artModeOf, isPageStale, type ComicDoc, type Page } from './doc.js';
 import { aspectMatches } from './models.js';
 import { panelEditBounds } from './panelEdit.js';
-import { savedReviewNotes } from './reviewNotes.js';
+import { checkReadNothing, savedReviewNotes } from './reviewNotes.js';
 import { canServeToOwner } from './safety.js';
 
 export interface PageReason {
@@ -33,6 +33,10 @@ const TITLE = /^(?:Mr|Mrs|Ms|Mx|Dr|St|Prof|Capt|Sgt|Lt|Col|Gen|Rev)\./u;
 /** A dot that belongs to a short form and ends no sentence: "Dr. Moss", "Isla J. Reed", "two vs. Three", "e.g. Mira". */
 const SHORT_FORM = /(?:^|[\s("“‘'])(?:Mr|Mrs|Ms|Mx|Dr|St|Prof|Capt|Sgt|Lt|Col|Gen|Rev|vs|e\.g|i\.e)\.$|(?:^|\p{Lu}[\p{L}’']*\s)\p{Lu}\.$/u;
 
+const SHEET_WORDS = /\b(?:character|model|cast|reference) sheet(s?)\b/giu;
+/** The studio's own name for a character's picture, in the words the person knows it by. */
+export const plainSheetWords = (text: string): string => text.replace(SHEET_WORDS, 'character picture$1');
+
 /** The note up to the end of its first sentence. */
 function firstSentence(text: string): string {
   for (const m of text.matchAll(/[.!?](?=\s)/gu)) {
@@ -47,7 +51,7 @@ function firstSentence(text: string): string {
 
 /** A note's first sentence, ready to follow a colon: lower case unless it opens with a name or "I". */
 export function noteClause(text: string, names: readonly string[] = []): string {
-  const first = firstSentence(text.trim().replace(PANEL_AT, '')).replace(/[.!\s]+$/u, '');
+  const first = plainSheetWords(firstSentence(text.trim().replace(PANEL_AT, '')).replace(/[.!\s]+$/u, ''));
   const word = first.match(/^[\p{L}\p{M}'’]+/u)?.[0] ?? '';
   if (!word || word === 'I' || (word.length > 1 && word === word.toUpperCase()) || TITLE.test(first) || /^\p{Lu}\.\s/u.test(first)) return first;
   const bare = word.replace(/['’]s$/u, '').toLowerCase();
@@ -57,6 +61,7 @@ export function noteClause(text: string, names: readonly string[] = []): string 
 
 /** The one thing this drawn page's check says about it, the most serious first; null when nothing is left to say. */
 export function pageReason(doc: ComicDoc, page: Page): PageReason | null {
+  if (checkReadNothing(page.render.qc)) return null;
   const live = savedReviewNotes(doc, page).filter((n) => !n.dismissed);
   if (!live.length) return null;
   const findings = Array.isArray(page.render.qc?.findings) ? page.render.qc.findings : [];

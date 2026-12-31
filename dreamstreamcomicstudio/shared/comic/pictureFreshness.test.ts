@@ -5,7 +5,7 @@ import { asset, makeSampleDoc, SAMPLE_NOW } from '../../components/comicstudio/b
 import { coverStatus } from './book';
 import { coverCastOf, coverSpecHash, normalizeDoc, placeSpecHash, sheetSpecHash, type ComicDoc } from './doc';
 import { applyOps, type DocOp } from './ops';
-import { changeReachesPicture, changedWhileDrawing, coverOutOfDate, pictureMarks, wentBackToCover } from './pictureFreshness';
+import { changeReachesPicture, changedWhileDrawing, coverOutOfDate, pictureMarks } from './pictureFreshness';
 import { coverNeedsDraw, missingSheetsFor } from './plan';
 import { inverseOps } from './undo';
 
@@ -176,13 +176,37 @@ describe('the cover', () => {
     const changed = change(drawn(), CLOTHES);
     const back = goBack(redrawCover(changed, 'u/proj/cover-v2.png', LATER), 'u/proj/cover-v1.png');
     expect(back.cover.render.asset?.path).toBe('u/proj/cover-v1.png');
-    expect([wentBackToCover(back), coverOutOfDate(back), coverNeedsDraw(back)]).toEqual([true, false, false]);
+    expect([back.cover.render.kept, coverOutOfDate(back), coverNeedsDraw(back)]).toEqual([true, false, false]);
+    expect(normalizeDoc(JSON.parse(JSON.stringify(back))).cover.render.kept).toBe(true); // and the next visit too
     expect(coverStatus(back)).toBe('ready'); // the board says the same
     // An edit of that cover is still that cover.
     const edited = applyOps(back, [
       { op: 'render', target: { kind: 'cover' }, patch: { status: 'ready', asset: asset('u/proj/cover-v3.png', { at: LATER + 20 }), specHash: back.cover.render.specHash, parentPath: 'u/proj/cover-v1.png' } }
     ]);
     expect(coverOutOfDate(edited)).toBe(false);
+    // A new drawing of it is a new cover: the next change counts again.
+    const anew = redrawCover(back, 'u/proj/cover-v4.png', LATER + 40);
+    expect(anew.cover.render.kept).toBeUndefined();
+    expect(coverOutOfDate(change(anew, [{ op: 'cover', patch: { title: 'Another title' } }]))).toBe(true);
+  });
+
+  it('a cover put back because it fits the comic again is not a choice against it: a later change still counts', () => {
+    const doc = drawn();
+    const changed = change(doc, CLOTHES);
+    // The coat is undone, then the cover from before it comes back: it shows the comic as it is.
+    const undone = change(redrawCover(changed, 'u/proj/cover-v2.png', LATER), inverseOps(doc, CLOTHES));
+    const back = goBack(undone, 'u/proj/cover-v1.png');
+    expect([back.cover.render.kept, coverOutOfDate(back)]).toEqual([undefined, false]);
+    const titled = change(back, [{ op: 'cover', patch: { title: 'Another title' } }]);
+    expect([coverOutOfDate(titled), coverNeedsDraw(titled)]).toEqual([true, true]);
+  });
+
+  it('a cover that comes back in place of one held back is not the person’s choice', () => {
+    const changed = redrawCover(change(drawn(), CLOTHES), 'u/proj/cover-v2.png', LATER);
+    const { asset: shown } = changed.cover.render;
+    const held: ComicDoc = { ...changed, cover: { ...changed.cover, render: { ...changed.cover.render, asset: { ...shown!, safety: { assessed: 'X', at: LATER } } } } };
+    const back = goBack(held, 'u/proj/cover-v1.png');
+    expect([back.cover.render.kept, coverOutOfDate(back)]).toEqual([undefined, true]);
   });
 
   it('moving people between panels turns no cover out of date: the same people in another order are the same cover', () => {

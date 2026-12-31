@@ -65,6 +65,25 @@ describe('bookReview', () => {
     expect(changedWords(doc, at(doc, 3))).toBe('');
   });
 
+  it('new clothes are not somebody new: the line says who is in it, or how they look', () => {
+    const doc = finished();
+    const page = doc.pages.find((p) => p.panels.some((x) => x.castIds?.length))!;
+    const [who] = page.panels.find((x) => x.castIds?.length)!.castIds;
+    doc.cast = doc.cast.map((c) => (c.id === who ? { ...c, look: { ...c.look, outfit: 'a long green coat', summary: `${c.look.summary} in a long green coat` } } : c));
+    const said = changedWords(doc, page);
+    expect(said).toContain('who is in it, or how they look');
+    expect(said).not.toContain("who's in it");
+  });
+
+  it('while pages changed too, the cover comes after them and says so: drawn first it would be paid for twice', () => {
+    const doc = finished();
+    at(doc, 4).panels[0] = { ...at(doc, 4).panels[0], action: 'The runner stops at the edge of a wet roof and looks back' };
+    doc.cover = { ...doc.cover, title: 'Another title' };
+    const { lines } = bookReview(doc, NO_DEVICE);
+    expect(inBookOrder(lines).map((l) => l.key)).toEqual([`changed:${at(doc, 4).id}`, 'changed:cover']);
+    expect(lines.find((l) => l.key === 'changed:cover')?.text).toBe('The title, the look or the characters changed since it was drawn. Redraw the changed pages first, then the cover.');
+  });
+
   it('a new look for the whole book is one line, not one for every page', () => {
     const doc = finished();
     doc.style = { ...doc.style, spec: 'soft chalk on dark paper' } as unknown as ComicDoc['style'];
@@ -85,8 +104,7 @@ describe('bookReview', () => {
     const doc = finished();
     const first = doc.cover.render;
     doc.cover = { ...doc.cover, title: 'Another title' };
-    const later = { path: 'u/p/cover-later.png', at: (first.asset?.at ?? 1) + 100, specHash: coverSpecHash(doc) };
-    doc.cover = { ...doc.cover, render: { ...first, history: [...(first.history ?? []), later as never] } };
+    doc.cover = { ...doc.cover, render: { ...first, kept: true } };
     expect(bookReview(doc, NO_DEVICE).lines.map((l) => l.key)).toEqual([]);
   });
 
