@@ -37,7 +37,7 @@ export interface LookGalleryProps {
   onPick(preset: StylePreset): void;
   /** The look waiting for "Switch to this look?" (style/SwitchLook.tsx). */
   asking?: string;
-  /** Above the looks: boards already drawn from this story. */
+  /** Above the looks: the ones already drawn from this story. */
   lead?: React.ReactNode;
   /** After them: have some drawn. */
   tail?: React.ReactNode;
@@ -91,7 +91,7 @@ export const LookGallery: React.FC<LookGalleryProps> = ({ doc, onPick, asking, l
 
   const tile = (p: StylePreset) => (
     <li key={p.id} className="min-w-0">
-      <LookTile preset={p} current={isCurrent(p)} locked={style.status === 'locked'} asking={asking === p.id} reasons={fitReasons(p, doc)} onPick={() => !isCurrent(p) && onPick(p)} sizes={ART_SIZES} />
+      <LookTile preset={p} current={isCurrent(p)} asking={asking === p.id} reasons={fitReasons(p, doc)} onPick={() => !isCurrent(p) && onPick(p)} sizes={ART_SIZES} />
     </li>
   );
   const colours = Object.entries(STYLE_COLOUR_LABELS) as [StyleColourTag, string][];

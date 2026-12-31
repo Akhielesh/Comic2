@@ -157,8 +157,8 @@ describe('E. tier change after the lock', () => {
     expect(copy.TIER_CANCEL).toBe('Cancel');
     // QualityPanel lines after the lock (not §3.6 copy).
     expect(copy.sameModelTierLine('2K')).toBe('Same model, 2K pages.');
-    expect(copy.STYLE_OPTIONS_LOCKED).toBe('Style options use a quick 1K draft on the same model.');
-    expect(copy.STYLE_OPTIONS_UNLOCKED).toBe('Style options always use a quick 1K draft.');
+    expect(copy.STYLE_OPTIONS_LOCKED).toBe('Quick looks, before your pages are written, use a small 1K picture on the same model.');
+    expect(copy.STYLE_OPTIONS_UNLOCKED).toBe('Quick looks, before your pages are written, use a small 1K picture.');
     expect(copy.tierUseButton('Standard')).toBe('Use Standard');
   });
 });

@@ -2,15 +2,19 @@
 // chip with its picture and its value, "You decide" until somebody says otherwise, and opens a small picture picker (a
 // sheet on a phone, a popover elsewhere). A chip fills in from the words as they are typed ("a 12-page manga"), from what
 // the person saved for their next comics, or from the Library book they came from. A pick always wins, and the first tile
-// takes it back. A pick writes one line under the idea (shared/comic/startLines.ts), which the server sets the comic up
-// from. Free, and nothing here is coloured: the pictures carry the colour.
+// takes it back. Words that come to ask for another length than the one picked are asked about on one line with two taps
+// under the chips, and the comic takes the words' count until somebody answers (startLines.ts lengthAsks). A pick writes
+// one line under the idea (shared/comic/startLines.ts), which the server sets the comic up from. Free, and nothing here is
+// coloured: the pictures carry the colour.
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { minutesWords, pagesWords } from '../../../shared/comic/bookShape';
 import {
   START_KINDS,
   joinIdea,
+  lengthAsks,
+  lengthNote,
   lookOfLines,
   readStart,
   startFeel,
@@ -47,13 +51,18 @@ const FROM_WORDS: Readonly<Record<ChipFrom, string>> = { pick: '', words: 'from 
 
 /**
  * The lines a start sends: the picks, and the person's usual kind and look where neither a pick nor the words chose. Their
- * drawings are a look of their own.
+ * drawings are a look of their own. A length the words came to disagree with stays behind while nobody has answered: the
+ * words' count is the comic's (`lengthKnown`: the count the pick was made with, lengthAsks).
  */
-export const linesToSend = (words: string, lines: StartLines, opts: { usual?: StartUsual; young?: boolean; maxPages?: number; drawings?: number }): StartLines => {
+export const linesToSend = (
+  words: string,
+  lines: StartLines,
+  opts: { usual?: StartUsual; young?: boolean; maxPages?: number; drawings?: number; lengthKnown?: string }
+): StartLines => {
   const { usual } = opts;
-  if (!usual) return lines;
   const read = readStart(joinIdea(words, lines), opts);
-  let next = lines;
+  let next = lengthAsks(read, opts.lengthKnown) ? withPages(lines, undefined) : lines;
+  if (!usual) return next;
   if (usual.kind && !read.picked.kind && !read.said.kind && !read.shape) next = withKind(next, usual.kind);
   if (usual.look && !read.picked.look && !opts.drawings) next = { ...next, look: usual.look };
   return next;
@@ -114,7 +123,10 @@ const Chip: React.FC<ChipProps> = ({ id, title, value, from, art, picker, disabl
 export interface StartChipsProps {
   words: string;
   lines: StartLines;
-  onLines(lines: StartLines): void;
+  /** `lengthKnown` comes with a pick of the length: the count the words asked for then ('' for none). */
+  onLines(lines: StartLines, lengthKnown?: string): void;
+  /** The count the words asked for when the length was last picked (lengthAsks). */
+  lengthKnown?: string;
   /** What the person saved for their next comics. */
   usual?: StartUsual;
   /** Their drawings lead the look unless one is picked: how many, and the first one's picture. */
@@ -124,16 +136,18 @@ export interface StartChipsProps {
   disabled?: boolean;
 }
 
-export const StartChips: React.FC<StartChipsProps> = ({ words, lines, onLines, usual, drawings, young, maxPages, disabled }) => {
+export const StartChips: React.FC<StartChipsProps> = ({ words, lines, onLines, lengthKnown, usual, drawings, young, maxPages, disabled }) => {
   const [open, setOpen] = useState<ChipId | null>(null);
   const [allLooks, setAllLooks] = useState(false);
   const read = useMemo(() => readStart(joinIdea(words, lines), { young, maxPages }), [words, lines, young, maxPages]);
   const kids = !!young || !!read.shape;
   const columns = isPhoneLayout(useFormFactor().layout) ? 3 : 4;
+  const root = useRef<HTMLDivElement>(null);
   const chip = (id: ChipId) => ({ id, disabled, open: open === id, onOpen: (next: boolean) => setOpen(next ? id : null) });
   /** A pick closes its picker, and the focus goes back to the chip. */
-  const pick = (next: StartLines) => () => {
-    onLines(next);
+  const pick = (next: StartLines, known?: string) => () => {
+    if (known === undefined) onLines(next);
+    else onLines(next, known);
     setOpen(null);
   };
 
@@ -160,23 +174,32 @@ export const StartChips: React.FC<StartChipsProps> = ({ words, lines, onLines, u
     }))
   ];
 
-  // Length.
-  const pages = read.picked.pages ?? read.said.pages;
+  // Length. While the words and the pick disagree, the chip shows what would be made: the words' count.
+  const asks = lengthAsks(read, lengthKnown);
+  const pickedPages = asks ? undefined : read.picked.pages;
+  const pages = pickedPages ?? read.said.pages;
+  const known = read.wrote?.text ?? '';
+  const note = lengthNote(read, lengthKnown);
+  const answer = (next: StartLines) => () => {
+    onLines(next, known);
+    // The two taps go with the question: carry on from the choice they set.
+    root.current?.querySelector<HTMLElement>('[data-start-chip="length"]')?.focus({ preventScroll: true });
+  };
   const lengths = startLengths(read.shape, maxPages, read.picked.pages);
   const lengthTiles: PickerTile[] = [
     {
       ...openTile(read.said.pages ? 'words' : 'open', read.said.pages && pagesWords(read.said.pages), 'As long as the story needs'),
       art: read.said.pages ? <PagesGlyph count={read.said.pages} size={56} /> : <OpenPages />,
-      on: !read.picked.pages,
-      onPick: pick(withPages(lines, undefined))
+      on: !pickedPages,
+      onPick: pick(withPages(lines, undefined), known)
     },
     ...lengths.map((n) => ({
       id: `pages-${n}`,
       label: pagesWords(n),
       line: minutesWords(n),
       art: <PagesGlyph count={n} size={56} />,
-      on: read.picked.pages === n,
-      onPick: pick(withPages(lines, n))
+      on: pickedPages === n,
+      onPick: pick(withPages(lines, n), known)
     }))
   ];
 
@@ -246,7 +269,7 @@ export const StartChips: React.FC<StartChipsProps> = ({ words, lines, onLines, u
 
   return (
     // The columns follow the width this row has, not the window: the panel or the seeds can sit beside it.
-    <div role="group" aria-label="What to make" data-start-chips="" className="min-w-0 [container-type:inline-size]">
+    <div ref={root} role="group" aria-label="What to make" data-start-chips="" className="min-w-0 [container-type:inline-size]">
       <div className="grid min-w-0 grid-cols-2 gap-2 [@container(min-width:52rem)]:grid-cols-4">
         <Chip
           {...chip('format')}
@@ -264,7 +287,7 @@ export const StartChips: React.FC<StartChipsProps> = ({ words, lines, onLines, u
           title="Length"
           picker="How long"
           value={pages ? pagesWords(pages) : YOU_DECIDE}
-          from={read.picked.pages ? 'pick' : read.said.pages ? 'words' : 'open'}
+          from={pickedPages ? 'pick' : read.said.pages ? 'words' : 'open'}
           art={pages ? <PagesGlyph count={pages} size={40} /> : <OpenPages small />}
         >
           <PickerTiles label="Length" tiles={lengthTiles} columns={columns} />
@@ -288,6 +311,22 @@ export const StartChips: React.FC<StartChipsProps> = ({ words, lines, onLines, u
             </Button>
           )}
         </Chip>
+      </div>
+      {/* The status stays mounted, so a reader hears the line when the words bring it. */}
+      <div className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5', note && 'mt-2')} data-length-note={note ? (note.use ? 'asks' : 'says') : undefined}>
+        <p role="status" className={cn('m-0 min-w-0 text-[length:var(--ds-text-sm)] leading-5 [overflow-wrap:anywhere]', note?.use ? INK : MUTED)}>
+          {note?.text}
+        </p>
+        {note?.use && (
+          <div role="group" aria-label="Which length" className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={answer(withPages(lines, undefined))}>
+              {pagesWords(note.use[0])}
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={answer(lines)}>
+              {pagesWords(note.use[1])}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

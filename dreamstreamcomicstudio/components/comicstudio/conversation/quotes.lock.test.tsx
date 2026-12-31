@@ -9,7 +9,7 @@ import type { ComicDoc, ImageModelLock } from '../../../shared/comic/doc';
 import { estimateJobs, getImageModel, styleDirectionsUsd } from '../../../shared/comic/models';
 import { retryAllFailed } from './cards/RendersCard';
 import { FormatPanel, redrawQuoteUsd } from './panels/FormatPanel';
-import { quoteStyleOptions } from './panels/StylePanel';
+import { quoteStyleOptions } from '../board/boardModel';
 import { makeSampleDoc, resetUsageStatus, showDollarPrices } from './testing/fixtures';
 
 const PRO: ImageModelLock = { modelId: 'nano-banana-pro', lockedAt: 1, origin: 'user_change' };
@@ -35,11 +35,13 @@ describe('client quotes price the locked model (A7 note 1)', () => {
     }
   });
 
-  it('StylePanel: style boards are quoted on the locked model (the gate prices render_style_options on the pin)', () => {
+  it('looks are quoted on the locked model (the gate prices render_style_options on the pin)', () => {
     const doc = proLocked();
     expect(quoteStyleOptions(doc, 3, false, true)).toBe(onPro([{ kind: 'style_option', count: 3 }]));
     const withWriter = Math.round((onPro([{ kind: 'style_option', count: 3 }]) + styleDirectionsUsd(false)) * 10000) / 10000;
     expect(quoteStyleOptions(doc, 3, false)).toBe(withWriter);
+    // A page in several looks is that page, once per look.
+    expect(quoteStyleOptions(doc, 4, false, true, undefined, 'page')).toBe(onPro([{ kind: 'page', count: 4 }]));
   });
 
   it('FormatPanel: the redraw quote and the "to draw all N on …" line use the locked model and its price', () => {

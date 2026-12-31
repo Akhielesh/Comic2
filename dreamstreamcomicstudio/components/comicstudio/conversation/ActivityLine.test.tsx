@@ -37,7 +37,7 @@ describe('ActivityLine', () => {
   it('a reload or second tab hearing renders through an attach only: says what the comic shows, as with no stream, and Stop stays', () => {
     // The renders' start lines went out before the attach joined, so no step is active: the doc's count speaks.
     const { unmount } = render(<ActivityLine studio={makeFakeStudio({ busy: true, attachOnly: true, renderingTotal: 2 })} />);
-    expect(screen.getByRole('status')).toHaveTextContent('2 images still drawing…');
+    expect(screen.getByRole('status')).toHaveTextContent('2 pictures still drawing…');
     expect(screen.getByRole('button', { name: /Stop/ })).toBeInTheDocument();
     unmount();
     // A step the attach hears afterwards still wins, as on any stream.
@@ -54,7 +54,7 @@ describe('ActivityLine', () => {
     render(<ActivityLine studio={makeFakeStudio({ busy: true, activity: [item('a', 'Writing page 2', 'text'), item('b', 'Fitting page 1 to 4:5', 'free')] })} />);
     expect(screen.getByRole('status')).toHaveTextContent('Fitting page 1 to 4:5…');
     const badge = screen.getByText('Free');
-    expect(badge.closest('[title]')).toHaveAttribute('title', 'Free — done by the editor, no AI cost');
+    expect(badge.closest('[title]')).toHaveAttribute('title', 'Free. The studio does this without AI.');
     expect(screen.getByRole('button', { name: '+1' })).toHaveAttribute('title', '1 more step');
   });
 
@@ -75,7 +75,7 @@ describe('ActivityLine', () => {
     const running = makeSampleDoc();
     running.spend = { ...running.spend, savedUsd: 0.1655 };
     rerender(<ActivityLine studio={{ ...studio, doc: running, busy: true, activity: [item('a', 'Reusing page 1', 'free')] }} />);
-    expect(screen.getByText(/Saved ≈\$0\.07/)).toHaveTextContent('done by software, no AI cost');
+    expect(screen.getByText(/Saved ≈\$0\.07/)).toHaveTextContent('The studio did this without AI.');
   });
 
   it('helpers', () => {
@@ -189,7 +189,7 @@ describe('ActivityLine · plan of work', () => {
     at(1280, 800, <ActivityLine studio={studio} />);
     expect(screen.getByRole('status')).toHaveTextContent('Step 3 of 4 · Drawing pages…');
     const stop = screen.getByRole('button', { name: /Stop/ });
-    expect(stop.getAttribute('title')).toMatch(/Pause the plan of work/);
+    expect(stop.getAttribute('title')).toMatch(/^Pause here\. .* Resume carries on\.$/);
     fireEvent.click(stop);
     expect(studio.cancel).toHaveBeenCalledTimes(1);
   });
@@ -215,7 +215,7 @@ describe('ActivityLine · plan of work', () => {
 
   it('while Stop is pausing it, the line says so and the run under it steps aside', () => {
     const { container } = at(1280, 800, <ActivityLine studio={withPlan(running, { cancelling: true })} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Pausing the plan');
+    expect(screen.getByRole('status')).toHaveTextContent('Pausing. What is being drawn now finishes and is kept…');
     expect(container.querySelector('[data-plan-run]')).toBeNull();
   });
 
@@ -229,7 +229,7 @@ describe('ActivityLine · plan of work', () => {
   it('a Stop pressed during a turn reads as stopping the turn, never as pausing the plan', () => {
     at(1280, 800, <ActivityLine studio={withPlan(running, { busy: true, messageBusy: true, cancelling: true })} />);
     expect(screen.getByRole('status')).toHaveTextContent('Stopping');
-    expect(screen.getByRole('status')).not.toHaveTextContent('Pausing the plan');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Pausing');
   });
 
   it('the line names the running row’s own work: a Director edit beside the run stays behind "+1", with its own badge', () => {
@@ -261,5 +261,80 @@ describe('ActivityLine · plan of work', () => {
   it('PlanRunProgress on its own reads the plan alone (the gallery and the scene draw it this way)', () => {
     render(<PlanRunProgress plan={running} slim={false} />);
     expect(screen.getByRole('list', { name: 'Plan of work' })).toBeInTheDocument();
+  });
+});
+
+describe('ActivityLine: a run of pictures says how far it is', () => {
+  const T0 = 1000;
+  /** `states` of the pages one run draws; `plan` runs it as an approved book. */
+  const run = (states: ('drawn' | 'drawing' | 'queued')[], plan?: WorkPlan) => {
+    const doc = makeSampleDoc();
+    doc.pages = states.map((s, i) => ({
+      ...doc.pages[0],
+      id: `pg_${i + 1}`,
+      n: i + 1,
+      render: (s === 'drawn'
+        ? { status: 'ready', history: [], updatedAt: T0, asset: { bucket: 'comic', path: `p${i}.png`, w: 8, h: 10, at: T0 + 1 } }
+        : { status: s === 'drawing' ? 'rendering' : 'queued', history: [], updatedAt: T0 }) as never
+    }));
+    doc.conversation = [{ id: 'a1', role: 'assistant', text: 'Drawing your pages.', at: T0, cards: [{ type: 'renders', id: 'r1', label: 'Drawing pages', since: T0, targets: doc.pages.map((p) => ({ kind: 'page' as const, id: p.id })) }] }];
+    if (plan) doc.workPlan = plan;
+    return doc;
+  };
+  const drawing = [item('p2', 'Drawing page 2', 'image'), item('p3', 'Drawing page 3', 'image')];
+
+  it('"2 of 5 pages drawn" and Stop: no badge, no "+N" for its own drawings, and not read out for each page', () => {
+    const studio = makeFakeStudio({ doc: run(['drawn', 'drawn', 'drawing', 'drawing', 'queued']), busy: true, activity: drawing });
+    const { container } = render(<ActivityLine studio={studio} />);
+    const line = container.querySelector('[data-run-count]')!;
+    expect(line).toHaveTextContent('2 of 5 pages drawn');
+    expect(line.textContent).not.toMatch(/…|Image/);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(line).not.toHaveAttribute('aria-live');
+    expect(screen.queryByRole('button', { name: /^\+/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Stop/ }));
+    expect(studio.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('before the first page is done it says what it draws; after a reload the count is the same', () => {
+    const { container, rerender } = render(<ActivityLine studio={makeFakeStudio({ doc: run(['drawing', 'queued', 'queued']), busy: true, activity: [item('p1', 'Drawing page 1', 'image')] })} />);
+    expect(container.querySelector('[data-run-count]')).toHaveTextContent('Drawing 3 pages…');
+    // No stream of this tab's own: the comic says how far it is.
+    rerender(<ActivityLine studio={makeFakeStudio({ doc: run(['drawn', 'drawing', 'queued']), renderingTotal: 2 })} />);
+    expect(container.querySelector('[data-run-count]')).toHaveTextContent('1 of 3 pages drawn');
+    expect(screen.getByRole('button', { name: /Stop/ })).toBeInTheDocument();
+  });
+
+  it('while an approved book draws its pages, the count alone is the line and the steps stay under it', () => {
+    const plan: WorkPlan = {
+      id: 'wp',
+      kind: 'book',
+      status: 'running',
+      createdAt: 1,
+      steps: [
+        { id: 's1', kind: 'sheets', label: 'I draw the characters', usd: 0.1, status: 'done' },
+        { id: 's2', kind: 'pages', label: 'I draw the pages', usd: 0.4, status: 'running' }
+      ]
+    };
+    const { container } = render(<ActivityLine studio={makeFakeStudio({ doc: run(['drawn', 'drawing', 'drawing', 'queued'], plan), busy: true, activity: drawing })} />);
+    expect(container.querySelector('[data-run-count]')).toHaveTextContent('1 of 4 pages drawn');
+    expect(container.querySelector('[data-run-count]')?.textContent).not.toMatch(/Step \d/);
+    expect(container.querySelector('[data-plan-run]')).not.toBeNull();
+  });
+
+  it('something else beside the run stays behind "+1", with its own badge', () => {
+    render(<ActivityLine studio={makeFakeStudio({ doc: run(['drawn', 'drawing', 'drawing']), busy: true, activity: [item('e', 'Fitting page 1', 'free'), ...drawing] })} />);
+    fireEvent.click(screen.getByRole('button', { name: '+1' }));
+    expect(screen.getByText(/Fitting page 1/)).toBeInTheDocument();
+  });
+
+  it('a Director step beside the run keeps its words, and a Stop says that it is stopping', () => {
+    const turn = { ...item('t', 'Updating the cast', 'free'), source: 'director' as const };
+    const doc = run(['drawn', 'drawing', 'queued']);
+    const { container, rerender } = render(<ActivityLine studio={makeFakeStudio({ doc, busy: true, messageBusy: true, activity: [...drawing, turn] })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Updating the cast…');
+    rerender(<ActivityLine studio={makeFakeStudio({ doc, busy: true, cancelling: true, activity: drawing })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Stopping. What is being drawn now finishes and is kept…');
+    expect(container.querySelector('[data-run-count]')).toBeNull();
   });
 });

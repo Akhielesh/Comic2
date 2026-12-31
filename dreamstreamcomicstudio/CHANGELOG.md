@@ -191,6 +191,8 @@ All notable user-facing changes. Format loosely follows
   by the server (`GET /api/account/studios`) so the apps can't disagree.
 
 ### Changed
+- **Python in chat is paused for a short while (2026-12-31).** It is moving to a runtime of its own and comes back with the
+  next chat update. A file only Python could open is now said to be unread, instead of being guessed at.
 - **Stream Studio needs your DreamStream account (2026-10-29):** signed out, Stream Studio now
   shows one screen — sign in or create your DreamStream account, the same one as Comic Studio
   and Chat Studio — instead of the whole studio. Nothing sits behind it: no dashboard, events,

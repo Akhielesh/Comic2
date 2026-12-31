@@ -17,7 +17,7 @@ import {
   renderingPageCount,
   signedUrlExpiry,
   studioReducer,
-  tabForOps,
+  tabsChangedBy,
   urlIsFresh,
   visibleStreams,
   type StudioReducerAction,
@@ -443,7 +443,8 @@ describe('studioReducer — signed URLs', () => {
 });
 
 describe('studio helpers', () => {
-  it('tabForOps follows the last meaningful op', () => {
+  it('tabsChangedBy names the board tab each change is on, once', () => {
+    const tabForOps = (ops: Parameters<typeof tabsChangedBy>[0]) => tabsChangedBy(ops).at(-1) ?? null;
     expect(tabForOps([{ op: 'character', id: 'c', patch: {} }])).toBe('cast');
     expect(tabForOps([{ op: 'place', id: 'p', patch: {} }])).toBe('cast');
     expect(tabForOps([{ op: 'style_option', id: 'o', patch: {} }])).toBe('style');
@@ -459,6 +460,7 @@ describe('studio helpers', () => {
     expect(tabForOps([{ op: 'line_move', pageId: 'p', id: 'l', toPanelId: 'pn', index: 0 }])).toBe('pages');
     expect(tabForOps([{ op: 'spend', entry: { id: 's', at: T, kind: 'page', label: 'x', usd: 1, byok: false, estimated: false } }])).toBeNull();
     expect(tabForOps([{ op: 'format', patch: {} }, { op: 'settings', patch: {} }])).toBeNull();
+    expect(tabsChangedBy([{ op: 'character', id: 'c', patch: {} }, { op: 'brief', patch: {} }, { op: 'place', id: 'p', patch: {} }])).toEqual(['cast', 'story']);
   });
 
   it('rendering helpers count queued and drawing work', () => {

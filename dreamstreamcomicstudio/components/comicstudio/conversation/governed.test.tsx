@@ -128,7 +128,7 @@ describe('conversation surfaces for a governed user', () => {
     const group = screen.getByRole('group', { name: 'Next steps' });
     expect(group.textContent).not.toMatch(NO_DOLLARS);
     expect(within(group).getByRole('button', { name: /^Make the cover, ≈[\d.]+% of your usage$/ })).toBeInTheDocument();
-    expect(within(group).getByRole('button', { name: 'Read it, Free' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Read it' })).toBeInTheDocument();
     // A server label already in usage terms reads its price once.
     expect(chipLabel('Draw 2 pages · ≈4% of your usage', priceBadge(0.1, costFormat({ governed: true, pctPerUsd: 40 })))).toBe('Draw 2 pages');
   });
@@ -137,12 +137,12 @@ describe('conversation surfaces for a governed user', () => {
     const doc = makeSampleDoc({ spend: { ...makeSampleDoc().spend, savedUsd: 0 } });
     const studio = makeFakeStudio({ doc });
     const { unmount } = render(<PlanList card={{ type: 'plan', id: 'p' }} studio={studio} />);
-    expect(screen.getByRole('button', { name: /Approve & render all \(≈[\d.]+% of your usage\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Approve and draw all \(≈[\d.]+% of your usage\)/ })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(NO_DOLLARS);
     unmount();
 
-    // (No style options drawing, so the "Draw 3 looks" quote shows.)
-    const idle = { ...doc, style: { ...doc.style, options: doc.style.options.filter((o) => o.render.status !== 'rendering') } };
+    // (Page 1 is written and nothing is drawn, so its four looks show their price.)
+    const idle = { ...doc, pages: doc.pages.map((p) => ({ ...p, render: { status: 'none' as const, history: [] } })), style: { ...doc.style, options: [] } };
     for (const panel of [
       <FormatPanel key="f" doc={doc} patch={() => undefined} caps={DEFAULT_CAPS} />,
       <StylePanel key="s" doc={idle} patch={() => undefined} act={() => undefined} onDescribeOwn={() => undefined} onDone={() => undefined} caps={DEFAULT_CAPS} />,
@@ -168,12 +168,12 @@ describe('conversation surfaces for a governed user', () => {
     const { unmount } = render(<ActivityLine studio={makeFakeStudio({ doc, busy: true, activity: [step] })} />);
     const status = screen.getByRole('status');
     expect(status.textContent).not.toMatch(/cent|\$/i);
-    expect(within(status).getByTitle('Uses the AI writer — barely touches your usage')).toHaveTextContent(/^AI/);
+    expect(within(status).getByTitle('Uses the AI writer. It barely touches your usage.')).toHaveTextContent(/^AI/);
     unmount();
     // Admins keep the plain-money hint.
     showDollarPrices();
     render(<ActivityLine studio={makeFakeStudio({ doc, busy: true, activity: [step] })} />);
-    expect(within(screen.getByRole('status')).getByTitle('Uses the AI writer — a fraction of a cent')).toBeInTheDocument();
+    expect(within(screen.getByRole('status')).getByTitle('Uses the AI writer. A fraction of a cent.')).toBeInTheDocument();
   });
 
   it('own-key comics keep real prices even for a governed account', () => {

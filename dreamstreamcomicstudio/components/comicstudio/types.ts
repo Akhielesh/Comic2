@@ -245,6 +245,8 @@ export interface StudioController {
   loadError: string | null;
   /** True while a stream (director turn or job) is open. */
   busy: boolean;
+  /** The pages are being written right now (useStudio.ts): nothing draws the old ones meanwhile. */
+  writingPages?: boolean;
   /** Streaming assistant text keyed by message id (before the final `message` op lands). */
   drafts: Record<string, string>;
   /** Live status lines (most recent last); cleared when a stream ends. */
@@ -288,6 +290,8 @@ export interface StudioController {
   /** Board navigation (cards and the director can focus a tab/target). */
   tab: StudioTab;
   setTab(tab: StudioTab): void;
+  /** Tabs the work changed since they were last open (a dot, until opened). Optional: absent = none. */
+  changedTabs?: ReadonlySet<StudioTab>;
   focusedPageId: string | null;
   openPage(pageId: string | null): void;
   /** Render targets currently queued/rendering (for spinners). */

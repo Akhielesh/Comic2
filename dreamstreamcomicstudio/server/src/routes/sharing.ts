@@ -8,6 +8,10 @@ export const USE_STUDIO_SHARE = 'USE_STUDIO_SHARE';
 /** The project is force-private (moderation); it can't be shared or served via a share. */
 export const FORCED_PRIVATE = 'FORCED_PRIVATE';
 
+/** The database lets no link open while the account is set to be deleted (account_deletion_guard). */
+export const ACCOUNT_CHANGING = 'ACCOUNT_CHANGING';
+const REFUSED_BY_DATABASE = '42501';
+
 /** Moderation bookkeeping never reaches a share viewer. */
 const publicShareProject = (project: Record<string, unknown>): Record<string, unknown> => {
     const out: Record<string, unknown> = {};
@@ -135,6 +139,17 @@ sharingRouter.post('/', async (req: Request, res: Response, next: NextFunction) 
             .select()
             .single();
 
+        if (insertErr?.code === REFUSED_BY_DATABASE && /^This account is /.test(insertErr.message || '')) {
+            return res.status(409).json({
+                error: {
+                    code: ACCOUNT_CHANGING,
+                    message: /set to be deleted/.test(insertErr.message)
+                        ? 'Your account is set to be deleted, so new links are off. Keep your account to share again.'
+                        : 'Your account is being changed right now. Try again in a moment.',
+                    details: { code: ACCOUNT_CHANGING }
+                }
+            });
+        }
         if (insertErr) throw insertErr;
 
         res.status(201).json({ share });

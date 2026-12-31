@@ -178,7 +178,7 @@ const NudgeDemo: React.FC = () => {
   return (
     <div className="rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-3">
       <StyleNudge studio={studio} photos={[{ path: 'gallery/inbox-1.png' }, { path: 'gallery/inbox-2.png' }]} onTaken={setTaken} />
-      {taken && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Moved {taken.length} drawings to Style. They lead the look now.</p>}
+      {taken && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Moved {taken.length} drawings to Look. They lead the look now.</p>}
     </div>
   );
 };

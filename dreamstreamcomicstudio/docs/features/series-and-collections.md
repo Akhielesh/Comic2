@@ -29,7 +29,8 @@ opens in the studio, with:
   had no blurb or logline offers "+ Previously…" in the book timeline; it opens the editor empty to write one.
 - when issue 1's conversation stated a young age ("I'm 8"; owner decision 2), the protection carries over without
   storing an age: issue 2's rating is clamped to PG at most, the Director talks the simple way (a young creator's
-  simple is the young voice) unless the person chose a voice, and the greeting says "Book 2".
+  simple is the young voice) unless the person chose a voice, and the greeting says "Book 2". The name they signed
+  issue 1 with, and credit lines that say it, stay with issue 1.
 
 **My comics** shows one stacked card per series ("3 issues · Issue 3 drawing") that opens the series studio. Its
 issues fold under it. An issue whose series is not listed (for example, filtered out) keeps its own card. The stack

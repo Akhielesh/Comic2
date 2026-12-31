@@ -36,10 +36,11 @@ afterEach(resetComposerDrafts);
 
 // Coming back (RES-1) is page-scope too: the resume coordinator's listeners and lanes (services/resume.ts) and the comic
 // a studio last showed (components/comicstudio/live/studioSnapshot.ts, which a studio mounting for the same comic shows
-// at once). Every test starts with neither.
+// at once), with the board tab it was left on (live/lastTab.ts, kept across days). Every test starts with none of them.
 const resetComingBack = (): void => {
   (globalThis as { __resetResumeForTests?: () => void }).__resetResumeForTests?.();
   (globalThis as { __resetStudioSnapshotsForTests?: () => void }).__resetStudioSnapshotsForTests?.();
+  (globalThis as { __resetLastTabsForTests?: () => void }).__resetLastTabsForTests?.();
 };
 beforeEach(resetComingBack);
 afterEach(resetComingBack);

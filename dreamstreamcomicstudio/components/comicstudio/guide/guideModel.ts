@@ -8,14 +8,15 @@
 // (KID_WORDS: "panel" becomes "picture"). The Director's own lines are KID-1's studioLine on the
 // server; these are the studio's own client strings, worded the way KID-1 words every other one.
 //
-// Tips never show while the conversation holds the person: an open question, a live Picked card, the Book card, an
-// open approval, an unapproved plan of work (chipPolicy's isBlockingCard, plus the live Picked card, which holds no
-// chips but is still a choice on screen), and never in a young or simple voice or for a young creator (Simple start
+// The coach says nothing at all while something waits for the person in the conversation: an open question, a live Picked
+// card, the Book card, an open approval, a plan of work to approve or resume (chipPolicy's isBlockingCard, plus the live
+// Picked card, which holds no chips but is still a choice on screen), looks to pick, a top-up. The card there says what
+// to do, and one voice is enough. Tips also never show in a young or simple voice or for a young creator (Simple start
 // shows the sentence only). The balloon tip's moment is inside the page editor, so it shows there (inEditor).
 
 import { isBlockingCard } from '../../../shared/comic/chipPolicy';
 import type { Card, ComicDoc } from '../../../shared/comic/doc';
-import { COMIC_STAGES, STAGE_LABEL, STAGE_PLACE, pageStanding, type ComicStage, type StageFacts, type StagePlace } from '../../../shared/comic/stage';
+import { COMIC_STAGES, STAGE_LABEL, STAGE_PLACE, pageStanding, type ComicStage, type StageFacts, type StageNextKey, type StagePlace } from '../../../shared/comic/stage';
 import { plainCopy, type Voice } from '../../../shared/comic/voice';
 import { COACH_TIP_IDS, type CoachTipId, type ComicCoachPrefs } from '../../../services/comicVoicePrefs';
 
@@ -65,10 +66,10 @@ export function coachStepOf(facts: StageFacts): CoachStep | null {
       // works on, never "Nothing is drawn yet".
       if (facts.drawn > 0) return 'fix';
       return facts.planned > 0 ? 'plan' : 'planning';
-    case 'draw': {
-      if (facts.drawn > 0) return 'fix';
-      return facts.drawing > 0 ? 'drawing' : 'approve';
-    }
+    case 'draw':
+      // While they draw, they draw: "tap a panel to fix it" comes when the pages have stopped moving.
+      if (facts.drawing > 0) return 'drawing';
+      return facts.drawn > 0 ? 'fix' : 'approve';
     default:
       return 'publish';
   }
@@ -116,6 +117,8 @@ export interface TipMoment {
   doc: ComicDoc;
   /** The page open in the page editor, if any. */
   editorPageId?: string | null;
+  /** The pages are not on screen (the board is closed, or shows another tab): nothing about a page is said yet. */
+  pagesHidden?: boolean;
 }
 
 const lettered = (doc: ComicDoc, pageId: string | null | undefined): boolean => {
@@ -131,7 +134,7 @@ export function tipDue(id: CoachTipId, m: TipMoment): boolean {
   const { facts } = m;
   switch (id) {
     case 'first_page':
-      return facts.drawn > 0;
+      return facts.drawn > 0 && facts.drawing === 0 && !m.pagesHidden;
     case 'first_balloon':
       return lettered(m.doc, m.editorPageId);
     case 'first_read':
@@ -156,13 +159,19 @@ const livePicked = (card: Card): boolean => card.type === 'options' && card.bloc
 
 /**
  * The conversation holds the person (chipPolicy's blocking rule): an open question, a live Picked card, the Book card,
- * an open approval or an unapproved plan of work. No tip shows over it.
+ * an open approval or an unapproved plan of work.
  */
 export function coachQuiet(doc: Pick<ComicDoc, 'gate' | 'workPlan' | 'conversation'>): boolean {
   if (doc?.gate?.status === 'open') return true;
   if (doc?.workPlan?.status === 'proposed') return true;
   return liveCards(doc).some((card) => isBlockingCard(card, doc) || livePicked(card));
 }
+
+/** Next steps that are an answer, a yes or a choice the conversation is waiting for. */
+const WAITING_NEXT: ReadonlySet<StageNextKey> = new Set<StageNextKey>(['review_estimate', 'review_work_plan', 'resume_work_plan', 'answer_director', 'top_up', 'resume_draft', 'pick_look']);
+
+/** Something waits for the person in the conversation: the coach keeps quiet, its sentence and its tips. */
+export const coachWaits = (facts: Pick<StageFacts, 'next'>, doc: Pick<ComicDoc, 'gate' | 'workPlan' | 'conversation'>): boolean => WAITING_NEXT.has(facts.next) || coachQuiet(doc);
 
 /** The first tip whose moment has come and that this account has not seen, in COACH_TIP_IDS order. */
 export function nextCoachTip(m: TipMoment, seen: readonly CoachTipId[] = []): CoachTipId | null {
@@ -188,6 +197,13 @@ export interface CoachInput {
   editorPageId?: string | null;
   /** The reader covers the studio: no tip. */
   readerOpen?: boolean;
+  /** TipMoment.pagesHidden. */
+  pagesHidden?: boolean;
+  /**
+   * A phone with the chat on screen: the header's own next step and the reply's buttons already say what the coach would,
+   * so it says nothing and the conversation keeps the room.
+   */
+  phoneChat?: boolean;
 }
 
 export interface CoachView {
@@ -205,20 +221,21 @@ export const coachVoiceOf = (voice: Voice, young: boolean | undefined): Voice =>
 
 /**
  * What the coach shows now. Nothing unless this is a first comic and the person has not skipped it, nothing on a
- * handmade book (the Book bench walks its own steps) and nothing once the comic is published. Tips only in the balanced
- * and detailed voices and never for a young creator (a young or simple first comic starts from KID-4's Simple start,
- * where the sentence is enough), never with the reader open and never while the conversation holds the person
- * (coachQuiet).
+ * handmade book (the Book bench walks its own steps), nothing in a phone's chat (its header and the reply's buttons say the
+ * next step), nothing once the comic is published and nothing while something
+ * waits for the person in the conversation (coachWaits). Tips only in the balanced and detailed voices and never for a
+ * young creator (a young or simple first comic starts from KID-4's Simple start, where the sentence is enough), and
+ * never with the reader open.
  */
 export function coachView(input: CoachInput): CoachView {
   const { facts, doc } = input;
-  if (!input.firstComic || input.prefs?.off || !facts || !doc || doc.handmade) return NONE;
+  if (!input.firstComic || input.prefs?.off || input.phoneChat || !facts || !doc || doc.handmade) return NONE;
   const step = coachStepOf(facts);
-  if (!step) return NONE;
+  if (!step || coachWaits(facts, doc)) return NONE;
   const voice = coachVoiceOf(input.voice, input.young);
   const sentence = coachSentence(step, voice);
-  const tipsOn = voice !== 'young' && voice !== 'simple' && !input.readerOpen && !coachQuiet(doc);
-  const tip = tipsOn ? nextCoachTip({ facts, doc, editorPageId: input.editorPageId }, input.prefs?.seen ?? []) : null;
+  const tipsOn = voice !== 'young' && voice !== 'simple' && !input.readerOpen;
+  const tip = tipsOn ? nextCoachTip({ facts, doc, editorPageId: input.editorPageId, pagesHidden: input.pagesHidden }, input.prefs?.seen ?? []) : null;
   return { step, sentence, tip };
 }
 

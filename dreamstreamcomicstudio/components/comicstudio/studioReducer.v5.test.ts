@@ -7,7 +7,7 @@ import type { DocOp } from '../../shared/comic/ops';
 import { applyOps } from '../../shared/comic/ops';
 import type { StudioEvent } from '../../shared/comic/events';
 import { normalizeDoc, type ComicDoc } from '../../shared/comic/doc';
-import { initialStudioState, isEchoOf, studioReducer, tabForOps, type StudioReducerAction, type StudioState } from './studioReducer';
+import { initialStudioState, isEchoOf, studioReducer, tabsChangedBy, type StudioReducerAction, type StudioState } from './studioReducer';
 import { makeSampleDoc } from './board/__fixtures__/sampleDoc';
 import { comparable } from './useUndo.testkit';
 
@@ -123,7 +123,7 @@ describe('every new op', () => {
   });
 
   it('routes each new op to its board tab (or none)', () => {
-    const tab = (op: DocOp) => tabForOps([op]);
+    const tab = (op: DocOp) => tabsChangedBy([op])[0] ?? null;
     const byOp = Object.fromEntries(V5_OPS.map((op) => [op.op, tab(op)]));
     expect(byOp).toMatchObject({
       letter_style: 'pages',

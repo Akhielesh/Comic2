@@ -54,7 +54,7 @@ const renderAt = (ff: ReturnType<typeof formFactorFor>, studio: ComicStudioContr
 
 const tools = () => document.querySelector('[data-composer-tools]') as HTMLElement;
 const qualityChip = () => document.querySelector('[data-action="quality"]');
-const CALM_PLUS = 'Add images, a script or research, or change the book shape and style';
+const CALM_PLUS = 'Add images, a script or research, or change the book shape and look';
 
 describe('StudioComposer — the calm voices', () => {
   it('a simple voice on a desktop: no quality chip, the mic right after +, and Book shape and Quality in +', async () => {
@@ -73,7 +73,7 @@ describe('StudioComposer — the calm voices', () => {
     expect(shape).toHaveTextContent('6-page comic');
     // From 1024 px the composer chip was quality's only home: it is a row here instead.
     expect(within(options).getByRole('menuitem', { name: /^Quality/ })).toBeInTheDocument();
-    expect(within(options).getByRole('menuitem', { name: /^Art style/ })).toBeInTheDocument();
+    expect(within(options).getByRole('menuitem', { name: /^Look/ })).toBeInTheDocument();
     fireEvent.click(shape);
     const panel = await screen.findByRole('dialog', { name: 'Book shape' });
     expect(within(panel).getByRole('radiogroup', { name: 'Length' })).toBeInTheDocument();

@@ -160,7 +160,7 @@ import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/d
 import { applyPagesFlowOp, FLOW_CLIENT_OPS, type PagesFlowOp } from './pagesFlow.js';
 import { normalizeReleaseCard, withReleasePart, type ReleaseCard } from './release/card.js';
 import { normalizeExtras, normalizePrint, normalizeReaderNote, type ReleaseExtras, type ReleasePrint } from './release/extras.js';
-import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, type SeriesPointer } from './release/set.js';
+import { normalizeMemberOf, normalizeSet, type ComicSet, type SeriesPointer } from './release/set.js';
 import { applyCollectionPatch, type CollectionPatch } from './release/collection.js';
 import { applyTableReadPatch, type TableReadPatch } from './tableReadState.js';
 import type { LookRestore } from './style/lookRestore.js';
@@ -172,8 +172,9 @@ export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVa
  *  (a ref always keeps its object and size; applyOp ignores a null path). */
 export type RefPatchKey = 'label' | 'note' | 'caption' | 'subject' | 'quality' | 'dhash' | 'path' | 'w' | 'h' | 'original' | 'crop' | 'variants';
 export type RefPatch = { [K in RefPatchKey]?: K extends 'path' | 'w' | 'h' ? RefAsset[K] : RefAsset[K] | null };
-/** `book` op patch: blurb/credits may be null (cleared; the undo inverse of a first blurb sends null). */
-export type BookPatch = Partial<Omit<BookSettings, 'blurb' | 'credits' | 'previously'>> & { blurb?: string | null; credits?: string[] | null; previously?: PreviouslyPlate | null };
+/** The book settings a patch may clear with null (absent again: the undo inverse of a first blurb sends null). */
+type ClearableBookKey = 'blurb' | 'credits' | 'previously' | 'pageNumbers' | 'author' | 'closing' | 'cover';
+export type BookPatch = Partial<Omit<BookSettings, ClearableBookKey>> & { [K in ClearableBookKey]?: BookSettings[K] | null };
 /** Longest doc.planInputHash the plan_input_hash op stores. */
 export const PLAN_INPUT_HASH_MAX = 128;
 export type DocSafetyPatch = {
@@ -515,9 +516,11 @@ export type StudioAction =
   /**
    * Write the pages. When the comic has pages and this would write them all again, `replaces` says the person tapped the
    * button that named what goes and its price (`quotedUsd`, checked with priceMoved); without it nothing runs and that
-   * question comes back. `pageCount`: the new length, set only when the new pages land.
+   * question comes back. `pageCount`: the new length, set only when the new pages land. With `replaces` only: `pageIds`,
+   * the pages the question named (absent = the whole plan), and `of`, the kept plan's id when the button was made ('' =
+   * none), so a button pressed again after its pages landed asks again and never writes twice.
    */
-  | { type: 'plan_pages'; instructions?: string; pageCount?: number; replaces?: true; quotedUsd?: number }
+  | { type: 'plan_pages'; instructions?: string; pageCount?: number; replaces?: true; quotedUsd?: number; pageIds?: string[]; of?: string }
   /** Free: swap the kept plan (ComicDoc.keptPlan) with the one the comic has. */
   | { type: 'restore_plan'; id: string }
   /** Free, no model: put the Book card back in the chat ("Show my book" after Not now). */
@@ -2347,7 +2350,7 @@ const applyPageMotion = (doc: ComicDoc, op: Extract<DocOp, { op: 'page_motion' }
 
 /** Book settings after a patch. A part the patch names is the person's from here on: it leaves the automatic list,
  *  unless the patch carries the list itself (an Undo puts back what was). */
-const patchedBook = (stored: BookSettings, patch: Partial<BookSettings>): BookSettings =>
+const patchedBook = (stored: BookSettings, patch: BookPatch): BookSettings =>
   pickBook({ ...stored, ...patch, ...(stored.auto && patch.auto === undefined ? { auto: stored.auto.filter((k) => patch[k] === undefined) } : {}) });
 
 // ── Pure application ─────────────────────────────────────────────────────────
@@ -2398,7 +2401,16 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'style_option': {
       const existing = doc.style.options.find((o) => o.id === op.id);
       if (!existing) {
-        const option: StyleOption = { id: op.id, name: op.patch.name || 'Style', spec: op.patch.spec || '', render: op.patch.render || emptyRender() };
+        const { pageId, pageSig, colorMode } = op.patch;
+        const option: StyleOption = {
+          id: op.id,
+          name: op.patch.name || 'Style',
+          spec: op.patch.spec || '',
+          render: op.patch.render || emptyRender(),
+          // "This page in 4 looks": which page the picture draws, and what its panels and lines were (keptLook.ts).
+          ...(pageId ? { pageId, ...(pageSig ? { pageSig } : {}) } : {}),
+          ...(colorMode ? { colorMode } : {})
+        };
         return { ...doc, style: { ...doc.style, options: [...doc.style.options, option] } };
       }
       const { render: renderPatch, ...rest } = op.patch;

@@ -108,7 +108,7 @@ describe('the comic’s own pictures', () => {
     expect(switchWords(book(1, (d) => (d.cover = undefined as never)))).toBe('1 page stays exactly as drawn and is marked out of date. Nothing is redrawn until you ask.');
     const blank = book(0, (d) => (d.cover = undefined as never));
     expect(switchWords(blank)).toBe('');
-    expect(switchWords({ ...blank, style: { ...blank.style, status: 'locked' } })).toBe('Your locked style board is let go.');
+    expect(switchWords({ ...blank, style: { ...blank.style, status: 'locked' } })).toBe('It replaces the look you chose.');
   });
 });
 

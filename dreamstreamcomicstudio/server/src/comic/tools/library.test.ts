@@ -52,9 +52,9 @@ describe('library tool group', () => {
     const { tools, turn, ctx } = setup();
     const text = await tools.suggest_presets.execute({});
     const card = turn.cards.find((c) => c.type === 'style_presets') as Extract<Card, { type: 'style_presets' }>;
-    expect(card.presetIds).toEqual(rankPresets(kidsDoc()).slice(0, 4));
+    expect(card.presetIds).toEqual(rankPresets(kidsDoc(), { withSampleArt: true }).slice(0, 4));
     expect(card.presetIds[0]).toBe('watercolor-storybook');
-    expect(text).toMatch(/Showing 4 styles/);
+    expect(text).toMatch(/Showing 4 looks/);
     // A second call replaces the card; ids are validated and capped.
     await tools.suggest_presets.execute({ presetIds: ['noir-ink', 'noir-ink', 'manga-screentone'], note: 'Moody\u0000 picks' });
     const cards = turn.cards.filter((c) => c.type === 'style_presets') as Extract<Card, { type: 'style_presets' }>[];
@@ -63,6 +63,22 @@ describe('library tool group', () => {
     expect(await tools.suggest_presets.execute({ presetIds: ['tintin-ish'] })).toMatch(/^Error: Unknown preset tintin-ish/);
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(parsePresetIds(kidsDoc(), Array.from({ length: 9 }, (_, i) => ['noir-ink', 'retro-pop', 'webtoon-cel', 'cozy-anime', 'dark-fantasy', 'cartoon-strip', 'indie-risograph', 'ligne-claire', 'modern-heroic'][i]))).toHaveLength(6);
+  });
+
+  it('use_preset counts as the person’s choice only when they named the look, or looks were waiting for an answer', async () => {
+    const run = async (userText: string, patch: Partial<ComicDoc['style']> = {}) => {
+      const doc = kidsDoc();
+      doc.style = { ...doc.style, ...patch };
+      const session = newSession(doc);
+      const ctx = testContext(session);
+      const tools = Object.fromEntries(libraryToolGroup.tools(ctx, createDirectorTurn({ userText })).map((t) => [t.spec.function.name, t]));
+      await tools.use_preset.execute({ presetId: 'noir-ink' });
+      return session.doc.style.chosen;
+    };
+    expect(await run('make it noir')).toBe(true);
+    expect(await run('a story about a lighthouse')).toBeUndefined();
+    const option = { id: 'so_1', name: 'Misty', spec: 'soft', render: { status: 'ready' as const, asset: { path: 'a.webp', source: 'generated' as const, at: 1 }, history: [] } };
+    expect(await run('you choose for me', { chosen: false, options: [option] })).toBe(true);
   });
 
   it('use_preset drafts the style for free and never draws', async () => {
@@ -95,7 +111,7 @@ describe('suggest_presets for a kids book (KID-3: one ranker, the book’s audie
 });
 
 describe('suggest_presets for a first comic (fn-coach: the free looks with their sample art)', () => {
-  it('a first comic gets the looks with sample art, ranked by the one ranker; anyone else keeps every look', async () => {
+  it('everyone gets the looks with sample art first, ranked by the one ranker; named looks keep their order after those with a picture', async () => {
     const run = async (firstComic: boolean) => {
       const doc = plannedDoc(firstComic ? 'lib-first' : 'lib-usual');
       doc.brief = { ...doc.brief, genre: 'spooky mystery', tone: 'dark', audience: 'Adults' };
@@ -110,7 +126,8 @@ describe('suggest_presets for a first comic (fn-coach: the free looks with their
     const first = await run(true);
     expect(first.card.presetIds).toEqual(rankPresets(first.doc, { withSampleArt: true }).slice(0, 4));
     const usual = await run(false);
-    expect(usual.card.presetIds).toEqual(rankPresets(usual.doc).slice(0, 4));
+    expect(usual.card.presetIds).toEqual(first.card.presetIds);
+    expect(parsePresetIds(usual.doc, ['woodcut', 'noir-ink', 'cozy-anime', 'retro-pop'], { withSampleArt: true })).toEqual(['noir-ink', 'retro-pop', 'woodcut', 'cozy-anime']);
   });
 });
 
@@ -136,14 +153,14 @@ describe('suggest_presets on an ask to see drawn looks (stylepick SC-0)', () => 
 
   it('"which style fits this?" still gets the free style_presets card', async () => {
     const { turn, tools } = asking('which style fits this?');
-    expect(await tools.suggest_presets.execute({})).toMatch(/^Showing 4 styles/);
+    expect(await tools.suggest_presets.execute({})).toMatch(/^Showing 4 looks/);
     expect(turn.cards.map((c) => c.type)).toEqual(['style_presets']);
   });
 
   it('an ask to browse the free presets, or words about looks already there, gets the free card', async () => {
     for (const userText of ['show me the free styles', 'show me the preset styles', 'can I see the styles in the library', 'none of the 3 looks work']) {
       const { turn, tools } = asking(userText);
-      expect(await tools.suggest_presets.execute({}), userText).toMatch(/^Showing 4 styles/);
+      expect(await tools.suggest_presets.execute({}), userText).toMatch(/^Showing 4 looks/);
       expect(turn.cards.map((c) => c.type), userText).toEqual(['style_presets']);
     }
   });
@@ -198,8 +215,9 @@ describe('use_preset action', () => {
     expect(session.doc.format.colorMode).toBe('bw');
     const card = session.doc.conversation.find((m) => m.id === 'm-presets')!.cards![0] as Extract<Card, { type: 'style_presets' }>;
     expect(card.picked).toBe('noir-ink');
-    // A UI tap leaves a short confirmation in the conversation.
-    expect(session.doc.conversation.at(-1)!.text).toContain('Noir ink');
+    // The card marks it: a tap posts nothing in the conversation. The look is theirs from now on.
+    expect(session.doc.conversation.at(-1)!.id).toBe('m-presets');
+    expect(style.chosen).toBe(true);
     expect(opsOf(ctx.events).some((o) => o.op === 'style')).toBe(true);
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
@@ -226,7 +244,7 @@ describe('use_preset action', () => {
     const session = newSession(kidsDoc());
     const out = await runUsePreset(testContext(session), { type: 'use_preset', presetId: 'noir-ink', withBoard: true }, { confirmed: true });
     // STY-5: off, the words only (the picture is never the board, and never named when it is not added).
-    expect(out.outcome.message).toMatch(/^Style set to “Noir ink”\./);
+    expect(out.outcome.message).toMatch(/^Your book now uses “Noir ink”\./);
     expect(out.outcome.message).not.toMatch(/sample picture/);
     expect(looked).toBe(0);
     expect(session.doc.style.board).toBeFalsy();

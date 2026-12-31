@@ -629,8 +629,8 @@ describe('"Earlier (images only)" renders the shared derivation (H6a): facts, mo
     expect(current.textContent).toContain('In the book now');
     expect(within(current).queryByRole('button', { name: 'Use this version' })).toBeNull();
     // The style board has no render target: no "Use this version" either.
-    const board = await open(m, 'Style board, v1: open');
-    expect(board.textContent).toContain('AI drew the style board');
+    const board = await open(m, 'Look picture, v1: open');
+    expect(board.textContent).toContain('AI drew the look picture');
     expect(within(board).queryByRole('button', { name: 'Use this version' })).toBeNull();
     // An older drawing of page 3: offered, and it opens the timeline's preview on that very image.
     const older = await open(m, 'Page 3, v1: open');

@@ -88,9 +88,13 @@ export const GhostButton: React.FC<ButtonProps> = ({ busy, keepFocusWhileBusy, s
   </button>
 );
 
-/** Pill chip (suggestions, option answers). */
-export const ChipButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean }> = ({
+/**
+ * Pill chip (suggestions, option answers). `look`: a reply's next steps show one main step (a stronger edge and word) and
+ * quiet others (words only); absent, every chip looks the same (an answer among answers). Ink either way: a chip may spend.
+ */
+export const ChipButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean; look?: 'main' | 'quiet' }> = ({
   selected,
+  look,
   className,
   children,
   ...rest
@@ -99,12 +103,17 @@ export const ChipButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> 
     type="button"
     {...rest}
     aria-pressed={selected === undefined ? undefined : selected}
+    data-step={look}
     className={cx(
       `inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-left text-[13px] leading-snug ${TRANSITION} disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING} coarse:min-h-[44px] coarse:text-[14px]`,
       selected
         ? // An answered card keeps the chosen chip at full strength; only the others fade.
           'border-ds-accent/45 bg-[var(--ds-accent-soft)] text-[var(--ds-ink)] disabled:opacity-100'
-        : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-ink)] hover:border-ds-accent/35 hover:bg-[var(--ds-hover)]',
+        : look === 'main'
+          ? 'border-[var(--ds-ink)] bg-[var(--ds-surface)] font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]'
+          : look === 'quiet'
+            ? 'border-transparent bg-transparent text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]'
+            : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-ink)] hover:border-ds-accent/35 hover:bg-[var(--ds-hover)]',
       className
     )}
   >

@@ -18,6 +18,7 @@ export type ReaderStringKey =
   | 'page'
   | 'spread'
   | 'theEnd'
+  | 'toBeContinued'
   | 'previousPage'
   | 'nextPage'
   | 'fullScreen'
@@ -125,6 +126,7 @@ const EN: ReaderStrings = {
   page: 'Page',
   spread: 'Spread',
   theEnd: 'The End.',
+  toBeContinued: 'To be continued.',
   previousPage: 'Previous page',
   nextPage: 'Next page',
   fullScreen: 'Full screen',

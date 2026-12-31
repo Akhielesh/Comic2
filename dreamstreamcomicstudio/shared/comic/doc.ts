@@ -706,6 +706,8 @@ export interface StyleOption {
   pageId?: string;
   /** What that page's panels and lines were when it was drawn (no look, no character pictures): keptLook.ts pageSigOf. */
   pageSig?: string;
+  /** The colour mode it is drawn in: a ready-made look's own, or a page look's as drawn. Absent = the comic's. */
+  colorMode?: Format['colorMode'];
 }
 
 /** The page plan a newer one replaced: words only, no pictures. One is kept, so it can be brought back for free. */
@@ -715,8 +717,12 @@ export interface KeptPlan {
   pageCount: number;
   storyShape?: string;
   planInputHash?: string;
-  /** Cast the replaced plan's writer had added (they go away with it when nobody touched them since). */
+  /** People who came with the plan that took this one's place: they leave again when this one comes back, unless
+   *  somebody changed them, drew them or gave them pictures since. */
   castAdded: string[];
+  /** People as they were, words only (≤ 24): the ones in `castAdded` as they came, to tell whether anybody changed them;
+   *  the others left when this plan was put away and come back with it. */
+  cast?: Character[];
   /** ≤ DOC_LIMITS.pages, every render empty. */
   pages: Page[];
 }
@@ -730,6 +736,9 @@ export interface StyleBible {
   /** Things the art must never do ("no photorealism", "no gore"). */
   avoid?: string[];
   presetId?: string;
+  /** true = the person chose this look themselves (no chip asks them to pick one); false = new looks were drawn for them
+   *  and they have not chosen yet; absent = nobody said (older comics, a look the Director picked). Never hashed. */
+  chosen?: boolean;
   /** User-supplied style reference images. */
   refs: RefAsset[];
   /** The locked style board — the canonical visual anchor for every render. */
@@ -2106,7 +2115,18 @@ export interface WorkPlan {
   left?: { pct?: number; usd?: number };
   /** A book offer the payer cannot cover (KID-4): `fits` is the shorter book length that would, when one does. */
   short?: { fits?: number };
+  /** The offer moved into this reply because its price changed: what it cost before (charged dollars) and why (`n`: the
+   *  pages or characters it has now). The card says it once, in the reply that moved it; a change made on the card itself
+   *  drops it. Absent on an offer whose price did not move. */
+  was?: WorkPlanWas;
 }
+export type WorkPlanWasReason = 'pages' | 'characters' | 'look' | 'price';
+export interface WorkPlanWas {
+  usd: number;
+  reason: WorkPlanWasReason;
+  n?: number;
+}
+const WORK_PLAN_WAS: readonly WorkPlanWasReason[] = ['pages', 'characters', 'look', 'price'];
 
 /** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
  *  card follows doc.workPlan while it is this plan. `closed` is stamped (message_patch) once the plan stops being the
@@ -4002,6 +4022,14 @@ export const normalizeWorkPlan = (v: unknown): WorkPlan | undefined => {
     const fits = v.short.fits;
     plan.short = typeof fits === 'number' && Number.isInteger(fits) && fits >= 1 && fits <= DOC_LIMITS.pages ? { fits } : {};
   }
+  if (isObject(v.was)) {
+    // Words only: a value this version does not know is dropped, and the offer stays as it is.
+    const usd = workUsd(v.was.usd);
+    const n = v.was.n;
+    if (usd !== undefined && WORK_PLAN_WAS.includes(v.was.reason as WorkPlanWasReason)) {
+      plan.was = { usd, reason: v.was.reason as WorkPlanWasReason, ...(typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 999 ? { n } : {}) };
+    }
+  }
   return plan;
 };
 
@@ -4277,6 +4305,9 @@ export const bookName = (raw: unknown): string | undefined => {
   return line || undefined;
 };
 
+/** How many people a kept plan remembers. */
+export const KEPT_PLAN_CAST_MAX = 24;
+
 /** The plan kept behind the one the comic has: well formed or dropped. Pictures never travel in it. */
 export const normalizeKeptPlan = (raw: unknown): KeptPlan | undefined => {
   if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id) return undefined;
@@ -4284,13 +4315,18 @@ export const normalizeKeptPlan = (raw: unknown): KeptPlan | undefined => {
     .slice(0, DOC_LIMITS.pages)
     .map((p, i) => ({ ...normalizePage(p, i), render: emptyRender() }));
   if (!pages.length) return undefined;
+  const cast = asArray<Character>(raw.cast)
+    .filter((c) => isObject(c) && typeof c.id === 'string' && !!c.id && typeof c.name === 'string')
+    .slice(0, KEPT_PLAN_CAST_MAX)
+    .map((c) => ({ ...c, tier: c.tier || 'support', look: Object.assign({ summary: '' }, c.look || {}), refs: [], sheet: emptyRender() }));
   return {
     id: raw.id,
     at: typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : 0,
     pageCount: pages.length,
     ...(typeof raw.storyShape === 'string' && raw.storyShape ? { storyShape: raw.storyShape } : {}),
     ...(typeof raw.planInputHash === 'string' && raw.planInputHash ? { planInputHash: raw.planInputHash } : {}),
-    castAdded: asArray<string>(raw.castAdded).filter((id) => typeof id === 'string').slice(0, 24),
+    castAdded: asArray<string>(raw.castAdded).filter((id) => typeof id === 'string').slice(0, KEPT_PLAN_CAST_MAX),
+    ...(cast.length ? { cast } : {}),
     pages
   };
 };
@@ -4775,7 +4811,7 @@ export const targetLabel = (doc: ComicDoc, target: RenderTarget): string => {
       return p ? p.name.toUpperCase() : 'Place';
     }
     default:
-      return 'Style option';
+      return 'Look';
   }
 };
 

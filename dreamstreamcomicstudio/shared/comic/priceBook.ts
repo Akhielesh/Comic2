@@ -349,7 +349,7 @@ export interface SharedPriceBook extends PriceBook {
 }
 
 const kindNoun = (kind: string, n: number) => {
-  const base = kind === 'style_option' ? 'style test' : kind === 'sheet' ? 'character sheet' : kind;
+  const base = kind === 'style_option' ? 'quick look' : kind === 'sheet' ? 'character sheet' : kind;
   return n === 1 ? base : `${base}s`;
 };
 

@@ -3,7 +3,7 @@
 // first render, a look without art shows its colours (never a drawn stand-in), and no surface asks the backend for the
 // library index while it shows looks.
 import React from 'react';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets';
 import { StyleTab } from '../board/StyleTab';
@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe('style surfaces paint looks through LookArt', () => {
-  it('"Styles that fit": bundled art in the first render, its colours for a look without art, no index fetch', () => {
+  it('"Looks that fit": bundled art in the first render, its colours for a look without art, no index fetch', () => {
     const doc = makeSampleDoc();
     doc.style = { status: 'empty', refs: [], options: [] };
     const { container } = render(
@@ -52,6 +52,8 @@ describe('style surfaces paint looks through LookArt', () => {
   it('composer Style panel: each Paper Boat look shows its own art at once; the others are swatches, never a picture', () => {
     const { container } = render(<StylePanel doc={makeSampleDoc()} patch={vi.fn()} act={vi.fn()} onDescribeOwn={vi.fn()} onDone={vi.fn()} />);
     for (const look of SAMPLE_LOOKS) expect(card(container, look), look).not.toBeNull();
+    expect(container.querySelectorAll('[data-look-tile]')).toHaveLength(SAMPLE_LOOKS.length);
+    fireEvent.click(screen.getByRole('button', { name: 'All looks' }));
     const tiles = [...container.querySelectorAll('[data-look-tile]')];
     expect(tiles).toHaveLength(STYLE_PRESETS.length);
     for (const p of NO_ART) {

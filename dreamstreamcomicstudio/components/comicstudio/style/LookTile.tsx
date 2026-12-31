@@ -3,7 +3,7 @@
 // so it reads as a swatch and never as a picture. Both start their picture at the top edge: a row of tiles always lines up.
 
 import React from 'react';
-import { Check, Lock } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { STYLE_MEDIUM_LABELS, type StyleColourTag, type StylePreset } from '../../../shared/comic/stylePresets';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, FONT_DISPLAY, INK, LIFT, MUTED, RADIUS_PANEL } from '../../chat/studioDesign';
@@ -21,8 +21,6 @@ export interface LookTileProps {
   preset: StylePreset;
   /** This comic's look now. */
   current: boolean;
-  /** …and it is locked. */
-  locked?: boolean;
   /** Why it fits this comic (shared/comic/stylePresets.ts fitReasons); nothing is said without a true reason. */
   reasons?: readonly string[];
   /** Waiting for the answer to "Switch to this look?". */
@@ -36,7 +34,7 @@ export interface LookTileProps {
   sizes?: string;
 }
 
-export const LookTile: React.FC<LookTileProps> = ({ preset, current, locked, reasons = [], asking, compact, onPick, role, sizes }) => {
+export const LookTile: React.FC<LookTileProps> = ({ preset, current, reasons = [], asking, compact, onPick, role, sizes }) => {
   const art = hasLookArt(preset.id);
   const fits = reasons.length ? `Fits this story: ${reasons.join(', ')}` : '';
   const best = `Best for ${listed(preset.bestFor)}`;
@@ -74,7 +72,7 @@ export const LookTile: React.FC<LookTileProps> = ({ preset, current, locked, rea
       {art && <ColourFields palette={preset.palette} className="h-2 shrink-0 can-hover:hidden" />}
       {(current || asking) && (
         <span aria-hidden className="absolute right-2 top-2 inline-flex h-6 items-center gap-1 rounded-[var(--ds-radius-chip)] bg-[var(--ds-ink)] px-2 text-[11px] font-semibold text-[var(--ds-canvas)]">
-          {current && (locked ? <Lock className="h-3 w-3" aria-hidden /> : <Check className="h-3 w-3" aria-hidden />)}
+          {current && <Check className="h-3 w-3" aria-hidden />}
           {current ? 'Your look' : 'Switch?'}
         </span>
       )}

@@ -1,7 +1,7 @@
 // QA scene `book-card` (KID-4; the scene contract is in qa/app/index.tsx): the second of Make my comic's two taps
 // (docs/features/simple-creation.md § The Book card). After a Simple start the Director's set-up turn ends on one Book
-// card in the real reply rows: the title, the look, the length in pages and reading minutes, the friends, what will
-// happen, the cost and one Approve ("Make it!" in the young and simple voices). Look, Length and Friends open free
+// card in the real reply rows: the title, the look, the length, the characters, what is in the book, and one Approve with
+// the price ("Make it!" in the young and simple voices). Look, Length, Characters and In your book open free
 // pickers (PicturePicker on the existing bottom sheet on a phone).
 //
 //   ?surface=app&scene=book-card                    a young creator on DreamStream's allowance: Make it!, shares never $
@@ -54,7 +54,7 @@ const step = (id: string, kind: WorkStep['kind'], usd: number, extra: Partial<Wo
   ...extra
 });
 
-/** An invented kids book: the story, two friends' pictures, the pages, the cover. */
+/** An invented kids book: the story, two characters' pictures, the pages, the cover. */
 const stepsFor = (pages: number): WorkStep[] => [
   step('wp_qa_bk_plan', 'plan', 0.02, { count: pages, maxUsd: 0.05 }),
   step('wp_qa_bk_sheets', 'sheets', 0.08, { count: 2 }),
@@ -62,7 +62,7 @@ const stepsFor = (pages: number): WorkStep[] => [
   step('wp_qa_bk_cover', 'cover', 0.08)
 ];
 
-const friend = (id: string, name: string, tier: Character['tier'], role: string): Character =>
+const character = (id: string, name: string, tier: Character['tier'], role: string): Character =>
   ({ id, name, tier, role, refs: [], sheet: { status: 'none', history: [] } }) as unknown as Character;
 
 /** The scene's comic: a Simple start's first message, the set-up reply, and the Book card on it. */
@@ -85,7 +85,7 @@ export const bookCardSceneDoc = (state: BookCardSceneState): ComicDoc => {
     {
       id: 'bk_qa_a0',
       role: 'assistant',
-      text: 'Here is your whole book. Change anything for free, then make it.',
+      text: 'Bo builds a kite from her father’s old sail, and one windy night it carries her all the way to the moon. There she finds a small friend who has never seen the sea. I picked 4 pages and Watercolor Storybook for you.',
       at: QA_NOW + 1_000,
       cards: [{ type: 'work_plan', id: CARD_ID, planId: PLAN_ID, kind: 'book', steps }]
     }
@@ -101,7 +101,7 @@ export const bookCardSceneDoc = (state: BookCardSceneState): ComicDoc => {
     },
     format: { ...base.format, kind: 'storybook', pageAspect: '3:4', pageCount: pages },
     style: { ...base.style, status: 'locked', presetId: 'watercolor-storybook' },
-    cast: [friend('bk_qa_bo', 'Bo', 'lead', 'A girl who builds kites'), friend('bk_qa_pip', 'Pip', 'support', 'Her small brave dog')],
+    cast: [character('bk_qa_bo', 'Bo', 'lead', 'A girl who builds kites'), character('bk_qa_pip', 'Pip', 'support', 'Her small brave dog')],
     settings: { ...base.settings, voice: state === 'key' ? 'balanced' : 'young' },
     conversation: msgs,
     workPlan

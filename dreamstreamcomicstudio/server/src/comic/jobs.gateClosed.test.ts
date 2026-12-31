@@ -68,9 +68,9 @@ describe('commitGate stamps the gate card', () => {
     expect(stampOf(session.doc, gate.id)).toEqual({
       status: 'approved', by: 'user', usd: gate.estimateUsd, imageCount: gate.imageCount, model: gate.model, at: expect.any(Number)
     });
-    expect(lineOf(session.doc, gate.id)).toBe(`Approved · ≈ $${gate.estimateUsd.toFixed(2)} · 1 image`);
+    expect(lineOf(session.doc, gate.id)).toBe(`Approved · ≈ $${gate.estimateUsd.toFixed(2)} · 1 picture`);
     const governed = lineOf(session.doc, gate.id, costFormatter(costViewFor(governedCaps)))!;
-    expect(governed).toMatch(/^Approved · .*of your usage · 1 image$/);
+    expect(governed).toMatch(/^Approved · .*of your usage · 1 picture$/);
     expect(governed).not.toMatch(/[$¢]/);
   });
 
@@ -85,7 +85,7 @@ describe('commitGate stamps the gate card', () => {
     const second = session.doc.gate!;
     expect(second.id).not.toBe(first.id);
     expect(stampOf(session.doc, first.id)).toEqual({ status: 'replaced', by: 'system', at: expect.any(Number) });
-    expect(lineOf(session.doc, first.id)).toBe('Closed — a newer approval replaced it');
+    expect(lineOf(session.doc, first.id)).toBe('Closed · a newer price replaced it');
     // The new gate is the open one.
     const { i, card } = gateCard(session.doc, second.id);
     expect(cardSettle(session.doc, i, card)).toEqual({ state: 'open' });
@@ -117,7 +117,7 @@ describe('commitGate stamps the gate card', () => {
     await runAction(ctx, { type: 'approve_gate', gateId: gate.id }, { confirmed: true, origin: 'user' });
     expect(session.doc.gate).toMatchObject({ id: gate.id, status: 'declined', closedReason: 'nothing_to_draw' });
     expect(stampOf(session.doc, gate.id)).toEqual({ status: 'nothing_to_draw', by: 'system', at: expect.any(Number) });
-    expect(lineOf(session.doc, gate.id)).toBe('Nothing left to draw — nothing spent');
+    expect(lineOf(session.doc, gate.id)).toBe('Nothing left to draw · nothing spent');
   });
 
   it('the :1337 reopen clears the stamp: an approval that never ran is open again and never reads "Approved"', async () => {
@@ -153,7 +153,7 @@ describe('commitGate stamps the gate card', () => {
     const gate = session.doc.gate!;
     await runAction(ctx, { type: 'decline_gate', gateId: gate.id }, { confirmed: false, origin: 'user' });
     expect(stampOf(session.doc, gate.id)).toEqual({ status: 'declined', by: 'user', at: expect.any(Number) });
-    expect(lineOf(session.doc, gate.id)).toBe('Not now — nothing spent');
+    expect(lineOf(session.doc, gate.id)).toBe('Not now · nothing spent');
   });
 
   it('a newer spend that makes the gate moot stamps it superseded by the system (:1948)', async () => {
@@ -169,7 +169,7 @@ describe('commitGate stamps the gate card', () => {
     await ctx.settled();
     expect(session.doc.gate).toMatchObject({ id: gate.id, status: 'declined' });
     expect(stampOf(session.doc, gate.id)).toEqual({ status: 'superseded', by: 'system', at: expect.any(Number) });
-    expect(lineOf(session.doc, gate.id)).toBe('Closed — a newer request covered it');
+    expect(lineOf(session.doc, gate.id)).toBe('Closed · a newer request covered it');
     expect(lineOf(session.doc, gate.id)).not.toMatch(/Not now/);
   });
 
@@ -191,7 +191,7 @@ describe('commitGate stamps the gate card', () => {
     await ran.done;
     expect(session.doc.gate).toMatchObject({ id: gate.id, status: 'declined' });
     expect(stampOf(session.doc, gate.id)).toEqual({ status: 'superseded', by: 'system', at: expect.any(Number) });
-    expect(lineOf(session.doc, gate.id)).toBe('Closed — a newer request covered it');
+    expect(lineOf(session.doc, gate.id)).toBe('Closed · a newer request covered it');
   });
 });
 
@@ -207,7 +207,7 @@ describe('expiry (session.ts recoveryOps)', () => {
     expect(ops[1]).toEqual({ op: 'message_patch', id: 'm1', patch: { cards: [{ type: 'gate', id: 'cg', gateId: 'g1', closed: { status: 'expired', by: 'system', at: now } }] } });
     const session = newSession(doc);
     session.commit(ops, { origin: 'job' });
-    expect(lineOf(session.doc, 'g1')).toBe('Closed after a day — nothing spent');
+    expect(lineOf(session.doc, 'g1')).toBe('Closed after a day · nothing spent');
     // A fresh gate is left alone.
     expect(recoveryOps({ ...doc, gate: { ...gate, createdAt: now - 1 } }, { now, allInFlight: true }).some((op) => op.op === 'message_patch')).toBe(false);
   });

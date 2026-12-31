@@ -1,12 +1,12 @@
-// Picture picker (KID-4, docs/features/simple-creation.md § The Book card): where the Book card's Look, Length and
-// Friends tiles open. One shell, two presentations, both existing primitives:
+// Picture picker (KID-4, docs/features/simple-creation.md § The Book card): where the Book card's Look, Length,
+// Characters and In your book rows open. One shell, two presentations, both existing primitives:
 //  - a phone: the studio's BottomSheet at its half detent (dr-dock; snap.ts halfHeight: half the room, fitted to a short
 //    picker, so Length's three tiles never sit in an empty half sheet) and full on a drag up, with its scrim, drag, Esc
 //    and back gesture, and focus back on the tile that opened it;
 //  - a tablet or a desktop: the ds Popover anchored to the tile (Esc and a press outside close it; focus returns to
 //    the tile).
 // Inside, the picker's choices are picture tiles (PickerTiles: one radiogroup, arrows move, Enter or Space picks,
-// mirrored right to left) and whatever else a picker needs (the Friends picker's names). A pick is free: the caller
+// mirrored right to left) and whatever else a picker needs (the Characters picker's names). A pick is free: the caller
 // patches the comic and closes the picker. Nothing here spends, and nothing is coloured: ink on paper, like the card.
 
 import React, { useId, useRef, useState } from 'react';
@@ -20,7 +20,7 @@ import { useFormFactor } from '../mobile/useFormFactor';
 import { TILE_BASE, TILE_OFF, TILE_ON, isRtl } from '../conversation/cards/tiles';
 
 export interface PicturePickerProps {
-  /** The picker's title ("Pick a look", "How long", "Friends"); also its accessible name. */
+  /** The picker's title ("Pick a look", "How long", "Characters"); also its accessible name. */
   title: string;
   open: boolean;
   onOpenChange(open: boolean): void;

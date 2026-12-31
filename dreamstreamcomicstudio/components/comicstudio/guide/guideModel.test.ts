@@ -60,7 +60,8 @@ describe('stage to sentence', () => {
     [{ stage: 'plan', done: ['story', 'style'], pages: 4, planned: 4, next: 'review_plan' }, 'plan'],
     [{ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, next: 'draw_pages' }, 'approve'],
     [{ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawing: 4, next: 'watch_drawing' }, 'drawing'],
-    [{ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 1, drawing: 3, next: 'watch_drawing' }, 'fix'],
+    [{ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 1, drawing: 3, next: 'watch_drawing' }, 'drawing'],
+    [{ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 1, next: 'draw_pages' }, 'fix'],
     [{ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 4, planned: 4, drawn: 4, next: 'publish' }, 'publish'],
     // A new, unplanned page on a book already drawn: the plan is behind again, but "Nothing is drawn yet" would be wrong.
     [{ stage: 'plan', done: ['story', 'style'], pages: 5, planned: 4, drawn: 4, next: 'plan_rest' }, 'fix'],
@@ -110,6 +111,12 @@ describe('the tip that is due', () => {
     expect(nextCoachTip({ facts: f, doc }, [...COACH_TIP_IDS])).toBeNull();
   });
 
+  it('the first-page tip waits until the pages are on screen and have stopped drawing', () => {
+    const doc = drawnDoc();
+    expect(nextCoachTip({ facts: stageFacts(doc), doc, pagesHidden: true })).not.toBe('first_page');
+    expect(nextCoachTip({ facts: facts({ stage: 'draw', drawn: 1, drawing: 2 }), doc })).toBeNull();
+  });
+
   it('never offers Read while pages are still drawing, and nothing before a page is drawn', () => {
     expect(nextCoachTip({ facts: facts({ stage: 'draw', drawn: 1, drawing: 2 }), doc: drawnDoc() }, ['first_page'])).toBeNull();
     expect(nextCoachTip({ facts: facts({ stage: 'plan', planned: 4 }), doc: drawnDoc() })).toBeNull();
@@ -130,8 +137,30 @@ describe('the tip that is due', () => {
     const answered = ask([{ type: 'options', id: 'q', question: 'Which ending?', choices: [{ id: 'a', label: 'Happy' }] }]);
     expect(coachQuiet({ ...answered, conversation: [...answered.conversation, { id: 'gm_u2', role: 'user', text: 'Happy', at: QA_NOW }] })).toBe(false);
     const view = coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: stageFacts(doc), doc: ask([{ type: 'options', id: 'q', question: 'Which?', choices: [{ id: 'a', label: 'A' }] }]) });
-    expect(view.sentence).toBeTruthy();
-    expect(view.tip).toBeNull();
+    // The question says what to do: the coach's line steps back with its tips.
+    expect(view).toEqual({ step: null, sentence: null, tip: null });
+  });
+});
+
+describe('quiet while something waits', () => {
+  const doc = drawnDoc();
+  const show = (next: StageFacts['next'], over: Partial<ComicDoc> = {}) =>
+    coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, next }), doc: { ...doc, ...over } }).sentence;
+
+  it.each(['review_estimate', 'review_work_plan', 'resume_work_plan', 'answer_director', 'top_up', 'resume_draft', 'pick_look'] as const)('says nothing while the next step is %s', (next) => {
+    expect(show(next)).toBeNull();
+  });
+
+  it('never says "Approve once" beside a price that waits, whatever the strip’s step is', () => {
+    expect(show('draw_pages', { gate: { ...(makeQaDoc('heist-12p').gate ?? ({} as never)), status: 'open' } })).toBeNull();
+    expect(show('watch_drawing', { workPlan: { ...({} as NonNullable<ComicDoc['workPlan']>), status: 'proposed' } })).toBeNull();
+  });
+
+  it('speaks again once nothing waits, in a young creator’s words too', () => {
+    expect(show('draw_pages')).toBe('Approve once and your pages draw.');
+    const young = (next: StageFacts['next']) => coachView({ firstComic: true, prefs: undefined, voice: 'balanced', young: true, facts: facts({ stage: 'style', done: ['story'], looks: 3, next }), doc }).sentence;
+    expect(young('pick_look')).toBeNull();
+    expect(young('choose_look')).toBe(coachSentence('style', 'young'));
   });
 });
 
@@ -143,6 +172,8 @@ describe('the coach as a whole', () => {
     expect(coachView({ firstComic: false, prefs: undefined, voice: 'balanced', facts: f, doc })).toEqual({ step: null, sentence: null, tip: null });
     expect(coachView({ firstComic: true, prefs: { off: true }, voice: 'balanced', facts: f, doc }).sentence).toBeNull();
     expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: f, doc })).toMatchObject({ step: 'publish', tip: 'first_page' });
+    // A phone's chat: its header and the reply's own buttons already say the next step, so the conversation keeps the room.
+    expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: f, doc, phoneChat: true, pagesHidden: true })).toEqual({ step: null, sentence: null, tip: null });
   });
 
   it('shows only the sentence in a young or simple voice (Simple start), and nothing with the reader open', () => {
@@ -155,7 +186,7 @@ describe('the coach as a whole', () => {
     const young = coachView({ firstComic: true, prefs: undefined, voice: 'balanced', young: true, facts: f, doc });
     expect(young.tip).toBeNull();
     expect(young.sentence).toBe(coachSentence('publish', 'young'));
-    const fix = coachView({ firstComic: true, prefs: undefined, voice: 'detailed', young: true, facts: facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 1, drawing: 3, next: 'watch_drawing' }), doc });
+    const fix = coachView({ firstComic: true, prefs: undefined, voice: 'detailed', young: true, facts: facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 1, next: 'draw_pages' }), doc });
     expect(fix.sentence).toBe('Tap a picture to fix just that part.');
   });
 

@@ -177,7 +177,7 @@ describe('with COMIC_HISTORY on, each action reaches the recorder with its commi
     // A line of yours first: the run's before_ai row keeps it as yours.
     session.commit([{ op: 'line', pageId: 'pg_1', panelId: 'pn_1_2', id: 'ln_1_2', patch: { text: 'My own line first' } }], { origin: 'user' });
     vi.mocked(writePagePlan).mockImplementation(async ({ doc }) => ({ pages: doc.pages.map((p) => ({ ...p, summary: `Rewritten ${p.n}` })), newCast: [], model: 'w' }));
-    await click(session, testContext(session), { type: 'plan_pages' });
+    await click(session, testContext(session), { type: 'plan_pages', replaces: true, quotedUsd: 99, of: '' });
     expect(actionsAt('pages')).toEqual([{ type: 'plan_pages' }]);
     expect(seen.filter((s) => s.ops.includes('pages')).map((s) => s.origin)).toEqual(['user']);
     const rows = rowsOf(session);
