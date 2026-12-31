@@ -159,19 +159,19 @@ describe('CardArt', () => {
 });
 
 describe('designers', () => {
-  it('the cover designer: masthead tiles change the look for free; From a picture cuts a part of a page, free; a new painted cover states its price', async () => {
+  it('the cover designer: masthead tiles change the look for free; Use a page’s picture cuts a part of a page, free; another cover states its price', async () => {
     const doc = releaseDoc();
     doc.cover = { ...doc.cover, lettering: 'overlay' };
     const { studio, acts, doc: now } = localStudio(doc);
     render(<CoverDesigner studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('radio', { name: /Storybook/ }));
     expect(releaseLookOf(now()).preset).toBe('storybook');
-    fireEvent.click(screen.getByRole('button', { name: /From a picture in the book · Free/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Use a page’s picture · Free$/ }));
     const pick = await screen.findByRole('radiogroup', { name: 'Pick a picture for the cover' });
     expect(within(pick).getAllByRole('radio').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Use this picture · Free/ }));
     await waitFor(() => expect(acts).toEqual([expect.objectContaining({ type: 'cover_from_page', pageId: expect.stringMatching(/^pg_/) })]));
-    const paint = screen.getByRole('button', { name: /Paint another cover · / });
+    const paint = screen.getByRole('button', { name: /^Make another cover · / });
     fireEvent.click(paint);
     await waitFor(() => expect(acts[1]).toMatchObject({ type: 'render_cover', quotedUsd: expect.any(Number) }));
   });
@@ -194,8 +194,42 @@ describe('designers', () => {
     const doc = releaseDoc();
     const { studio } = localStudio(doc, { ...DEFAULT_CAPS, usage: { governed: true, pctLeft: 60, exhausted: false, pctPerStandardPage: 2 } });
     render(<CoverDesigner studio={studio} doc={doc} />);
-    const paint = screen.getByRole('button', { name: /Paint another cover/ });
+    const paint = screen.getByRole('button', { name: /^Make another cover/ });
     expect(paint.textContent).not.toMatch(/\$|¢|cents/);
+  });
+
+  it.each([
+    ['on the person’s own key', { ...DEFAULT_CAPS, byok: true }],
+    ['on the allowance', { ...DEFAULT_CAPS, usage: { governed: true, pctLeft: 60, exhausted: false, pctPerStandardPage: 2 } }]
+  ])('%s: while the Book card or its run draws the comic, the cover has no price here; the free choices stay', (_, caps) => {
+    const step = { id: 's1', kind: 'cover' as const, label: 'Paint the cover', count: 1, usd: 0.08, status: 'todo' as const };
+    const at = (status: 'proposed' | 'running' | 'paused' | 'declined') => {
+      const doc = releaseDoc();
+      doc.workPlan = { id: 'wp_1', kind: 'run', status, createdAt: 1, steps: [step] };
+      return <CoverDesigner studio={localStudio(doc, caps).studio} doc={doc} />;
+    };
+    const view = render(at('proposed'));
+    for (const [status, line] of [
+      ['proposed', 'Your Book card has the price. Approve it in the chat.'],
+      ['running', 'Your cover is being drawn.'],
+      ['paused', 'The drawing is paused. Resume or end it in the chat.']
+    ] as const) {
+      view.rerender(at(status));
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Make (the|another) cover/ })).toBeNull();
+      // Not on "Make the title editable" either: that draws the cover too.
+      expect(view.container.textContent).not.toMatch(/\$|¢|% of your usage/);
+      expect(screen.getByRole('button', { name: 'Use a page’s picture · Free' })).toBeEnabled();
+    }
+    view.rerender(at('declined'));
+    expect(screen.getByRole('button', { name: /^Make another cover · / })).toBeEnabled();
+  });
+
+  it('a comic with no cover yet offers to make one', () => {
+    const doc = releaseDoc();
+    doc.cover = { ...doc.cover, render: { status: 'none', history: [] } };
+    render(<CoverDesigner studio={localStudio(doc).studio} doc={doc} />);
+    expect(screen.getByRole('button', { name: /^Make the cover · / })).toBeEnabled();
   });
 
   it('a book without a cover offers none to paint: it says where reading starts, and puts the cover back for free', async () => {
@@ -204,7 +238,7 @@ describe('designers', () => {
     const { studio, acts, doc: now } = localStudio(doc);
     render(<CoverDesigner studio={studio} doc={doc} />);
     expect(screen.getByText('Your book has no cover. Readers start on page 1.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Paint|From a picture/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Make |a page’s picture/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Put the cover back' }));
     await waitFor(() => expect(now().book?.cover).not.toBe('none'));
     expect(acts).toEqual([]);
@@ -215,7 +249,7 @@ describe('designers', () => {
     const { studio } = localStudio(doc);
     render(<CoverDesigner studio={studio} doc={doc} />);
     expect(screen.getByText(/kept exactly as drawn/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Paint another cover|From a picture/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Make |a page’s picture/ })).toBeNull();
   });
 
   it('the card designer: a design the comic cannot draw says why; a line from the story applies at once', async () => {

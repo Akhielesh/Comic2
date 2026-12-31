@@ -1,8 +1,13 @@
 // The Redraw tray (VIS-2; docs/features/direct.md § The Redraw tray): one slim ink bar above the page list and in the
-// page editor whenever drawn art is out of date — "3 changes waiting · pages 3 and 5" — that opens into the jobs that
+// page editor whenever drawn art is out of date — "Pages 3 and 5 changed" — that opens into the jobs that
 // bring it up to date (shared/comic/direct/tray.ts redrawTray: every change to one panel is one panel redraw; a page is
 // one page redraw when that is cheaper or a panel can't be redrawn alone), each with its reasons in words, its own
 // price, and Keep the old drawing (free) where this visit's picks can be reverted exactly.
+//
+// On the board (no `pageIds`), when every page has a picture and whole pages changed, the bar is the board's one offer
+// (changedPagesOffer): "12 pages changed", one button with the chat's words and the chat's price, sent as one action the
+// server approves like "Draw all pages"; "One at a time" opens the rows. While the Book card or an open approval holds
+// the drawing (`held`), nothing here has a price.
 //
 //   one item tapped   the person's direct ask: it starts at once and states its cost (the server's balance check, the
 //                     budget and a fresher price still stop it)
@@ -29,15 +34,20 @@ import type { DocOp } from '../../../../shared/comic/ops';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { panelBoxOf } from '../../../../shared/comic/assets/effects';
 import { priceMoved } from '../../../../shared/comic/workPlan';
-import { itemAction, itemWhy, keepOldDrawingOps, redrawTray, trayLine, trayRunPlan, type TrayApproveReason, type TrayItem } from '../../../../shared/comic/direct/tray';
+import {
+  boardTray, changedPagesLabel, changedPagesOffer, itemAction, itemWhy, keepOldDrawingOps, redrawTray, trayLine, trayRunPlan,
+  type ChangedPagesOffer, type TrayApproveReason, type TrayItem
+} from '../../../../shared/comic/direct/tray';
+import { everyPageHasPicture } from '../../../../shared/comic/direct/pictured';
 import { removePinOps } from '../../../../shared/comic/direct/pins';
 import { effectiveRating, safetyStatusOf, type ContentRating } from '../../../../shared/comic/safety';
 import { kidsControlsOf } from '../../../../shared/comic/direct/profile';
 import { MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL } from '../../../chat/studioDesign';
 import type { StudioActOutcome, StudioController } from '../../types';
 import { actOutcomeOf } from '../../actOutcome';
+import { drawWhat } from '../../board/boardModel';
 import { useCostFormat } from '../../board/costFormat';
-import { GhostButton, useClickGuard } from '../../board/ui';
+import { drawButtonFor, GhostButton, useClickGuard } from '../../board/ui';
 import { useFormFactor } from '../../mobile/useFormFactor';
 import { BottomSheet } from '../../mobile/sheets/BottomSheet';
 import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
@@ -49,8 +59,11 @@ export interface RedrawTrayProps {
   doc: ComicDoc;
   byok: boolean;
   prices?: PriceBook;
-  /** Only these pages (the page editor: its own page). */
+  /** Only these pages (the page editor: its own page). Without it, the tray is the board's. */
   pageIds?: readonly string[];
+  /** The board: something else holds the drawing (the Book card, the book it started, an open approval). Nothing here
+   *  is for sale then; only a run that is on its way still says how it goes. */
+  held?: boolean;
   /** Open the list at once (the QA scene and the Gallery). */
   defaultOpen?: boolean;
   className?: string;
@@ -146,7 +159,7 @@ const veiledWords = (asset: AssetRef | undefined, rating: ContentRating): string
   return null;
 };
 
-export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, prices, pageIds, defaultOpen, className }) => {
+export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, prices, pageIds, held = false, defaultOpen, className }) => {
   const cost = useCostFormat(studio.caps);
   // The big-picture words follow the Panel sheet's one rule (kidsControlsOf = LAY's layoutAudienceOf).
   const kid = kidsControlsOf(doc, studio.caps ?? undefined);
@@ -163,6 +176,8 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const [paused, setPaused] = useState<PausedRun | null>(null);
   const runAllRef = useRef<((ids: string[], approved: Record<string, number>, overBudget: number, budgetGate: boolean, from?: { done: number; total: number }) => Promise<void>) | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  // Why the one job for the changed pages did not start (null: it did, or it waits for the approval).
+  const [offerNote, setOfferNote] = useState<string | null>(null);
   // Bumped by Keep (the kept takes live outside React) and Keep the old drawing.
   const [, bump] = useState(0);
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
@@ -228,11 +243,14 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       });
     }
   }, [doc, paused]);
-  const tray = useMemo(() => redrawTray(doc, opts), [doc, opts]);
+  const board = !pageIds;
+  const tray = useMemo(() => (board ? boardTray(doc, opts) : redrawTray(doc, opts)), [doc, opts, board]);
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   // Cheap (one pass over the pages), and read every render: Keep changes what it returns without changing the doc.
   const take = changedTakeOf(doc, { ...(pageIds ? { pageIds } : {}), ...(studio.takeLanded ? { landed: studio.takeLanded } : {}), rating });
   const running = !!run && run.ended === undefined;
+  // The board's one job for the changed pages. Never beside a run that is on its way, or its Approve.
+  const offer = useMemo(() => (board && !held && !running && !approving ? changedPagesOffer(doc, opts, tray) : null), [doc, opts, tray, board, held, running, approving]);
   const entries = studio.undoEntries ? studio.undoEntries() : null;
   // Keep the old drawing per item: worked out once per doc and undo stack (it replays inverses and reads staleReasons).
   const reverts = useMemo(() => {
@@ -242,7 +260,12 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   }, [doc, tray.items, entries]);
   const neverOff = cost.governed || studio.caps?.youngCreator === true;
 
-  if (!tray.items.length && !tray.busy.length && !take && !run?.ended) return null;
+  // Several pages of the board drawing at once is a run: the chat's line counts it, and the cards show it.
+  const manyDraw = useRef(false);
+  manyDraw.current = board && tray.busy.length > 0 && (manyDraw.current || tray.busy.length > 1);
+
+  if (held && !run) return null;
+  if (!tray.items.length && (!tray.busy.length || manyDraw.current) && !take && !run) return null;
 
   const pageOf = (id: string) => doc.pages.find((p) => p.id === id);
 
@@ -289,7 +312,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
     let done = from?.done ?? 0;
     setRun({ total, done });
     for (const [index, id] of ids.entries()) {
-      const fresh = redrawTray(docRef.current, opts).items.find((i) => i.id === id);
+      const fresh = (board ? boardTray(docRef.current, opts) : redrawTray(docRef.current, opts)).items.find((i) => i.id === id);
       if (!fresh) continue; // already up to date (drawn by an earlier job, or kept as it was)
       if (priceMoved(approved[id] ?? fresh.usd, fresh.usd)) {
         setRun({ total, done, ended: `The price moved since you approved, so ${plural(total - done, 'redraw')} didn’t start. Nothing more was used.` });
@@ -353,6 +376,23 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
     if (a) void runAll(a.ids, a.usd, a.overBudget, false);
   };
 
+  /** The one job for the changed pages: the server's own rules say whether it asks first, as for "Draw all pages". */
+  const redrawChanged = (o: ChangedPagesOffer) => {
+    if (!online) return;
+    setOfferNote(null);
+    setRun(null);
+    fire('offer', async () => {
+      let outcome: StudioActOutcome | null;
+      try {
+        outcome = actOutcomeOf(await studioRef.current.act(o.action));
+      } catch {
+        outcome = { ok: false, aborted: false, retryable: true, gated: false };
+      }
+      // Its approval speaks for itself.
+      setOfferNote(outcome?.gated ? null : stopWords(outcome, young));
+    });
+  };
+
   const keepOld = (item: TrayItem, ops: DocOp[]) => {
     const which = item.kind === 'panel' ? `panel ${item.panelNs[0]}` : `page ${item.pageN}`;
     void studio.patch(ops, { undo: true, label: `Keep the old drawing of ${which}` });
@@ -361,7 +401,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
 
   const where = tray.pageNs.length === 1 ? `page ${tray.pageNs[0]}` : `pages ${tray.pageNs.join(', ')}`;
   const line = tray.items.length
-    ? trayLine(tray, kid)
+    ? trayLine(tray, board ? doc.pages.length : undefined, offer?.againNs)
     : tray.busy.length
       ? `Page ${tray.busy[0].n} is being drawn · its changes wait`
       : take
@@ -379,8 +419,14 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       : `Redrawing ${paused.done + 1} of ${paused.total}… The rest follow when it lands.`
     : running
       ? `Redrawing ${run!.done + 1} of ${run!.total}…`
-      : run?.ended ?? (online ? '' : 'You’re offline. Redraw when you’re back online.');
+      : run?.ended ?? (offer && offerNote ? offerNote : online ? '' : 'You’re offline. Redraw when you’re back online.');
   const offerCarryOn = !!paused && pausedState === 'unknown' && !studio.busy && online;
+  // Whole pages of the board are sold as one job: here, or by "Draw 5 more" above while some page has no picture yet.
+  // A sum of their prices beside it would be a second price for the same pages.
+  const changedJobs = tray.items.filter((i) => !i.pinsOnly);
+  const soldWhole = board && (!!offer || (changedJobs.length > 1 && changedJobs.every((i) => i.kind === 'page')));
+  const runsAll = tray.items.length > 1 && !soldWhole;
+  const quick = !phone && !open && !offer && tray.items.length > 0 && (tray.items.length === 1 || runsAll) && !(board && !everyPageHasPicture(doc));
 
   const itemRow = (item: TrayItem) => {
     const page = pageOf(item.pageId);
@@ -484,7 +530,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
           </div>
         </div>
       ) : (
-        tray.items.length > 1 && (
+        runsAll && (
           <div className="flex min-w-0 justify-end">
             <GhostButton ref={allRef} size="sm" className="min-w-0 coarse:min-h-11" disabled={!online || running} onClick={redrawAll} data-testid="tray-redraw-all">
               <span className="shrink-0">{kid ? 'Draw them all again' : 'Redraw all'}</span>{' '}
@@ -496,32 +542,70 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
     </div>
   );
 
+  const OfferButton = drawButtonFor(doc);
+  const chevron = open ? <ChevronUp className="h-4 w-4 shrink-0" aria-hidden /> : <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />;
+  const opener = {
+    ref: barRef,
+    type: 'button' as const,
+    'aria-expanded': open,
+    'aria-controls': phone ? undefined : listId,
+    'aria-haspopup': phone ? ('dialog' as const) : undefined,
+    onClick: () => setOpen((o) => !o)
+  };
+  const bar = cn('flex min-w-0 items-center gap-2 border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-2.5 py-1', RADIUS_PANEL);
+
   return (
-    <section aria-label="Redraw tray" data-testid="redraw-tray" data-state={running ? 'running' : approving ? 'approve' : tray.items.length ? (tray.items.length > 1 ? 'many' : 'one') : tray.busy.length ? 'drawing' : 'take'} className={cn('min-w-0', className)}>
-      <div className={cn('flex min-w-0 items-center gap-2 border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-2.5 py-1', RADIUS_PANEL)}>
-        <button
-          ref={barRef}
-          type="button"
-          aria-expanded={open}
-          aria-controls={phone ? undefined : listId}
-          aria-haspopup={phone ? 'dialog' : undefined}
-          onClick={() => setOpen((o) => !o)}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[13px] text-[var(--ds-ink)]"
-          data-testid="tray-bar"
-        >
-          <span className={cn('shrink-0', OVERLINE)}>{kid ? 'To draw' : 'Redraw'}</span>
-          <span className="min-w-0 flex-1 truncate" data-testid="tray-line">
+    <section
+      aria-label="Redraw tray"
+      data-testid="redraw-tray"
+      data-state={held ? 'held' : running ? 'running' : approving ? 'approve' : offer ? 'offer' : tray.items.length ? (tray.items.length > 1 ? 'many' : 'one') : tray.busy.length ? 'drawing' : 'take'}
+      className={cn('min-w-0', className)}
+    >
+      {held ? null : offer ? (
+        // One thing to do, one price. The words wrap above the buttons on a narrow screen.
+        <div className={cn(bar, 'flex-wrap justify-between py-2')}>
+          <p className="m-0 min-w-0 text-[13px] text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="tray-line">
             {line}
-          </span>
-          {!phone && (open ? <ChevronUp className="h-4 w-4 shrink-0" aria-hidden /> : <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />)}
-        </button>
-        {!phone && !open && tray.items.length > 0 && (
-          <GhostButton size="sm" className="shrink-0" disabled={!online || running} onClick={tray.items.length > 1 ? () => { setOpen(true); redrawAll(); } : () => redrawOne(tray.items[0])} data-testid="tray-quick">
-            {tray.items.length > 1 ? (kid ? 'Draw all' : 'Redraw all') : itemAction(tray.items[0], kid)}{' '}
-            <span className={cn('font-normal tabular-nums', MUTED)}>· {cost.quote(tray.items.length > 1 ? tray.usd : tray.items[0].usd)}</span>
-          </GhostButton>
-        )}
-      </div>
+          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <OfferButton
+              size="sm"
+              className={ITEM_BUTTON}
+              busy={busyKey === 'offer'}
+              keepFocusWhileBusy
+              disabled={!online}
+              onClick={() => redrawChanged(offer)}
+              title={`Draws ${drawWhat(offer.pageIds.length, offer.sheets)}`}
+              data-testid="tray-offer"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">{changedPagesLabel(offer)}</span> <span className="shrink-0 font-normal tabular-nums">· {cost.quote(offer.usd)}</span>
+            </OfferButton>
+            <GhostButton size="sm" className="coarse:min-h-11" {...opener} data-testid="tray-each">
+              One at a time {!phone && chevron}
+            </GhostButton>
+          </div>
+        </div>
+      ) : (
+        <div className={bar}>
+          <button
+            {...opener}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[13px] text-[var(--ds-ink)]"
+            data-testid="tray-bar"
+          >
+            <span className={cn('shrink-0', OVERLINE)}>{kid ? 'To draw' : 'Redraw'}</span>
+            <span className="min-w-0 flex-1 truncate" data-testid="tray-line">
+              {line}
+            </span>
+            {!phone && chevron}
+          </button>
+          {quick && (
+            <GhostButton size="sm" className="shrink-0" disabled={!online || running} onClick={tray.items.length > 1 ? () => { setOpen(true); redrawAll(); } : () => redrawOne(tray.items[0])} data-testid="tray-quick">
+              {tray.items.length > 1 ? (kid ? 'Draw all' : 'Redraw all') : itemAction(tray.items[0], kid)}{' '}
+              <span className={cn('font-normal tabular-nums', MUTED)}>· {cost.quote(tray.items.length > 1 ? tray.usd : tray.items[0].usd)}</span>
+            </GhostButton>
+          )}
+        </div>
+      )}
       <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className={cn('m-0 mt-1 text-[12px] leading-snug outline-none empty:hidden', running || run?.ended ? 'text-[var(--ds-ink)]' : MUTED)} data-testid="tray-status">
         {status}
       </p>
@@ -535,7 +619,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
           </GhostButton>
         </div>
       )}
-      {phone ? (
+      {held ? null : phone ? (
         <BottomSheet open={open} onClose={() => setOpen(false)} label="Changes waiting to be redrawn" title={kid ? 'To draw' : 'Changes waiting'} anchorRef={barRef} detents={['half', 'full']}>
           <div className="min-w-0 px-4 pb-4">{list}</div>
         </BottomSheet>

@@ -9,8 +9,10 @@ import { COMPOSE_EVENT, type ComposeRequest } from '../conversation/composerBus'
 import { readPosition } from '../immersive/readerPrefs';
 import { reviewSceneDoc } from '../../../qa/app/scenes/review';
 import { ReviewScreen } from './ReviewScreen';
-import { frameIsStill, framePageLabel } from './DeviceFrames';
-import { DEMO_NOTES } from './reviewDemo';
+import { bookReview } from '../../../shared/comic/bookReview';
+import { DEVICE_FRAMES } from '../../../shared/comic/deviceProof';
+import { frameIsStill, framePageLabel, frameScale } from './DeviceFrames';
+import { DEMO_LIST, DEMO_NOTES, listOfNotes } from './reviewDemo';
 import { REVIEW_FAILED } from './reviewModel';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-review-test' } }) }));
@@ -66,7 +68,7 @@ describe('ReviewScreen', () => {
     const patch = vi.fn(async (_ops: unknown, opts?: { onFailed?: (retryable: boolean) => void }) => {
       opts?.onFailed?.(true);
     });
-    render(<ReviewScreen studio={studioStub({ patch })} doc={doc} notes={DEMO_NOTES} onClose={() => undefined} />);
+    render(<ReviewScreen studio={studioStub({ patch })} doc={doc} list={DEMO_LIST} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
     const row = dialog.querySelector('[data-note="proof:overflow:pg_4"]') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: 'Set aside' }));
@@ -77,7 +79,7 @@ describe('ReviewScreen', () => {
 
   it('a free fix the studio refused says so, never "Done"', async () => {
     const act = vi.fn(async () => ({ ok: false, gated: false, aborted: false, retryable: true }));
-    render(<ReviewScreen studio={studioStub({ act })} doc={doc} notes={DEMO_NOTES} onClose={() => undefined} />);
+    render(<ReviewScreen studio={studioStub({ act })} doc={doc} list={DEMO_LIST} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
     const row = dialog.querySelector('[data-note="proof:overflow:pg_4"]') as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: /Re-place the balloons/ }));
@@ -93,7 +95,7 @@ describe('ReviewScreen', () => {
     const send = vi.fn(async () => 'refused');
     const onClose = vi.fn();
     const onLeave = vi.fn();
-    render(<ReviewScreen studio={studioStub({ send })} doc={doc} notes={DEMO_NOTES} onClose={onClose} onLeave={onLeave} />);
+    render(<ReviewScreen studio={studioStub({ send })} doc={doc} list={DEMO_LIST} onClose={onClose} onLeave={onLeave} />);
     fireEvent.click(screen.getByRole('button', { name: 'Look closer at page 2' }));
     expect(onClose).toHaveBeenCalled();
     expect(onLeave).toHaveBeenCalled();
@@ -107,7 +109,7 @@ describe('ReviewScreen', () => {
 
   it('a page check about one measured panel opens that panel\'s Panel sheet on its Fix tab under the note, and only on a tap', async () => {
     const note = { ...DEMO_NOTES[0], panelFix: { pageId: 'pg_2', panelId: 'pn_3', panel: 3 } };
-    render(<ReviewScreen studio={studioStub()} doc={doc} notes={[note]} onClose={() => undefined} />);
+    render(<ReviewScreen studio={studioStub()} doc={doc} list={listOfNotes([note])} onClose={() => undefined} />);
     const toggle = screen.getByRole('button', { name: 'Fix panel 3' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('note-panel-fixes')).toBeNull();
@@ -129,7 +131,7 @@ describe('ReviewScreen', () => {
     const steps: string[] = [];
     const runClientAction = vi.fn(() => void steps.push('open'));
     const studio = studioStub({ ...over, runClientAction });
-    render(<ReviewScreen studio={studio} doc={studio.doc!} notes={[note]} onClose={() => void steps.push('close')} onLeave={() => void steps.push('leave')} />);
+    render(<ReviewScreen studio={studio} doc={studio.doc!} list={listOfNotes([note])} onClose={() => void steps.push('close')} onLeave={() => void steps.push('leave')} />);
     expect(screen.queryByRole('button', { name: 'Fix panel 3' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open page 2' }));
     expect(screen.queryByTestId('note-panel-fixes')).toBeNull();
@@ -141,7 +143,7 @@ describe('ReviewScreen', () => {
   it('the device frames are previews: no Full screen, and paging one never moves the owner\'s place', async () => {
     // A frame shown at its device's own size is live (a wide screen): every element measures 2000 px wide here.
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, top: 0, left: 0, right: 2000, bottom: 1200, width: 2000, height: 1200, toJSON: () => ({}) } as DOMRect);
-    render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} onClose={() => undefined} />);
+    render(<ReviewScreen studio={studioStub()} doc={doc} list={DEMO_LIST} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
     expect(within(dialog).queryByRole('button', { name: /full screen/i })).toBeNull();
     const phone = dialog.querySelector('[data-device="phone"]') as HTMLElement;
@@ -157,8 +159,70 @@ describe('ReviewScreen', () => {
     rect.mockRestore();
   });
 
+  // A phone swipes from screen to screen; from 600 px on the three stand side by side, so the page buttons and the list
+  // are right under them (at 768 px one swiped tablet frame was taller than the screen).
+  it.each([
+    [390, 844, true],
+    [599, 900, true],
+    [600, 960, false],
+    [768, 1024, false],
+    [1023, 1366, false],
+    [1440, 900, false]
+  ])('at %d × %d px: swiped %s', (w, h, swiped) => {
+    Object.defineProperty(window, 'innerWidth', { value: w, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: h, configurable: true });
+    render(<ReviewScreen studio={studioStub()} doc={doc} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
+    expect(dialog.querySelectorAll('[data-device]')).toHaveLength(3);
+    expect(!!within(dialog).queryByRole('group', { name: 'Screens' })).toBe(swiped);
+    expect(!!within(dialog).queryByRole('region', { name: 'The comic on three screens' })).toBe(swiped);
+    // The page buttons come right after the screens, then the list with the chat's own number.
+    const pages = within(dialog).getByRole('group', { name: 'Page on all three screens' });
+    const notes = within(dialog).getByTestId('director-notes');
+    expect(pages.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(notes).getByRole('status')).toHaveTextContent(`${bookReview(doc).lines.length} things to look at`);
+    expect(notes.querySelectorAll('ul')[0].children).toHaveLength(bookReview(doc).lines.length);
+  });
+
+  it('on an upright tablet the screens leave room for the page buttons and the first note', () => {
+    // The widest frame decides how high the row is: at 768 px the three share 688 px (16 px between them).
+    const column = (share: number) => ((688 - 32) * share) / (0.6 + 1 + 1.6);
+    const heights = ([['phone', 0.6], ['tablet', 1], ['desktop', 1.6]] as const).map(([d, share]) => DEVICE_FRAMES[d].h * frameScale(d, column(share)));
+    expect(Math.max(...heights)).toBeLessThan(1024 / 3);
+  });
+
+  it('on a phone the row is as high as the screen that shows, not as the tallest', () => {
+    // jsdom lays nothing out: each figure is as high as its device at 343 px wide, with 24 px for its caption.
+    const high = { phone: 634, tablet: 518, desktop: 238 } as Record<string, number>;
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const height = high[this.getAttribute('data-device') ?? ''] ?? 100;
+      return { x: 0, y: 0, top: 0, left: 0, right: 343, bottom: height, width: 343, height, toJSON: () => ({}) } as DOMRect;
+    });
+    render(<ReviewScreen studio={studioStub()} doc={doc} onClose={() => undefined} />);
+    const row = screen.getByRole('region', { name: 'The comic on three screens' });
+    expect(row.style.height).toBe('634px');
+    row.scrollTo = vi.fn() as never;
+    fireEvent.click(screen.getByRole('button', { name: 'Show the desktop' }));
+    expect(row.style.height).toBe('238px');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the tablet' }));
+    expect(row.style.height).toBe('518px');
+    rect.mockRestore();
+  });
+
+  it('a page that changed opens in the studio: the review and its host stand down first', () => {
+    const changed = { ...doc, pages: doc.pages.map((p) => (p.render.asset?.path ? { ...p, render: { ...p.render, status: 'stale' as const } } : p)) };
+    const first = bookReview(changed).lines.find((l) => l.source === 'changed')!;
+    const steps: string[] = [];
+    const runClientAction = vi.fn(() => void steps.push('open'));
+    render(<ReviewScreen studio={studioStub({ doc: changed, runClientAction })} doc={changed} onClose={() => void steps.push('close')} onLeave={() => void steps.push('leave')} />);
+    const row = document.querySelector(`[data-note="${first.key}"]`) as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: first.act.label }));
+    expect(runClientAction).toHaveBeenCalledWith((first.act as { client: unknown }).client);
+    expect(steps).toEqual(['close', 'leave', 'open']);
+  });
+
   it('one stepper turns all three screens together, from the cover to the last page', async () => {
-    render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} initialPage={0} onClose={() => undefined} />);
+    render(<ReviewScreen studio={studioStub()} doc={doc} list={DEMO_LIST} initialPage={0} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
     const stepper = within(dialog).getByRole('group', { name: 'Page on all three screens' });
     expect(stepper).toHaveTextContent('Cover');
@@ -174,7 +238,7 @@ describe('ReviewScreen', () => {
   });
 
   it('a frame drawn smaller than its device is a still picture; the stepper still pages it', async () => {
-    render(<ReviewScreen studio={studioStub()} doc={doc} notes={DEMO_NOTES} initialPage={0} onClose={() => undefined} />);
+    render(<ReviewScreen studio={studioStub()} doc={doc} list={DEMO_LIST} initialPage={0} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Review my comic' });
     for (const device of ['phone', 'tablet', 'desktop']) {
       const frame = dialog.querySelector(`[data-device="${device}"] [data-frame-still]`) as HTMLElement | null;

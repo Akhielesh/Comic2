@@ -13,6 +13,7 @@ import type { StudioController } from '../types';
 import { PagesTab, DENSITY_KEY } from './PagesTab';
 import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
+import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { byokFromDoc, estimateDraw, estimateOne, pagesForIds, pagesToDraw } from './boardModel';
 import { SAMPLE_NOW, asset, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 
@@ -66,11 +67,9 @@ beforeEach(() => {
       throw new TypeError('offline');
     })
   );
-  try {
-    localStorage.removeItem(DENSITY_KEY);
-  } catch {
-    /* no storage */
-  }
+  // Large cards, as if the person had chosen them: most of these tests are about what a full card says. What stands with no
+  // choice made is its own test below ("card size").
+  localStorage.setItem(DENSITY_KEY, '1');
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -167,16 +166,18 @@ describe('PagesTab', () => {
     expect(container.querySelectorAll('[class*="animate-pulse"]')).toHaveLength(0);
   });
 
-  it('stale pages carry the amber badge and one Draw again with its price', () => {
+  it('a page that changed carries the amber badge; its price stands once, in the tray above, and its menu still draws it alone', () => {
     const studio = dollarStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     const stale = card(5);
     // The chip and the mark on the art say it in the same words.
     expect(within(stale).getAllByText('Out of date')).toHaveLength(2);
-    const button = within(stale).getByRole('button', { name: /^Draw again/ });
+    expect(within(stale).queryByRole('button', { name: /^Draw again/ })).toBeNull();
+    expect(stale.textContent).not.toMatch(/\$/);
+    const row = menuRow(5, /^Redraw/);
     const price = estimateDraw(studio.doc!, pagesForIds(studio.doc!, ['pg_5']), true).estimate.usd;
-    expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(`≈ ${formatUsd(price)}`);
-    fireEvent.click(button);
+    expect(row).toHaveTextContent(formatUsd(price));
+    fireEvent.click(row);
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_5'], force: true, quotedUsd: Q });
     expect(boundQuote(studio)).toBeCloseTo(price, 6);
   });
@@ -330,19 +331,16 @@ describe('PagesTab', () => {
     });
   });
 
-  it('"Include the cover" adds the cover to the draw-all, quoted like the server gate', () => {
+  it('the draw-all draws the pages and nothing else: the cover is drawn after them, on its own card', () => {
     const studio = dollarStudio();
     const doc = studio.doc!;
     render(<PagesTab studio={studio} doc={doc} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: /Include the cover/ }));
-    const quote = quoteRenderPages(doc, { includeCover: true, byok: true, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
-    expect(quote.cover).toBe(true);
+    expect(screen.queryByRole('checkbox', { name: /cover/i })).toBeNull();
+    const quote = quoteRenderPages(doc, { byok: true, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
     const button = screen.getByRole('button', { name: 'Approve and draw all' });
-    const note = document.getElementById(button.getAttribute('aria-describedby')!);
-    expect(note).toHaveTextContent(`≈ ${formatUsd(quote.usd)}`);
-    expect(note).toHaveTextContent('the cover');
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(`≈ ${formatUsd(quote.usd)}`);
     fireEvent.click(button);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', includeCover: true, quotedUsd: Q });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: Q });
     expect(boundQuote(studio)).toBeCloseTo(quote.usd, 6);
   });
 
@@ -351,8 +349,6 @@ describe('PagesTab', () => {
       const { unmount } = render(<PagesTab studio={studio} doc={studio.doc!} />);
       expect(screen.queryByRole('button', { name: DRAW_ALL })).toBeNull();
       expect(document.getElementById('pages-draw-all-price')).toBeNull();
-      // The cover option belongs to the draw-all (and carries its own price): it waits with it.
-      expect(screen.queryByRole('checkbox', { name: /Include the cover/ })).toBeNull();
       const line = within(header()).getByText('Waiting for your OK above');
       expect(line.className).toContain('text-[var(--ds-muted)]');
       // No price of any kind in the header: never "$", never usage words.
@@ -401,7 +397,7 @@ describe('PagesTab', () => {
     expect(gateDraws(studio.doc!, { type: 'render_pages', includeCover: true }).cover).toBe(true);
     const cover = screen.getByTestId('cover-card');
     expect(within(cover).getByText(WAITING)).toBeInTheDocument();
-    expect(within(cover).queryByRole('button', { name: /Design cover|Redesign/ })).toBeNull();
+    expect(within(cover).queryByRole('button', { name: /^Make/ })).toBeNull();
     expect(cardPrices()).toEqual([]);
   });
 
@@ -412,19 +408,18 @@ describe('PagesTab', () => {
     expect(gateDraws(studio.doc!, action).pageIds).toEqual(['pg_6']);
     expect(within(card(6)).getByText(WAITING)).toBeInTheDocument();
     expect(within(card(6)).queryByRole('button', { name: /^Try again/ })).toBeNull();
-    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_5']);
-    // The out-of-date page 5 is its own spend (its price stays), but it steps back while the approval is open.
-    const rerender = within(card(5)).getByRole('button', { name: /^Draw again/ });
-    expect(document.getElementById(rerender.getAttribute('aria-describedby')!)).toHaveTextContent(/≈ \$\d/);
-    expect(isPrimary(rerender)).toBe(false);
+    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2']);
+    // The planned page 2 is its own spend (its price stays), but it steps back while the approval is open.
+    const draw = within(card(2)).getByRole('button', { name: /^Draw page 2/ });
+    expect(document.getElementById(draw.getAttribute('aria-describedby')!)).toHaveTextContent(/≈ \$\d/);
+    expect(isPrimary(draw)).toBe(false);
   });
 
-  it('with no approval open the failed and out-of-date cards keep their primary Retry / Re-render', () => {
+  it('with no approval open the failed card keeps its primary Try again', () => {
     const studio = dollarStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     expect(isPrimary(within(card(6)).getByRole('button', { name: /^Try again/ }))).toBe(true);
-    expect(isPrimary(within(card(5)).getByRole('button', { name: /^Draw again/ }))).toBe(true);
-    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_5', 'price-pg_6']);
+    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_6']);
   });
 
   it('while a page-render approval is open, a selection cannot start a second priced render: the bar waits too', () => {
@@ -455,7 +450,7 @@ describe('PagesTab', () => {
     expect(isPrimary(button)).toBe(false);
     expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(/≈ \$\d/);
     expect(within(region).queryByText(WAITING)).toBeNull();
-    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_5', 'price-pg_6']);
+    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_6']);
   });
 
   it('an open approval for something else (character sheets) keeps the Draw-all and its price', () => {
@@ -463,7 +458,6 @@ describe('PagesTab', () => {
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     const button = screen.getByRole('button', { name: 'Approve and draw all' });
     expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(/≈ \$\d/);
-    expect(screen.getByRole('checkbox', { name: /Include the cover/ })).toBeInTheDocument();
     expect(screen.queryByText('Waiting for your OK above')).toBeNull();
   });
 
@@ -472,10 +466,9 @@ describe('PagesTab', () => {
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     const button = screen.getByRole('button', { name: 'Approve and draw all' });
     expect(document.getElementById(button.getAttribute('aria-describedby')!)).toHaveTextContent(/≈ \$\d/);
-    expect(screen.getByRole('checkbox', { name: /Include the cover/ })).toBeInTheDocument();
     expect(screen.queryByText('Waiting for your OK above')).toBeNull();
     // The cards are as without one too: every card that can draw prints its own price, and Retry is primary again.
-    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_5', 'price-pg_6']);
+    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_6']);
     expect(isPrimary(within(card(6)).getByRole('button', { name: /^Try again/ }))).toBe(true);
   });
 
@@ -561,7 +554,7 @@ describe('PagesTab', () => {
     });
   });
 
-  it('leads with the cover and designs it on request', () => {
+  it('leads with the cover and makes it on request', () => {
     const studio = dollarStudio();
     const doc = studio.doc!;
     render(<PagesTab studio={studio} doc={doc} />);
@@ -569,7 +562,7 @@ describe('PagesTab', () => {
     expect(cover.compareDocumentPosition(card(1)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const price = estimateOne(doc, 'cover', byokFromDoc(doc)).usd;
     expect(cover).toHaveTextContent(`≈ ${formatUsd(price)}`);
-    fireEvent.click(within(cover).getByRole('button', { name: /Design cover/ }));
+    fireEvent.click(within(cover).getByRole('button', { name: /^Make the cover/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_cover', quotedUsd: Q });
     expect(boundQuote(studio)).toBeCloseTo(price, 6);
   });
@@ -763,6 +756,7 @@ describe('PagesTab', () => {
   });
 
   it('density: compact cards fit two columns on a phone and the choice is remembered', () => {
+    localStorage.setItem(DENSITY_KEY, '1');
     const studio = makeStudio();
     const { container } = render(<PagesTab studio={studio} doc={studio.doc!} />);
     const grid = container.querySelector('[data-pages-grid]') as HTMLElement;
@@ -775,6 +769,284 @@ describe('PagesTab', () => {
     expect(within(card(2)).queryByText('“You owe me an explanation, Maya.”')).toBeNull();
     // Small sketches look alike, so a planned page still says what it is about.
     expect(within(card(2)).getByText('The spice market at dawn, stalls opening under striped awnings.')).toBeInTheDocument();
+  });
+
+  describe('card size with no choice made', () => {
+    const size = () => document.querySelector('[data-pages-grid]')!.getAttribute('data-pages-grid');
+    /** The sample comic with every page drawn; `planned` leaves the last one as a plan. */
+    const book = (planned = false, id = 'proj_sample') =>
+      makeSampleDoc((d) => {
+        d.id = id;
+        d.planStatus = 'approved';
+        d.pages.forEach((p, i) => void (p.render = { status: 'ready', history: [], asset: asset(`u/proj/pages/p${i + 1}.png`) }));
+        if (planned) d.pages[5].render = { status: 'none', history: [] };
+      });
+    const show = (doc: ComicDoc, w = 1440) => (
+      <FormFactorProvider value={formFactorFor({ w, h: 900 })}>
+        <PagesTab studio={makeStudio(doc)} doc={doc} />
+      </FormFactorProvider>
+    );
+    beforeEach(() => localStorage.removeItem(DENSITY_KEY));
+
+    it('small while a page has no picture, large once every page has one', () => {
+      const view = render(show(book(true)));
+      expect(size()).toBe('2');
+      view.rerender(show(book()));
+      expect(size()).toBe('1');
+      // Looking at it chose nothing: the next comic still decides for itself.
+      expect(localStorage.getItem(DENSITY_KEY)).toBeNull();
+    });
+
+    it('a page that changed keeps its picture, so the cards stay large', () => {
+      const doc = book();
+      doc.pages[1].render = { ...doc.pages[1].render, status: 'stale' };
+      render(show(doc));
+      expect(size()).toBe('1');
+    });
+
+    it('always small on a phone, whatever is drawn', () => {
+      render(show(book(), 390));
+      expect(size()).toBe('2');
+    });
+
+    it('follows the book when another comic opens in the same tab', () => {
+      const view = render(show(book(false, 'proj_a')));
+      expect(size()).toBe('1');
+      view.rerender(show(book(true, 'proj_b')));
+      expect(size()).toBe('2');
+    });
+
+    it('a size the person chose wins, on every comic and every screen', () => {
+      localStorage.setItem(DENSITY_KEY, '1');
+      const planned = render(show(book(true)));
+      expect(size()).toBe('1');
+      planned.unmount();
+      const phone = render(show(book(true), 390));
+      expect(size()).toBe('1');
+      phone.unmount();
+      localStorage.setItem(DENSITY_KEY, '2');
+      const view = render(show(book()));
+      expect(size()).toBe('2');
+      // Chosen here, it holds from now on.
+      fireEvent.click(screen.getByRole('radio', { name: 'Large' }));
+      view.rerender(show(book(true, 'proj_b')));
+      expect(size()).toBe('1');
+      expect(localStorage.getItem(DENSITY_KEY)).toBe('1');
+    });
+  });
+
+  describe('one thing for sale at a time', () => {
+    const MONEY = /\$|¢|% of your usage/;
+    type Edit = (d: ComicDoc) => void;
+    /** Twelve pages: drawn, or still a plan. */
+    const twelve = (drawn: boolean, edit?: Edit) =>
+      makeSampleDoc((d) => {
+        d.planStatus = 'approved';
+        const first = d.pages[1];
+        d.pages = Array.from({ length: 12 }, (_, i) => ({
+          ...first,
+          id: `pg_${i + 1}`,
+          n: i + 1,
+          panels: first.panels.map((p) => ({ ...p, id: `${p.id}_${i + 1}`, lines: p.lines.map((l) => ({ ...l, id: `${l.id}_${i + 1}` })) })),
+          render: drawn ? { status: 'ready' as const, history: [], asset: asset(`u/proj/pages/p${i + 1}.png`) } : { status: 'none' as const, history: [] },
+          balloons: []
+        }));
+        edit?.(d);
+      });
+    const plan = (status: WorkPlan['status'], kinds: { pages?: 'todo' | 'done'; cover?: 'todo' | 'done' } = { pages: 'todo', cover: 'todo' }): WorkPlan => ({
+      id: 'wp_1',
+      kind: 'book',
+      status,
+      createdAt: SAMPLE_NOW,
+      steps: [
+        ...(kinds.pages ? [{ id: 's1', kind: 'pages' as const, label: 'Draw 12 pages', count: 12, usd: 0.8, status: kinds.pages }] : []),
+        ...(kinds.cover ? [{ id: 's2', kind: 'cover' as const, label: 'Paint the cover', count: 1, usd: 0.08, status: kinds.cover }] : [])
+      ]
+    });
+    const change: Edit = (d) => d.pages.forEach((p) => void (p.render = { ...p.render, status: 'stale' }));
+    /** Everything the board could say a price in: the tab, and any menu open over it. */
+    const words = () => document.body.textContent ?? '';
+    const tray = () => screen.queryByTestId('redraw-tray');
+    /** Buttons that would spend: their description is a price, or they name one. */
+    const selling = () => screen.queryAllByRole('button').filter((b) => MONEY.test(`${b.textContent} ${document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent ?? ''}`));
+
+    it.each([
+      ['on the person’s own key', dollarStudio],
+      ['on an allowance', governedStudio]
+    ])('%s: while the Book card waits, no card has a price or a draw button, and each still opens', (_, make) => {
+      const studio = make(twelve(false, (d) => void (d.workPlan = plan('proposed'))));
+      render(<PagesTab studio={studio} doc={studio.doc!} />);
+      expect(words()).not.toMatch(MONEY);
+      expect(cardPrices()).toEqual([]);
+      expect(screen.queryByRole('button', { name: /^(Draw|Make the cover|Try again|Redraw)/ })).toBeNull();
+      expect(screen.queryByText(WAITING)).toBeNull();
+      expect(header()).toHaveTextContent('Your Book card has the price. Approve it in the chat.');
+      // Held is not locked: the page is planned, says so, and opens to be edited.
+      expect(within(card(2)).getByText('Planned')).toBeInTheDocument();
+      expect(within(card(2)).getByRole('img', { name: 'Page 2 plan sketch' })).toBeInTheDocument();
+      fireEvent.click(within(card(2)).getByRole('button', { name: 'Open page 2' }));
+      expect(studio.openPage).toHaveBeenCalledWith('pg_2');
+      // The page's own menu keeps its single draw, with the price beside it.
+      expect(menuRow(2, /^Draw/)).toHaveTextContent(MONEY);
+    });
+
+    it('a small held card says Planned too: there it has no other word for it', () => {
+      localStorage.setItem(DENSITY_KEY, '2');
+      const studio = dollarStudio(twelve(false, (d) => void (d.workPlan = plan('proposed'))));
+      const view = render(<PagesTab studio={studio} doc={studio.doc!} />);
+      expect(within(card(2)).getByText('Planned')).toBeInTheDocument();
+      const free = dollarStudio(twelve(false));
+      view.rerender(<PagesTab studio={free} doc={free.doc!} />);
+      expect(within(card(2)).queryByText('Planned')).toBeNull();
+      expect(within(card(2)).getByRole('button', { name: 'Draw page 2' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['running', 'Your pages are being drawn, one step after another.'],
+      ['paused', 'The drawing is paused. Resume or end it in the chat.']
+    ] as const)('a %s plan with pages to draw holds every price; done or ended, they are back', (status, line) => {
+      const show = (doc: ComicDoc) => <PagesTab studio={dollarStudio(doc)} doc={doc} />;
+      const view = render(show(twelve(false, (d) => void (d.workPlan = plan(status)))));
+      expect(header()).toHaveTextContent(line);
+      expect(words()).not.toMatch(MONEY);
+      expect(selling()).toEqual([]);
+      expect(within(header()).queryByRole('button', { name: 'See your book' })).toBeNull();
+      view.rerender(show(twelve(false, (d) => void (d.workPlan = plan('declined')))));
+      expect(within(header()).getByRole('button', { name: 'Draw all pages' })).toBeInTheDocument();
+      expect(cardPrices()).toHaveLength(13);
+    });
+
+    it('pages drawn and only the cover left in the run: the cover waits for it, without a price', () => {
+      const studio = dollarStudio(twelve(true, (d) => void (d.workPlan = plan('running', { pages: 'done', cover: 'todo' }))));
+      render(<PagesTab studio={studio} doc={studio.doc!} />);
+      expect(within(screen.getByTestId('cover-card')).queryByRole('button', { name: /^Make/ })).toBeNull();
+      expect(words()).not.toMatch(MONEY);
+      expect(header()).toHaveTextContent('Your cover is being drawn.');
+    });
+
+    it('a selection of pages waits with them, and can still be cleared', () => {
+      const studio = dollarStudio(twelve(false, (d) => void (d.workPlan = plan('proposed'))));
+      render(<PagesTab studio={studio} doc={studio.doc!} />);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select page 2' }));
+      const region = screen.getByRole('region', { name: 'Selected pages' });
+      expect(within(region).queryByRole('button', { name: /Draw selected/ })).toBeNull();
+      expect(region).toHaveTextContent('Approve it in the chat.');
+      expect(words()).not.toMatch(MONEY);
+      fireEvent.click(within(region).getByRole('button', { name: 'Clear' }));
+      expect(screen.queryByRole('region', { name: 'Selected pages' })).toBeNull();
+    });
+
+    it('a book drawn another way leaves its old offer behind: the cover has its price again', () => {
+      const studio = dollarStudio(twelve(true, (d) => void (d.workPlan = plan('proposed'))));
+      render(<PagesTab studio={studio} doc={studio.doc!} />);
+      expect(cardPrices()).toEqual(['price-cover']);
+      expect(selling()).toHaveLength(1);
+    });
+
+    it.each([
+      ['on the person’s own key', dollarStudio, true],
+      ['on an allowance', governedStudio, false]
+    ])('%s, twelve changed pages: one button on the whole board, one action, and the price of the quote', async (_, make, byok) => {
+      const doc = twelve(true, change);
+      const studio = Object.assign(make(doc), { byok });
+      render(<PagesTab studio={studio} doc={doc} />);
+      const button = await screen.findByTestId('tray-offer');
+      const quote = quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {} });
+      expect(quote.pageIds).toHaveLength(12);
+      expect(screen.getByTestId('tray-line')).toHaveTextContent(/^12 pages changed$/);
+      expect(button).toHaveTextContent(/^Redraw the changed pages · ≈/);
+      if (byok) expect(button).toHaveTextContent(formatUsd(quote.usd));
+      else expect(words()).not.toMatch(/\$|¢/);
+      expect(selling()).toEqual([button]);
+      expect(cardPrices()).toEqual([]);
+      expect(document.getElementById('pages-draw-all-price')).toBeNull();
+      expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
+      // The cover would be out of date again after them: it waits its turn, and says nothing.
+      expect(within(screen.getByTestId('cover-card')).queryByRole('button', { name: /^Make/ })).toBeNull();
+      fireEvent.click(button);
+      expect(studio.act).toHaveBeenCalledTimes(1);
+      expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: quote.usd });
+    });
+
+    it('one page changed: the tray sells that page and nothing else has a price', async () => {
+      const doc = twelve(true, (d) => void (d.pages[3].render = { ...d.pages[3].render, status: 'stale' }));
+      const studio = dollarStudio(doc);
+      render(<PagesTab studio={studio} doc={doc} />);
+      expect(await screen.findByTestId('tray-line')).toHaveTextContent(/^Page 4 changed$/);
+      expect(screen.queryByTestId('tray-offer')).toBeNull();
+      const price = estimateDraw(doc, pagesForIds(doc, ['pg_4']), true).estimate.usd;
+      for (const b of selling()) expect(tray()!.contains(b)).toBe(true);
+      expect(new Set(selling().map((b) => /\$[\d.]+/.exec(b.textContent!)![0]))).toEqual(new Set([/\$[\d.]+/.exec(formatUsd(price))![0]]));
+      expect(cardPrices()).toEqual([]);
+    });
+
+    it('an approval open for one page: its card says it waits, the others keep still, and declined the offer is back', async () => {
+      const doc = twelve(true, (d) => {
+        change(d);
+        d.gate = gateFor({ type: 'render_pages', pageIds: ['pg_4'], force: true });
+      });
+      const view = render(<PagesTab studio={dollarStudio(doc)} doc={doc} />);
+      expect(within(card(4)).getByText(WAITING)).toBeInTheDocument();
+      expect(within(card(5)).queryByText(WAITING)).toBeNull();
+      expect(words()).not.toMatch(MONEY);
+      const after = { ...doc, gate: { ...doc.gate!, status: 'declined' as const } };
+      view.rerender(<PagesTab studio={dollarStudio(after)} doc={after} />);
+      expect(await screen.findByTestId('tray-offer')).toBeInTheDocument();
+      expect(within(card(4)).queryByText(WAITING)).toBeNull();
+      expect(selling()).toHaveLength(1);
+    });
+
+    it('pages right and the cover left: Make the cover, at the price of the server', () => {
+      const doc = twelve(true);
+      const studio = dollarStudio(doc);
+      render(<PagesTab studio={studio} doc={doc} />);
+      expect(tray()).toBeNull();
+      const [make, ...rest] = selling();
+      expect(rest).toEqual([]);
+      expect(make).toHaveTextContent('Make the cover');
+      expect(document.getElementById(make.getAttribute('aria-describedby')!)).toHaveTextContent(formatUsd(estimateOne(doc, 'cover', true).usd));
+    });
+
+    it('a cover that shows an older title is made again on its card, once the pages are right', () => {
+      const outdated: Edit = (d) => void (d.cover.render = { status: 'stale', history: [], asset: asset('u/proj/cover.png', { w: 1000, h: 1500 }) });
+      const doc = twelve(true, outdated);
+      const { unmount } = render(<PagesTab studio={dollarStudio(doc)} doc={doc} />);
+      expect(within(screen.getByTestId('cover-card')).getByRole('button', { name: /^Make another cover/ })).toBeInTheDocument();
+      unmount();
+      const both = twelve(true, (d) => (outdated(d), change(d)));
+      render(<PagesTab studio={dollarStudio(both)} doc={both} />);
+      expect(within(screen.getByTestId('cover-card')).queryByRole('button', { name: /^Make/ })).toBeNull();
+    });
+
+    it('while the look is being picked, the one line is about the look, on the header and on an empty tab', () => {
+      const looks: Edit = (d) => {
+        d.workPlan = plan('proposed');
+        d.gate = gateFor({ type: 'render_style_options' } as Gate['action']);
+      };
+      const studio = dollarStudio(twelve(false, looks));
+      const view = render(<PagesTab studio={studio} doc={studio.doc!} />);
+      expect(header()).toHaveTextContent('Pick a look in the chat first.');
+      expect(screen.queryByRole('button', { name: 'See your book' })).toBeNull();
+      expect(words()).not.toMatch(MONEY);
+      const empty = dollarStudio(twelve(false, (d) => (looks(d), (d.pages = []))));
+      view.rerender(<PagesTab studio={empty} doc={empty.doc!} />);
+      expect(words()).toContain('Pick a look in the chat first.');
+      expect(screen.queryByRole('button', { name: /See your book|Write the pages/ })).toBeNull();
+      expect(words()).not.toMatch(MONEY);
+    });
+
+    it('the last redraw of several pages failed and nothing changed: one button draws them again', () => {
+      const failed: Edit = (d) => [2, 5].forEach((i) => void (d.pages[i].render = { ...d.pages[i].render, status: 'failed', error: 'The drawing timed out.' }));
+      const doc = twelve(true, failed);
+      const studio = dollarStudio(doc);
+      render(<PagesTab studio={studio} doc={doc} />);
+      const button = within(header()).getByRole('button', { name: 'Redraw 2 pages' });
+      const quote = quoteRenderPages(doc, { byok: true, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {} });
+      expect(quote.pageIds).toEqual(['pg_3', 'pg_6']);
+      expect(document.getElementById('pages-draw-all-price')).toHaveTextContent(formatUsd(quote.usd));
+      fireEvent.click(button);
+      expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: quote.usd });
+    });
   });
 
   it('the select box sits over the art corner, beside the art and never inside its tap, on large and compact cards', () => {
@@ -828,7 +1100,9 @@ describe('PagesTab', () => {
     expect(buttons(1)).toEqual(['Open page 1', 'Page 1 actions']);
     expect(buttons(2)).toEqual(['Open page 2', 'Page 2 actions', 'Draw page 2']);
     expect(buttons(3)).toEqual(['Open page 3', 'Page 3 actions']);
-    expect(buttons(5)).toEqual(['Open page 5', 'Page 5 actions', 'Draw again page 5']);
+    // A page that changed has its one price in the tray above the grid.
+    expect(buttons(5)).toEqual(['Open page 5', 'Page 5 actions']);
+    expect(buttons(6)).toEqual(['Details', 'Open page 6', 'Page 6 actions', 'Try again page 6']);
     fireEvent.click(within(card(1)).getByRole('button', { name: 'Page 1 actions' }));
     const rows = within(screen.getByRole('menu', { name: 'Page 1 actions' })).getAllByRole('menuitem').map((el) => el.textContent);
     for (const row of ['Open page', 'Redraw (new take)', 'Change a panel', 'Make panels editable', 'Show the script', 'Check continuity', 'Select this page', 'Duplicate', 'Delete page']) {
@@ -874,15 +1148,20 @@ describe('PagesTab', () => {
     expect(within(header()).queryByRole('button', { name: /Approve plan only/ })).toBeNull();
     expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
     expect(header()).not.toHaveTextContent(/\$/);
-    // One page can still be drawn on its own, quietly: the plan's Approve is the screen's one primary action.
-    expect(isPrimary(within(card(2)).getByRole('button', { name: 'Draw page 2' }))).toBe(false);
+    // Nothing on the board has a price of its own: not one page, not the cover.
+    expect(cardPrices()).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/\$/);
     view.rerender(show(withPlan('paused')));
     expect(header()).toHaveTextContent('Resume or end it in the chat.');
     view.rerender(show(withPlan('running')));
     expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
-    // A plan that draws no pages, and one that is over, leave the draw-all to the person.
+    // An offer waits for its answer whatever it draws: one thing for sale at a time.
     view.rerender(show(withPlan('proposed', 'sheets')));
+    expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
+    // A run that draws no pages, and a plan that is over, leave the draw-all to the person.
+    view.rerender(show(withPlan('running', 'sheets')));
     expect(isPrimary(within(header()).getByRole('button', { name: DRAW_ALL }))).toBe(false);
+    expect(cardPrices()).toEqual(['price-cover', 'price-pg_2', 'price-pg_6']);
     view.rerender(show(withPlan('declined')));
     expect(isPrimary(within(header()).getByRole('button', { name: DRAW_ALL }))).toBe(true);
     expect(header()).not.toHaveTextContent('Your Book card');

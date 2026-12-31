@@ -1,8 +1,9 @@
 // "Review my comic" (dr-eye; docs/features/comic-studio-v4.md § Review my comic): a free, full-screen review of the
-// whole comic, opened from the Read tab and the Library confirm. No model call: the notes come from what the studio
-// already stored (QC, the cast cards, the continuity ledger, each edition, the phone proof), and the real reader shows
-// the comic read-only in a phone, a tablet and a desktop frame. Side by side on a wide screen; on a phone the frames
-// swipe and the notes follow them.
+// whole comic, opened from the Read tab, the Library confirm and the review's card in the chat. No model call: the list
+// is the chat's own (reviewModel.ts reviewList: the same lines, order and number), from what the studio already stored
+// (QC, the cast cards, the continuity ledger, each edition, the phone proof), and the real reader shows the comic
+// read-only in a phone, a tablet and a desktop frame. Side by side from 600 px on, with the list beside them on a wide
+// screen and right under them on a tablet; on a phone the frames swipe and the list follows them.
 //
 // Close: the X, Escape or the system Back (one Back layer). Focus is held inside while open and goes back to what
 // opened it. It is one of the studio's sheets, on their layer and on their stack: a sheet under it (the phone's Ask
@@ -19,10 +20,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { ComicDoc } from '../../../shared/comic/doc';
+import type { ClientAction, ComicDoc } from '../../../shared/comic/doc';
 import type { DeviceId } from '../../../shared/comic/deviceProof';
 import { kidsControlsOf } from '../../../shared/comic/direct/profile';
-import { directorNotes, type DirectorNote } from '../../../shared/comic/directorNotes';
+import type { DirectorNote, DirectorNotePanelFix } from '../../../shared/comic/directorNotes';
+import { plainCopy } from '../../../shared/comic/voice';
 import { CANVAS_BG, FOCUS_RING, HEADING, INK, MUTED, OVERLINE, STICKY_HEADER, Z } from '../../chat/studioDesign';
 import { IconButton, useFocusTrap } from '../board/ui';
 import { useBackLayer } from '../mobile/backStack';
@@ -34,7 +36,8 @@ import { composeInStudio, keepRefusedInComposer } from '../conversation/composer
 import { useSheetBehaviour } from '../conversation/PopSheet';
 import { DeviceFrames } from './DeviceFrames';
 import { DirectorNotesCard } from './DirectorNotesCard';
-import { dismissOps, fixRunOf, lookCloserText, REVIEW_FAILED } from './reviewModel';
+import { useVoice } from '../voice/useVoice';
+import { dismissAllOps, dismissOps, fixRunOf, lookCloserText, REVIEW_FAILED, reviewList, type ReviewList, type ReviewRow } from './reviewModel';
 
 /**
  * The note's panel, its Panel sheet opened on the Fix tab under the note (it may step to the page's other panels): the
@@ -72,14 +75,14 @@ export interface ReviewScreenProps {
   onLeave?(): void;
   /** Where the frames open (0 = the cover; default the first page with a note, else the cover). */
   initialPage?: number;
-  /** Notes computed elsewhere (the gallery, a QA scene); default directorNotes(doc). */
-  notes?: readonly DirectorNote[];
+  /** A list made elsewhere (a demo, a test); default the comic's own (reviewList). */
+  list?: ReviewList;
 }
 
-export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose, onLeave, initialPage, notes: given }) => {
-  const notes = useMemo(() => given ?? directorNotes(doc), [given, doc]);
-  const firstNoted = notes.find((n) => !n.dismissed && n.target.page)?.target.page;
-  const [page, setPage] = useState<number>(initialPage ?? firstNoted ?? 0);
+export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose, onLeave, initialPage, list: given }) => {
+  const { voice } = useVoice(studio);
+  const list = useMemo(() => given ?? reviewList(doc, (text) => plainCopy(text, voice)), [given, doc, voice]);
+  const [page, setPage] = useState<number>(() => initialPage ?? list.rows.find((r) => r.page)?.page ?? 0);
   const [marked, setMarked] = useState<readonly DeviceId[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -88,7 +91,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
   const framesRef = useRef<HTMLDivElement>(null);
   const ff = useFormFactor();
   const wide = ff.widthClass === 'large';
-  const swipe = ff.widthClass === 'compact' || ff.widthClass === 'medium';
+  const swipe = ff.widthClass === 'compact';
 
   useBackLayer(true, onClose, 'review-my-comic', 'route');
   // On the stack only: its Escape (below, after a field or a tool inside has had it), focus and Back stay its own.
@@ -114,8 +117,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
 
   /** Runs a free change; true when it was saved. A failure (a thrown error, a refused act, a save the server could not
    *  confirm) says so in the live region and never claims "Done". */
-  const run = async (note: DirectorNote, work: (failed: () => void) => Promise<unknown> | unknown, done?: string): Promise<boolean> => {
-    setBusyKey(note.key);
+  const run = async (key: string, work: (failed: () => void) => Promise<unknown> | unknown, done?: string): Promise<boolean> => {
+    setBusyKey(key);
     setNotice('');
     let failed = false;
     const fail = () => {
@@ -139,18 +142,20 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
     onLeave?.();
   };
 
-  const onDismiss = (note: DirectorNote, dismissed: boolean) => {
-    const ops = dismissOps(doc, note, dismissed);
+  const onDismiss = (notes: readonly DirectorNote[], dismissed: boolean) => {
+    const [note] = notes;
+    if (!note) return false;
+    const ops = dismissed && notes.length > 1 ? dismissAllOps(doc, notes) : dismissOps(doc, note, dismissed);
     if (!ops.length) return false;
     return run(
-      note,
+      note.key,
       (fail) => studio.patch(ops, { label: dismissed ? 'Set a note aside' : 'Bring a note back', onFailed: fail }),
       dismissed ? 'Set aside. It comes back if that changes.' : 'Brought back.'
     );
   };
-  const onShow = (note: DirectorNote) => {
-    setPage(note.target.page ?? 0);
-    setMarked(note.devices ?? []);
+  const onShow = (row: ReviewRow) => {
+    setPage(row.page ?? 0);
+    setMarked(row.devices ?? []);
     framesRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   };
   const onFix = (note: DirectorNote) => {
@@ -161,9 +166,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
       studio.runClientAction(fix.action);
       return;
     }
-    if (fix.kind === 'patch') return void run(note, (fail) => studio.patch(fix.ops, { label: fix.label, onFailed: fail }), 'Done. Undo is in the studio.');
+    if (fix.kind === 'patch') return void run(note.key, (fail) => studio.patch(fix.ops, { label: fix.label, onFailed: fail }), 'Done. Undo is in the studio.');
     return void run(
-      note,
+      note.key,
       async (fail) => {
         const outcome = actOutcomeOf(await studio.act(fix.action));
         if (outcome && !outcome.ok) fail();
@@ -179,16 +184,16 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
     composeInStudio({ focus: false });
     void keepRefusedInComposer(studio.send(text), text);
   };
-  const renderPanelFix = (note: DirectorNote, close: () => void) =>
-    note.panelFix ? <ReviewPanelSheet studio={studio} pageId={note.panelFix.pageId} panelId={note.panelFix.panelId} onClose={close} /> : null;
-  const onOpenPage = (pageId: string) => {
+  const renderPanelFix = (panel: DirectorNotePanelFix, close: () => void) => <ReviewPanelSheet studio={studio} pageId={panel.pageId} panelId={panel.panelId} onClose={close} />;
+  const onOpen = (client: ClientAction) => {
     leave();
-    studio.runClientAction({ type: 'open_page', pageId });
+    studio.runClientAction(client);
   };
+  const onOpenPage = (pageId: string) => onOpen({ type: 'open_page', pageId });
   // The big-picture Panel sheet has no fixes of its own: the page does.
   const panelNote = kidsControlsOf(doc, studio.caps) ? { onOpenPage } : { renderPanelFix };
 
-  const notesCard = <DirectorNotesCard notes={notes} onDismiss={onDismiss} onShow={onShow} onFix={onFix} onLook={onLook} {...panelNote} busyKey={busyKey} />;
+  const notesCard = <DirectorNotesCard list={list} onDismiss={onDismiss} onShow={onShow} onFix={onFix} onLook={onLook} onOpen={onOpen} {...panelNote} busyKey={busyKey} />;
 
   return (
     <div

@@ -58,7 +58,7 @@ describe('CoverTab', () => {
     expect(studio.act).not.toHaveBeenCalled();
     // The words are painted into this one: said here, where they are changed.
     expect(words).toHaveTextContent('new words show the next time it is drawn');
-    expect(await screen.findByRole('button', { name: /^Paint another cover · / })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Make another cover · / })).toBeInTheDocument();
   });
 
   it('every version is beside it, and choosing one is free', () => {
@@ -85,7 +85,7 @@ describe('CoverTab', () => {
     });
     render(<CoverTab studio={makeStudio(doc)} />);
     expect(await screen.findByText('Drawing the cover is waiting for your OK above.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^(Draw a cover|Paint another cover)/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Make (the|another) cover/ })).toBeNull();
   });
 
   it('a name and a date go on the cover, free, and come off again', () => {
