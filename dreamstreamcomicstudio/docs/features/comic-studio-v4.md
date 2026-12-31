@@ -495,8 +495,8 @@ person can always tell what happened, what to do next and what it costs without 
   keys, Home and End) and the line is read out politely. Characters, places and the cover drawn in the same run open on
   the first tap, as before. "Next page" goes along the card and, after its last picture, opens the comic's next page.
 - **The line is code, and free.** It is read from the saved comic: no model, no request, no timer, nothing stored on the
-  card. A note the person set aside is not a reason, and the run's mark goes once they answered it (every note set aside,
-  or the drawing kept as drawn). No button on it spends and no price stands on it: a fix or a redraw is paid inside what
+  card. A note the person set aside is not a reason, and the run's mark goes once every note is set aside, unless
+  the drawing still misses its layout or its shape. No button on it spends and no price stands on it: a fix or a redraw is paid inside what
   it opened, on a button with its price. The words take two lines at most and the buttons one row, and
   picking a page moves nothing around it. While a run draws the line is not there. The Panel sheet loads on the first tap;
   a fix that starts drawing goes on in its own card, so the sheet closes and the focus stays with the card it was on.

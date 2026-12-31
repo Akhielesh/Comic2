@@ -112,10 +112,8 @@ describe('pageStepOf: the one step a drawn page leads with', () => {
     const off = { status: 'mismatch', by: 'guide', note: 'off', at: 10, cuts: [] } as unknown as Page['render']['cuts'];
     expect(marked((p) => { check(p, { findings: [aside] }); p.render.cuts = off; })).toBe('fault');
     expect(marked((p) => { check(p, { findings: [aside] }); p.render.asset = { ...p.render.asset!, w: 1000, h: 1000 }; })).toBe('fault');
-    // "Keep it as drawn" clears the cuts of a page drawn to its layout.
-    const composed = { id: 'stack' } as unknown as Page['composition'];
-    expect(marked((p) => { p.composition = composed; p.render.cuts = off; })).toBe('fault');
-    expect(marked((p) => { p.composition = composed; })).not.toBe('fault');
+    // Marked for its score alone, with no cuts and no note: nobody has answered that, so it is never called ready.
+    expect(marked((p) => { check(p, { findings: [], score: 0.5 }); p.composition = { id: 'stack' } as unknown as Page['composition']; })).toBe('fault');
   });
 
   it('a safety note is told, never offered as something to fix', () => {

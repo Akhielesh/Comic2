@@ -118,15 +118,16 @@ function fixablePanel(page: Page, reason: PageReason): string | undefined {
 }
 
 /**
- * The person answered what the run marked: every note of the page's check is set aside, or the drawing that left its
- * layout was kept as drawn ("Keep it as drawn" clears the guide's cuts, board/cellsModel.ts keepAsDrawnOps). A drawing
- * that still misses its layout or its shape is not answered by that.
+ * The person answered what the run marked: every note of the page's check is set aside. Never without a note to set aside
+ * (a mark can come from the check's score or its count of panels alone, and then nobody has answered it), and never while
+ * the drawing misses its layout or its shape. "Keep it as drawn" leaves no record of itself (it clears the guide's cuts,
+ * and a page the guide could not measure has none either), so it does not count here.
  */
 function offPlanAnswered(doc: ComicDoc, page: Page): boolean {
   const { asset, cuts } = page.render;
   if ((cuts?.by === 'guide' && cuts.note === 'off') || !aspectMatches(doc.format.pageAspect, asset?.w, asset?.h)) return false;
   const notes = savedReviewNotes(doc, page);
-  return notes.length ? notes.every((n) => n.dismissed) : !!page.composition && !cuts;
+  return notes.length > 0 && notes.every((n) => n.dismissed);
 }
 
 /**

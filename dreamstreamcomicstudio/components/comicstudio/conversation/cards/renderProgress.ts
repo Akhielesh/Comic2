@@ -336,7 +336,7 @@ export const pagePicks = (doc: ComicDoc, p: Pick<RunProgress, 'items'>, attentio
       if (!page) return [];
       const why = markOf(item, attention, postedAt);
       const step = pageStepOf(doc, page, { offPlan: why === 'layout' });
-      // The mark goes with its line: a page whose notes were set aside, or that was kept as drawn, is not marked any more.
+      // The mark goes with its line: a page whose notes were all set aside is not marked any more.
       return [{ item, mark: why && (why !== 'layout' || step.kind === 'fault') ? WHY[why] : null, step }];
     })
     .sort((a, b) => a.step.n - b.step.n);
