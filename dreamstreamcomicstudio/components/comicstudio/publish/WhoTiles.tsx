@@ -47,6 +47,7 @@ export const WhoTiles: React.FC<WhoTilesProps> = ({ value, onChange, family, kid
       label="Who can read it"
       columns={2}
       aspect="16 / 7"
+      wrapLabels
       value={value}
       onChange={onChange}
       options={[

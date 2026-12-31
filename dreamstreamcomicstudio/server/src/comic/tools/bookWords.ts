@@ -109,10 +109,12 @@ const youngFor = (ctx: StudioContext): boolean => youngPersonIn(youngCreatorOf(c
 // ── A name nobody gave is never printed ──────────────────────────────────────
 
 const plainWord = (w: string): string => w.normalize('NFKC').toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-const wordsOf = (v: string): string[] => v.split(/[\s·|/,]+/u).map(plainWord).filter(Boolean);
+const wordsOf = (v: string): string[] => v.split(/[\s·|/,\-‐–—]+/u).map(plainWord).filter(Boolean);
 /** Writing without spaces between words: a name there is found inside a run of letters. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
+/** Scripts that write "to" and "and" onto the front of a name ("לדנה"). */
+const JOINS = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
 const personWrote = (doc: ComicDoc, turn: DirectorTurn): string =>
   [turn.userText ?? '', ...doc.conversation.filter((m) => m.role === 'user').map((m) => m.text ?? '')].join('\n').normalize('NFKC').toLowerCase();
 
@@ -126,7 +128,7 @@ function madeUp(doc: ComicDoc, turn: DirectorTurn, text: string, alsoFine: reado
   const said = new Set([...wordsOf(wrote), ...wordsOf(wrote.replace(/['’]s(?!\p{L})/gu, '')), ...wordsOf(bookName(storedBookOf(doc).author) ?? ''), ...alsoFine]);
   const bends = !/^en\b/i.test(doc.format.language || 'en');
   const given = (w: string): boolean =>
-    said.has(w) || (UNSPACED.test(w) && wrote.includes(w)) || (bends && w.length > 2 && [...said].some((s) => s.startsWith(w) && s.length <= w.length + 3));
+    said.has(w) || (UNSPACED.test(w) && wrote.includes(w)) || (bends && w.length > 2 && [...said].some((s) => (s.startsWith(w) && s.length <= w.length + 3) || (JOINS.test(w) && s.endsWith(w) && s.length <= w.length + 2)));
   return wordsOf(text).filter((w) => !given(w));
 }
 

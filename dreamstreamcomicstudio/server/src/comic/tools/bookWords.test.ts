@@ -253,6 +253,10 @@ describe('set_cover_words', () => {
     expect(await named.run('set_cover_words', { name_and_date: 'A comic by Mina Vale' })).toContain('name and date “A comic by Mina Vale”');
     const finnish = setup(newBook((d) => (d.format = { ...d.format, language: 'fi' })), 'laita kanteen Minan nimi');
     expect(await finnish.run('set_cover_words', { name_and_date: 'Mina' })).toContain('name and date “Mina”');
+    const hebrew = setup(newBook((d) => (d.format = { ...d.format, language: 'he' })), 'הספר לדנה');
+    expect(await hebrew.run('set_cover_words', { name_and_date: 'דנה' })).toContain('name and date “דנה”');
+    const hyphen = setup(newBook(), 'sign it jean luc');
+    expect(await hyphen.run('set_cover_words', { name_and_date: 'Jean-Luc' })).toContain('name and date “Jean-Luc”');
     const japanese = setup(newBook((d) => (d.format = { ...d.format, language: 'ja' })), '表紙に美奈と書いて');
     expect(await japanese.run('set_cover_words', { name_and_date: '美奈' })).toContain('name and date “美奈”');
   });
