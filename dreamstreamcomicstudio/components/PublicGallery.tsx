@@ -655,8 +655,10 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         (first >= 0 ? cardAt(first) : moreButton.current ?? cardAt(shownProjects.length - 1) ?? topicTitleRef.current)?.focus();
     }, [listing, loadingMore, loadFailure]);
     const showComics = loading || loadingMore || results || kidsOnly || hasMore || !!loadNotice || originalsFailed || inView.length > 0;
-    // A topic is counted from what is here; every other view knows how many the database lists.
-    const counted = topic || listing.total === null ? null : listing.total;
+    // A topic is counted from what is here; every other view knows how many the database lists. With finished comics left
+    // out, only the pages that are here can say which of them those are, so the number is "so far" until all are.
+    const unsureHidden = hasMore && layout.hideFinished && !searching && finished.size > 0;
+    const counted = topic || unsureHidden || listing.total === null ? null : listing.total;
     const shownCount = counted === null ? shownProjects.length : counted + visibleOriginals.length + styleFinds.length - finishedHidden;
     const soFar = counted === null && hasMore ? ' so far' : '';
     const few = !showTools && !hasMore && shownProjects.length > 0 && shownProjects.length <= LIBRARY_FEW_MAX;

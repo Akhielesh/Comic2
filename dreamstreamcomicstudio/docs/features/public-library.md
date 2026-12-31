@@ -150,7 +150,8 @@ title and Close stay in place while the rest scrolls.
 - **Cover size:** Small, Medium or Large, for the shelves and the grid.
 - **Featured comic:** Today's pick, My choice (from at most 12: the Originals, then the newest) or Off.
 - **Styles I like:** a chip for each style on the page. Comics in these styles come first on the shelves and in Discover.
-- **Hide comics I have finished:** they leave every section. All comics says how many are hidden, and a search still
+- **Hide comics I have finished:** they leave every section. All comics says how many are hidden (its number is "so
+  far" until every comic is loaded, because a finished one can still be to come), and a search still
   finds them.
 - **Kids-friendly only:** the filter starts switched on. The button in All comics still changes it for the visit. A filter
   that is on stays on when the account changes.
