@@ -3,8 +3,9 @@
 //
 // The picture itself is untouched: no decoding, no new compression. What the picture needs to look right stays (its colour
 // profile, and for a JPEG which way is up, rewritten alone). Only what is on the lists below is kept, so a new kind of note
-// is dropped by default. JPEG, PNG and WebP are what cameras and phones hand to a browser; any other type, and a file whose
-// structure cannot be read, comes back as it was.
+// is dropped by default. JPEG, PNG and WebP are what cameras and phones usually hand to a browser. An iPhone's own format
+// (HEIC), AVIF and TIFF carry the same notes in ways not read here, so such a photo is drawn again into a new file; where the
+// browser cannot open it, it is turned away with a sentence that helps, never sent as it is. A GIF has no such notes.
 //
 // The Comic Studio's own photos do not need this: the server draws them again without metadata (server/src/comic/assets.ts).
 
@@ -133,6 +134,39 @@ const cleaned = (b: Uint8Array): Uint8Array[] | null => {
   return null;
 };
 
+/** HEIC, AVIF and TIFF: photos that can say where they were taken, in a form this file does not read. */
+const isOtherPhoto = (b: Uint8Array): boolean => ascii(b, 4, 'ftyp') || ascii(b, 0, 'II*\0') || ascii(b, 0, 'MM\0*');
+
+/** The widest side of a photo drawn again: what every browser's canvas can hold. */
+const REDRAW_EDGE = 4096;
+
+/** The picture alone, in a new file: decoded by the browser and drawn the right way up. Null when the browser cannot. */
+const drawnAgain = async (file: Blob): Promise<Blob | null> => {
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return null;
+  try {
+    const picture = await createImageBitmap(file);
+    const scale = Math.min(1, REDRAW_EDGE / Math.max(picture.width, picture.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(picture.width * scale));
+    canvas.height = Math.max(1, Math.round(picture.height * scale));
+    const pen = canvas.getContext('2d');
+    if (!pen) return null;
+    pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    picture.close?.();
+    for (const type of ['image/webp', 'image/jpeg']) {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92));
+      // A browser that cannot write WebP hands back a PNG instead, many times larger.
+      if (blob?.type === type) return blob;
+    }
+  } catch {
+    /* not a picture this browser opens */
+  }
+  return null;
+};
+
+/** Why a photo was turned away, and what to do. */
+export const PHOTO_NOT_OPENED = 'This browser cannot open that photo. Save it as a JPEG and choose it again.';
+
 const bytesOf = (file: Blob): Promise<ArrayBuffer> =>
   typeof file.arrayBuffer === 'function'
     ? file.arrayBuffer()
@@ -144,7 +178,7 @@ const bytesOf = (file: Blob): Promise<ArrayBuffer> =>
       });
 
 /** The same picture without what its file says about the person (see the top of this file). */
-export async function withoutHiddenData<T extends Blob>(file: T): Promise<T | Blob> {
+export async function withoutHiddenData<T extends Blob>(file: T, redraw: (file: Blob) => Promise<Blob | null> = drawnAgain): Promise<T | Blob> {
   const bytes = new Uint8Array(await bytesOf(file));
   let parts: Uint8Array[] | null = null;
   try {
@@ -152,7 +186,11 @@ export async function withoutHiddenData<T extends Blob>(file: T): Promise<T | Bl
   } catch {
     parts = null; // a cut-off file: the browser decides whether it is a picture at all
   }
-  return parts ? new Blob(parts as BlobPart[], { type: file.type }) : file;
+  if (parts) return new Blob(parts as BlobPart[], { type: file.type });
+  if (!isOtherPhoto(bytes)) return file;
+  const again = await redraw(file);
+  if (!again) throw new Error(PHOTO_NOT_OPENED);
+  return again;
 }
 
 /** A picked photo as a data URL, without its hidden data. */

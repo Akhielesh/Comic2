@@ -99,10 +99,15 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ state, projectId, 
 
   const handleUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const base64 = await photoDataUrl(files[0]);
-    const imageId = await saveImage(base64);
-    const imageUrl = (await getImageUrl(imageId)) || base64;
-    onUpdate({ coverTemplateImageId: imageId, coverTemplateImageUrl: imageUrl });
+    setError(null);
+    try {
+      const base64 = await photoDataUrl(files[0]);
+      const imageId = await saveImage(base64);
+      const imageUrl = (await getImageUrl(imageId)) || base64;
+      onUpdate({ coverTemplateImageId: imageId, coverTemplateImageUrl: imageUrl });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That picture could not be added. Try again.');
+    }
   };
 
   const selectCoverCandidate = useCallback((candidate: CoverCandidate) => {

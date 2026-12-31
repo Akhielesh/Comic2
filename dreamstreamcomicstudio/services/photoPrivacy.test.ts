@@ -3,7 +3,7 @@
 // place, a camera, a time and comments in them. The picture is the same to the last pixel and still the right way up.
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { photoDataUrl, withoutHiddenData } from './photoPrivacy';
+import { PHOTO_NOT_OPENED, photoDataUrl, withoutHiddenData } from './photoPrivacy';
 
 const HIDDEN = {
   IFD0: { Make: 'Synthcam', Model: 'Model Nine', Copyright: 'Someone Synthetic', DateTime: '2026:01:02 03:04:05' },
@@ -80,7 +80,21 @@ describe('withoutHiddenData', () => {
     expect(await clean(once, 'image/jpeg')).toEqual(once);
   });
 
-  it('a type it does not know, or a file it cannot read, comes back untouched', async () => {
+  it('an iPhone photo, an AVIF or a TIFF is drawn again, and never sent as it is', async () => {
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.from('Synthcam 51.508 N')]);
+    const avif = await picture().withMetadata({ exif: HIDDEN as never }).avif().toBuffer();
+    const tiff = await picture().withMetadata({ exif: HIDDEN as never }).tiff().toBuffer();
+    const drawn = new Blob(['only the picture'], { type: 'image/webp' });
+    for (const [bytes, type] of [[heic, 'image/heic'], [heic, ''], [avif, 'image/avif'], [tiff, 'image/tiff']] as const) {
+      const file = fileOf(bytes, type);
+      expect(await withoutHiddenData(file, async (given) => (given === file ? drawn : null))).toBe(drawn);
+      // No browser here to open it: the person is told what to do, and nothing leaves.
+      await expect(withoutHiddenData(file)).rejects.toThrow(PHOTO_NOT_OPENED);
+      await expect(photoDataUrl(file)).rejects.toThrow(PHOTO_NOT_OPENED);
+    }
+  });
+
+  it('a GIF, or a file it cannot read, comes back untouched', async () => {
     const whole = await photo('jpeg');
     for (const [bytes, type] of [[whole.subarray(0, whole.length - 40), 'image/jpeg'], [(await photo('png')).subarray(0, 60), 'image/png'], [Buffer.from('GIF89a and the rest of it, long enough'), 'image/gif'], [Buffer.alloc(0), 'image/jpeg']] as const) {
       const file = fileOf(bytes, type);
