@@ -68,6 +68,23 @@ describe('NotificationBell', () => {
     expect(bell).toHaveFocus();
   });
 
+  it('Escape is the panel’s alone (the drawer it may be in stays), and it closes when the keyboard moves on', async () => {
+    const drawer = vi.fn();
+    const onKey = (e: KeyboardEvent) => !e.defaultPrevented && drawer();
+    window.addEventListener('keydown', onKey);
+    render(<><NotificationBell onNavigate={() => undefined} /><input aria-label="Search" /></>);
+    const bell = await screen.findByRole('button', { name: 'Notifications' });
+    fireEvent.click(bell);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(drawer).not.toHaveBeenCalled();
+    fireEvent.click(bell);
+    act(() => screen.getByRole('textbox', { name: 'Search' }).focus());
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(drawer).toHaveBeenCalledTimes(1);
+    window.removeEventListener('keydown', onKey);
+  });
+
   it('polls every 30 s while visible, skips while hidden, and catches up when the tab comes back', async () => {
     vi.useFakeTimers();
     render(<NotificationBell onNavigate={() => undefined} />);

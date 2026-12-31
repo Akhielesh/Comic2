@@ -23,7 +23,9 @@ export const newVersionOut = async (): Promise<boolean> => {
 let telling: Promise<boolean> | null = null;
 const lookAndTell = async (): Promise<boolean> => {
   const out = await newVersionOut();
-  if (out) toast({ title: 'New version ready', message: 'Refresh to use it.', tone: 'active', duration: 0, action: { label: 'Refresh', onClick: loadPageAgain }, onDismiss: () => void (telling = null) });
+  // Gone, whether the person closed it or another message took its place: the next missing file says it again.
+  const gone = () => void (telling = null);
+  if (out) toast({ title: 'New version ready', message: 'Refresh to use it.', tone: 'active', duration: 0, action: { label: 'Refresh', onClick: loadPageAgain }, onDismiss: gone, onLost: gone });
   else telling = null;
   return out;
 };

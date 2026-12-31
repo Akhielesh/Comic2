@@ -82,7 +82,7 @@
   to { transform: translateX(0); opacity: 1; }
 }
 .animate-slide-in-left {
-  animation: slideInLeft 0.22s ease-out both;
+  animation: slideInLeft 0.22s ease-out backwards; /* at rest no transform stays: a fixed panel opened in the drawer is the window's */
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-in-left { animation: none; }

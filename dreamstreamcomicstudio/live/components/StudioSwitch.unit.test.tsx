@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Stream Studio's copy of the studio menu: the same button and the same places as every other studio, drawn with
 // Stream's own parts so its first load stays small.
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +38,7 @@ describe('the studio menu in Stream Studio', () => {
     render(<StudioSwitch onHome={home} />);
     fireEvent.click(screen.getByRole('button', { name: 'Stream Studio, dashboard' }));
     expect(home).toHaveBeenCalledTimes(1);
-    expect(trigger()).toHaveTextContent('DreamStreamStream Studio');
+    expect(trigger()).toHaveTextContent('DreamStream Stream Studio');
     const rows = within(await openList()).getAllByRole('link');
     expect(rows.map((r) => r.querySelector('b')?.textContent)).toEqual(PLACES.map((p) => p.name));
     expect(rows.filter((r) => r.getAttribute('aria-current') === 'true').map((r) => r.querySelector('b')?.textContent)).toEqual(['Stream Studio']);
@@ -110,5 +111,20 @@ describe('the studio menu in Stream Studio', () => {
     await openList();
     fireEvent.pointerDown(document.body);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('the focus moves to the next open place when the row it was on turns out to be closed to the account', async () => {
+    h.account = { status: 'member', userId: 'u3' };
+    h.allowed = new Set(['stream_studio']);
+    render(<StudioSwitch />);
+    const list = await openList();
+    await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(3));
+    expect(within(list).getByRole('link', { name: /^Stream Studio/ })).toHaveFocus();
+  });
+
+  it('brings its styles in its own file, so it can never open without them', async () => {
+    render(<StudioSwitch />);
+    expect((await openList()).querySelector('style')).not.toBeNull();
+    expect(readFileSync('live/components/StudioList.tsx', 'utf8')).toContain("import css from './studioList.css?inline'");
   });
 });

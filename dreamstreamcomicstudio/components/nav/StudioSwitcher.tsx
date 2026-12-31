@@ -73,8 +73,9 @@ export function StudioSwitcher({ own, place, icon, className, onOpenChange }: St
       >
         {icon ?? (
           <>
-            <span className="flex min-w-0 flex-col leading-tight">
-              <span className={cn('truncate text-[length:var(--ds-text-xs)] font-medium', MUTED)}>DreamStream</span>
+            {/* Text at twice its size on a phone: a cut letter says nothing, so the arrow stands alone (em follows the text size). */}
+            <span className="flex min-w-0 flex-col leading-tight [@media(max-width:14em)]:hidden">
+              <span className={cn('truncate text-[length:var(--ds-text-xs)] font-medium', MUTED)}>DreamStream</span>{' ' /* read, and matched by voice control, as two words */}
               <span className={cn('truncate text-[length:var(--ds-text-base)] font-semibold', INK)}>{name}</span>
             </span>
             <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0', MUTED)} />
@@ -91,11 +92,12 @@ export function StudioMarkSwitcher({ className, ...rest }: Omit<StudioSwitcherPr
   return (
     <StudioSwitcher
       {...rest}
-      className={cn(TRIGGER, 'shrink-0 gap-0.5 px-1', className)}
+      className={cn(TRIGGER, 'shrink-0 justify-center gap-0.5 px-1 coarse:min-w-11', className)}
       icon={
         <>
           <img src={BRAND_MARK_SRC} alt="" width={28} height={28} draggable={false} className="size-7 shrink-0 select-none" />
-          <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0', MUTED)} />
+          {/* The narrowest phones need the room for the chat's title. */}
+          <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 [@media(max-width:359px)]:hidden', MUTED)} />
         </>
       }
     />

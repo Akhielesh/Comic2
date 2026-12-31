@@ -176,14 +176,23 @@ export function CallHost({ push, suspended }: { push: PushToast; suspended: bool
   // Closing the page, or going to another studio, ends the call for both people: the browser asks first.
   useEffect(() => {
     if (!inCall) return undefined;
+    // A mail link opens the mail program and leaves the page where it is, but the browser asks all the same.
+    let mail = 0;
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('a[href^="mailto:"]')) mail = Date.now();
+    };
     const ask = (e: BeforeUnloadEvent) => {
       const call = callCenter.snapshot().active;
-      if (!call || call.state === 'ended') return; // hung up on the way out
+      if (!call || call.state === 'ended' || Date.now() - mail < 1000) return; // hung up on the way out
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', ask);
-    return () => window.removeEventListener('beforeunload', ask);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', ask);
+      document.removeEventListener('click', onClick, true);
+    };
   }, [inCall]);
 
   // Sounds: ring for an incoming call, ringback while yours rings, a chime on connect / end.

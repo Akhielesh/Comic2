@@ -177,7 +177,7 @@ const TOUR_FOR: Partial<Record<Route['view'], TourId>> = {
 };
 
 /** Avatar button + menu: sign in / create, or who you are + sign out. */
-function AccountButton({ onSettings, push, compact }: { onSettings: () => void; push: PushToast; compact?: boolean }) {
+function AccountButton({ push, compact }: { push: PushToast; compact?: boolean }) {
   const account = useAccount();
   const theme = useLiveTheme();
   const [menu, setMenu] = useState(false);
@@ -235,13 +235,13 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
           {account.status === 'needs_code' && (
             <button role="menuitem" onClick={() => { setMenu(false); openAuth('code'); }}><Icon name="lock" size={15} />Enter welcome code</button>
           )}
-          <button role="menuitem" onClick={() => { setMenu(false); onSettings(); }}><Icon name="user" size={15} />Account &amp; sync</button>
+          <button role="menuitem" onClick={() => { setMenu(false); openSettingsAt('account'); }}><Icon name="user" size={15} />Account &amp; sync</button>
           {/* The rail has this switch; phones have no rail. */}
           {compact && (
             <button role="menuitem" onClick={() => { setMenu(false); flipLook(); }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
           )}
           <button role="menuitem" onClick={() => { setMenu(false); openHelp(); }}><Icon name="help" size={15} />Help &amp; tours</button>
-          <button role="menuitem" onClick={() => { setMenu(false); openSecurity(); }}><Icon name="shield" size={15} />Security</button>
+          <button role="menuitem" onClick={() => { setMenu(false); openSettingsAt('security'); }}><Icon name="shield" size={15} />Security</button>
           <button role="menuitem" onClick={() => {
             setMenu(false);
             void signOutThisDevice().then(() => push('Signed out on this device', { icon: 'check' }));
@@ -256,11 +256,13 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
   );
 }
 
-/** Settings, at Security, whatever the address holds (a recap keeps its event in the query). */
-function openSecurity(): void {
-  if (!location.search) return void (location.hash = '#/settings?s=security');
-  history.pushState(null, '', `${location.pathname}#/settings?s=security`);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+/** Settings, at one section, whatever the address holds (a recap keeps its event in the query). */
+function openSettingsAt(section: 'account' | 'security'): void {
+  const to = `#/settings?s=${section}`;
+  if (location.search || location.hash !== to) history.pushState(null, '', `${location.pathname}${to}`);
+  // Told every time: Settings may be open on another section with this address still in the bar.
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  window.scrollTo(0, 0);
 }
 
 /** Some account's Stream Studio data is on this device (its session may have ended with its tab). */
@@ -549,7 +551,7 @@ export function LiveApp() {
             )}
             <hr className="divider" />
             {railOpen && <LiveLegalLinks />}
-            <AccountButton onSettings={() => nav.settings()} push={push} />
+            <AccountButton push={push} />
           </div>
         </nav>
       )}
@@ -574,7 +576,7 @@ export function LiveApp() {
         <header className="mtop">
           <StudioSwitch onHome={() => nav.dashboard()} />
           <span className="spacer" />
-          <AccountButton onSettings={() => nav.settings()} push={push} compact />
+          <AccountButton push={push} compact />
         </header>
       )}
       {!fullBleed && (

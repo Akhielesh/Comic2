@@ -479,8 +479,10 @@ const App: React.FC = () => {
       streamOnlyRedirectedRef.current = true;
       return;
     }
-    // Its studio menu, its footer and links lead to the Library, Models, Settings and the legal pages: open to everyone.
+    // Its studio menu, its footer and links lead to the Library, Models, Settings, the legal pages and a comic to read:
+    // open to everyone. A reader's link is still 'home' while its comic loads.
     if (currentView !== 'home' && currentView !== 'auth' && !(currentView in VIEW_PRODUCT)) return;
+    if (currentView === 'home' && readerDeepLinkId(window.location.search)) return;
     streamOnlyRedirectedRef.current = true;
     void openLiveApp('/live', { replace: true });
   }, [authLoading, user, isAdmin, allowedProducts, currentView]);
@@ -721,6 +723,7 @@ const App: React.FC = () => {
           setPublicProject(null);
           setActiveProjectId(id);
           setCurrentView('reader');
+          setIsHydratingProject(false); // before the address says so, or it reads as a reader's link still loading
           setReaderUrlParams(id);
         })
         .finally(() => setIsHydratingProject(false));
@@ -740,6 +743,7 @@ const App: React.FC = () => {
       setPublicProject(project);
       setActiveProjectId(project.id);
       setCurrentView('reader');
+      setIsHydratingProject(false); // as above
       setReaderUrlParams(project.id);
       await incrementViewCount(project.id).catch(() => null);
     } catch (e) {
@@ -1823,7 +1827,7 @@ const App: React.FC = () => {
 
           {effectiveView === 'dashboard' && (
             <ProjectDashboard
-              key={`${user?.id ?? 'signed-out'}:${myComicsVisit}`}
+              key={user?.id ?? 'signed-out'}
               accountId={user?.id}
               comicWorkspace={comicWorkspace}
               initialLookBrief={libraryPick && newComicRequested ? lookBriefOf(libraryPick.slug, libraryPick.kind) : undefined}
@@ -1839,6 +1843,7 @@ const App: React.FC = () => {
               openNewComic={newComicRequested}
               onNewComicOpened={consumeNewComicRequest}
               onNewComicFormChange={setNewComicForm}
+              listAsked={myComicsVisit}
               onCreateProject={handleCreateProject}
               onOpenProject={handleOpenProject}
               onOpenStudioWork={openComicStudio}

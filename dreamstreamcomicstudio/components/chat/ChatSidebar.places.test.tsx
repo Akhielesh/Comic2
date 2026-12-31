@@ -54,7 +54,11 @@ describe('Chat’s sidebar: the places around the chats', () => {
     localStorage.setItem('ds_chat_sidebar_slim', '1');
     show();
     expect(screen.getByRole('button', { name: 'DreamStream Chat Studio, switch studio' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+    const bell = screen.getByRole('button', { name: 'Notifications' });
+    // On a phone held sideways the rail is taller than the screen: Settings scrolls into reach; the bell's panel is not cut.
+    const scroller = screen.getByRole('button', { name: 'Settings' }).closest('.overflow-y-auto');
+    expect(scroller).not.toBeNull();
+    expect(scroller).not.toContainElement(bell);
   });
 
   it('inside the iPhone and iPad app nothing is new: no studio menu, no bell, the same rows under the same names', () => {

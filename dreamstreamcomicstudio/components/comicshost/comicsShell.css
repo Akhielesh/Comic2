@@ -44,6 +44,16 @@
 .comic-suite-lockup > span > span:first-child { font-size: var(--ds-text-base); }
 .comic-suite-lockup > span > span:last-child { font-size: var(--ds-text-xs); }
 
+/* Inside the iPhone and iPad app the header keeps the page's own column and height: there is no studio menu there to keep
+   in one corner. The mark hangs 4 px into the gutter (BrandLockup's -ml-1), never into a side safe area. */
+.comics-header-app {
+  --header-h: 64px;
+}
+
+.comics-header-app .comics-shell-width .comic-suite-lockup {
+  margin-left: max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)));
+}
+
 .comics-header [data-slot='app-header-grid'] {
   column-gap: clamp(8px, 2.5vw, 40px);
 }
@@ -107,6 +117,10 @@
 @media (max-height: 479px) {
   .comics-header {
     position: relative;
+  }
+
+  .comics-header-app {
+    --header-h: 56px;
   }
 }
 

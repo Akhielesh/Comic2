@@ -174,6 +174,27 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
   });
 
+  it('the studio menu’s Comic Studio, pressed on New comic, shows the list and keeps the words typed', () => {
+    const { props, rerender } = renderDashboard([studioProject('a', 'Harbour Lights')], { openNewComic: true, listAsked: 0 });
+    fireEvent.change(box(), { target: { value: 'A lighthouse keeper finds a map.' } });
+    rerender(<ProjectDashboard {...props} openNewComic={false} listAsked={1} />);
+    noBox();
+    fireEvent.click(screen.getAllByRole('button', { name: 'New comic' })[0]);
+    expect(box()).toHaveValue('A lighthouse keeper finds a map.');
+  });
+
+  it('the same press while a comic is being created keeps the form, so its error is seen', async () => {
+    let fail!: (error: Error) => void;
+    const onCreateProject = vi.fn(() => new Promise<void>((_resolve, reject) => { fail = reject; }));
+    const { props, rerender } = renderDashboard([studioProject('a', 'Harbour Lights')], { openNewComic: true, listAsked: 0, onCreateProject });
+    fireEvent.change(box(), { target: { value: 'A lighthouse keeper finds a map.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Make my comic/ }));
+    rerender(<ProjectDashboard {...props} openNewComic={false} listAsked={1} />);
+    await act(async () => fail(new Error('offline')));
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't create your comic.");
+    expect(box()).toHaveValue('A lighthouse keeper finds a map.');
+  });
+
   it('with no comics, the brand shows the idea form', () => {
     const { props } = renderDashboard([], { comicWorkspace: true });
     fireEvent.click(brand());

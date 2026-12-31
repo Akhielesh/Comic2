@@ -42,7 +42,7 @@ describe('the top left of a studio', () => {
     show(<StudioBrand />, value);
     fireEvent.click(screen.getByRole('button', { name: 'DreamStream Studio, home' }));
     expect(value.goHome).toHaveBeenCalledTimes(1);
-    expect(trigger()).toHaveTextContent('DreamStreamChat Studio');
+    expect(trigger()).toHaveTextContent('DreamStream Chat Studio');
     expect(trigger().className).toContain(DENSITY.coarse);
     expect(trigger()).toHaveAttribute('aria-expanded', 'false');
   });

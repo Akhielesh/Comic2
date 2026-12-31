@@ -82,6 +82,16 @@ const box = () => screen.findByRole('textbox', { name: 'Message the model' }) as
 const settle = () => act(async () => new Promise<void>((r) => setTimeout(r, 50)));
 
 describe('Home', () => {
+  it('on a phone Settings, opened from the chat list, closes the list first: it would open behind it', async () => {
+    render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await box();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Show (chats|sidebar)$/ })[0]);
+    fireEvent.click(await screen.findByTitle('Account, theme and settings'));
+    fireEvent.click(screen.getByRole('button', { name: 'Chat settings' }));
+    expect(await screen.findByText('Things the AI remembers about you', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByTitle('Account, theme and settings')).toBeNull();
+  });
+
   it('sends the first message of a new chat, and leaves the chat that was open as it was', async () => {
     render(<AIChatPlatform onBack={() => {}} projects={[]} />);
     const el = await box();

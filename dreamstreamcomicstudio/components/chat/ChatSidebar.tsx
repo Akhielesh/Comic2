@@ -491,27 +491,30 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
           <PanelLeftOpen className="w-4 h-4" />
         </button>
         <ChatBell />
-        <button onClick={onNew} title="New chat" aria-label="New chat" className={`rounded-xl p-1.5 ${RAIL_BTN} ${PRIMARY_BTN}`}>
-          <Plus className="w-4 h-4" />
-        </button>
-        <button onClick={onOpenSearch} title="Search" aria-label="Search" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
-          <Search className="w-4 h-4" />
-        </button>
-        <button onClick={onOpenLibrary} title="Library" aria-label="Library" aria-current={view === 'library' ? 'page' : undefined} className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${view === 'library' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
-          <Library className="w-4 h-4" />
-        </button>
-        <button onClick={onOpenDashboards} title="Dashboards" aria-label="Dashboards" aria-current={view === 'dashboards' ? 'page' : undefined} className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${view === 'dashboards' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
-          <LayoutDashboard className="w-4 h-4" />
-        </button>
-        <div className="flex-1" />
-        <button onClick={onEditMemory} title="Settings, memory, agents & tools" aria-label="Settings" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${hasMemory ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
-          <Settings className="w-4 h-4" />
-        </button>
-        {inAppWebView() && (
-          <button onClick={onBack} title="Back to app" aria-label="Back to app" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
-            <ArrowLeft className="w-4 h-4" />
+        {/* A phone on its side is shorter than the rail: these scroll. The bell stays out, or its panel would be cut. */}
+        <div className="-my-0.5 flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overflow-x-hidden py-0.5">
+          <button onClick={onNew} title="New chat" aria-label="New chat" className={`rounded-xl p-1.5 ${RAIL_BTN} ${PRIMARY_BTN}`}>
+            <Plus className="w-4 h-4" />
           </button>
-        )}
+          <button onClick={onOpenSearch} title="Search" aria-label="Search" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
+            <Search className="w-4 h-4" />
+          </button>
+          <button onClick={onOpenLibrary} title="Library" aria-label="Library" aria-current={view === 'library' ? 'page' : undefined} className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${view === 'library' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
+            <Library className="w-4 h-4" />
+          </button>
+          <button onClick={onOpenDashboards} title="Dashboards" aria-label="Dashboards" aria-current={view === 'dashboards' ? 'page' : undefined} className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${view === 'dashboards' ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
+            <LayoutDashboard className="w-4 h-4" />
+          </button>
+          <div className="flex-1" />
+          <button onClick={onEditMemory} title="Settings, memory, agents & tools" aria-label="Settings" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${hasMemory ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
+            <Settings className="w-4 h-4" />
+          </button>
+          {inAppWebView() && (
+            <button onClick={onBack} title="Back to app" aria-label="Back to app" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -520,7 +523,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
     // With 44 px buttons beside it, the studio's name needs the extra width.
     <div className={`w-64 ${inAppWebView() ? '' : 'coarse:w-72'} max-w-[85vw] shrink-0 h-full flex flex-col border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} transition-all duration-200`}>
       {/* Brand row */}
-      <div className="flex items-center justify-between pl-3 pr-1 pt-3 pb-1">
+      <div className={`flex items-center justify-between pl-3 ${inAppWebView() ? 'pr-3' : 'pr-1'} pt-3 pb-1`}>
         <StudioBrand place="chat" inApp={<span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>} />
         <div className="flex shrink-0 items-center">
           <ChatBell />

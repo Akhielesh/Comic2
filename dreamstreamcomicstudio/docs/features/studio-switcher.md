@@ -23,11 +23,15 @@ way out of Stream Studio at all.
 - Signed out, the list ends with Sign in. A signed-in account sees only the studios it may use; Library and Models are
   open to everyone. While access is loading, or could not be read, every row shows and the studio itself decides.
 - On a phone the list is a sheet from the bottom (Stream Studio: a panel under the button). On a slim rail the button is
-  an icon. In Chat on a phone, where the row has the chat's own title, it is the mark with the arrow.
+  an icon. In Chat on a phone, where the row has the chat's own title, it is the mark with the arrow; so is every header
+  on a phone at twice the text size. Under 360 px that arrow gives its room to the title.
+- Only one panel is open at a time, by mouse or keyboard. Escape closes the panel and leaves the drawer it is in.
 - Every header runs from edge to edge, so the mark and the button are in the same corner in every studio, at every width.
 - If the list's file cannot be fetched (no connection, or a new version replaced it), the page stays as it is and says the
   menu didn't open. The next press tries again.
-- Leaving Stream Studio during a call asks first. A picture being drawn in Images, and its references, wait there.
+- Leaving Stream Studio during a call asks first. A picture being drawn in Images, and its references, wait there while
+  you visit places at the same address. A place that opens another page (Stream Studio, a published comic, another
+  address) ends that, so the browser asks first while a picture is being drawn.
 - An account without a studio still sees the header and this menu above the card that says so.
 - Inside the iPhone and iPad app there is no menu. The app has its own places, and the comics panel keeps its Chat there.
 

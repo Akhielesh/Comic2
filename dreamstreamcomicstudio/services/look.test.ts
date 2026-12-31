@@ -253,6 +253,26 @@ describe('one look, wherever the person goes', () => {
     expect((await open('comics')).loadAppearance()).toBe('system');
   });
 
+  it('Paper chosen in an older tab gets its time at once, though only the material’s key changes; a later choice elsewhere wins', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      for (const [from, material, to] of [['light', 'paper', 'paper'], ['paper', 'atlas', 'light']] as const) {
+        (await open('comics')).setAppearance(from);
+        vi.advanceTimersByTime(5_000);
+        localStorage.setItem(MATERIAL_KEY, material);
+        window.dispatchEvent(new StorageEvent('storage', { key: MATERIAL_KEY }));
+        vi.advanceTimersByTime(100);
+        expect(readSharedLook()?.look).toBe(to);
+        vi.advanceTimersByTime(5_000);
+        (await open('main')).setAppearance('dark');
+        vi.advanceTimersByTime(5_000);
+        expect((await open('comics')).loadAppearance()).toBe('dark');
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('an old Paper + Dark (or System) pair is its mode from the first frame, and stays so', async () => {
     for (const mode of ['dark', 'system'] as const) {
       localStorage.clear();

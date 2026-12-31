@@ -28,6 +28,19 @@ describe('a file that could not be fetched', () => {
     expect(h.toast).not.toHaveBeenCalled();
   });
 
+  it('offers it again once another message has taken its place, so a menu never fails in silence', async () => {
+    serve('<script type="module" src="/assets/main-new.js"></script>');
+    await tellMenuDidNotOpen();
+    const said = h.toast.mock.calls.length;
+    await tellMenuDidNotOpen();
+    expect(h.toast).toHaveBeenCalledTimes(said); // still on the screen
+    h.toast.mock.calls.at(-1)?.[0].onLost?.();
+    await tellMenuDidNotOpen();
+    expect(h.toast).toHaveBeenCalledTimes(said + 1);
+    expect(h.toast.mock.lastCall?.[0]).toMatchObject({ title: 'New version ready' });
+    h.toast.mock.lastCall?.[0].onDismiss?.();
+  });
+
   it('offers a refresh, once, when a new version replaced it', async () => {
     serve('<script type="module" src="/assets/main-new.js"></script>');
     await Promise.all([tellIfNewVersion(), tellIfNewVersion()]);

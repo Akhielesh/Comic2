@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { inAppWebView } from './appHost';
-import { announceComicMaterial, loadComicMaterial, storeComicMaterial, type ComicTheme } from './comicMaterial';
+import { announceComicMaterial, loadComicMaterial, MATERIAL_KEY, storeComicMaterial, type ComicTheme } from './comicMaterial';
 import { switchDsTheme, type ThemeSwitchEnv } from './dsSkin';
 import { LOOK_AT_KEY, lookStamp, parseStamp, readSharedLook, sharedLookWins, writeSharedLook, type Look, type StampedLook } from './look';
 
@@ -196,7 +196,8 @@ const watchLook = (): void => {
   };
   let settled: ReturnType<typeof setTimeout> | undefined;
   window.addEventListener('storage', (event) => {
-    if (event.key !== KEY && event.key !== null) return;
+    // Light and Paper are one mode: between them only the material's key changes.
+    if (event.key !== KEY && event.key !== MATERIAL_KEY && event.key !== null) return;
     applyTheme(loadThemePreference());
     // A copy of the app from before looks were shared writes no time with its choice: it gets one here, now and not at
     // the next return, or a later choice at another address would lose to it. Only once the other tab has written all

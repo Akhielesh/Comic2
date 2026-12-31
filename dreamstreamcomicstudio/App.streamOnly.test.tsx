@@ -23,7 +23,8 @@ vi.mock('./services/db', async (orig) => ({
   ...(await orig<object>()),
   getPrivateProfile: vi.fn(async () => ({ id: 'stream-user', dob: '2000-01-01' })),
   getUserProfile: vi.fn(async () => null),
-  getProfileFace: vi.fn(async () => null)
+  getProfileFace: vi.fn(async () => null),
+  getPublicProject: vi.fn(() => new Promise(() => undefined))
 }));
 vi.mock('./hooks/useMemberHint', () => ({ useMemberHint: () => undefined }));
 vi.mock('./components/NotificationBell', () => ({ NotificationBell: () => null }));
@@ -49,6 +50,13 @@ describe('an account with only Stream Studio', () => {
     window.history.replaceState(null, '', address);
     render(<App />);
     expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(h.openLiveApp).not.toHaveBeenCalled();
+  });
+
+  it('is not taken away from a comic it was sent to read, while that comic loads', async () => {
+    window.history.replaceState(null, '', '/?view=read&id=3f0f5a50-6a0c-4f43-9d0a-2f6d1d0d5c11');
+    render(<App />);
+    expect(await screen.findByText('Opening project…')).toBeInTheDocument();
     expect(h.openLiveApp).not.toHaveBeenCalled();
   });
 

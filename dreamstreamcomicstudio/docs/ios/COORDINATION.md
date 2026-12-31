@@ -52,6 +52,9 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **Inside the app nothing changes.** `inAppWebView()` hides the menu; the comics pages show the plain Comic Studio mark
   and name there, and the panel's foot keeps its Chat, as before.
 - **Nothing for the app to do.** If the app wants to offer the other studios, use these six names and this order.
+- **A question.** On a phone, Settings opened from Chat's drawer opened behind the drawer. The web now closes the drawer
+  first. The app still has the old behaviour, because nothing was to change there. If you want the fix, remove the
+  `inAppWebView()` check beside `onEditMemory` in `components/chat/AIChatPlatform.tsx`.
 
 ### 2026-12-30 · Web · One look for every studio
 

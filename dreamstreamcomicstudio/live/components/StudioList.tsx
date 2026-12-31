@@ -9,7 +9,9 @@ import { useAccount } from '../account';
 import { callCenter } from '../calls/callCenter';
 import { Icon } from '../ui/icons';
 import { go } from './StudiosCard';
-import './studioList.css';
+// As text, in this file's own bundle: a style sheet of its own that failed once is never asked for again, and the list
+// would then open unstyled at the foot of the page.
+import css from './studioList.css?inline';
 
 const ICON: Record<PlaceId, string> = { comics: 'book', images: 'image', chat: 'chat', stream: 'broadcast', library: 'layers', models: 'sparkles' };
 const WIDTH = 288;
@@ -75,6 +77,12 @@ export default function StudioList({ id, anchor, onClose }: { id: string; anchor
     };
   }, [signedIn, userId]);
 
+  // The row that had the focus is one the account may not open: it is no link any more, so the next one takes the focus.
+  useEffect(() => {
+    const now = document.activeElement;
+    if (now === document.body || (box.current?.contains(now) && !now?.matches('a[href]'))) box.current?.querySelector<HTMLElement>('a[href]')?.focus({ preventScroll: true });
+  }, [allowed]);
+
   useLayoutEffect(() => {
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
@@ -129,6 +137,7 @@ export default function StudioList({ id, anchor, onClose }: { id: string; anchor
   const away = rows.find((row) => row.link.away)?.link.away;
   return createPortal(
     <div ref={box} id={id} className="studio-list" role="dialog" aria-label="Switch studio" style={at ?? { opacity: 0 }} onKeyDown={onKeyDown}>
+      <style>{css}</style>
       <nav aria-label="DreamStream studios">
         {rows.map(({ id: place, name, about, link, closed }) => {
           const here = place === 'stream';

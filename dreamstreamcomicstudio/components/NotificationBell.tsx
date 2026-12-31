@@ -113,23 +113,27 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate, 
         return () => window.removeEventListener('resize', place);
     }, [isOpen]);
 
-    // Close the panel on a click outside it or on Escape (focus goes back to the bell).
+    // Close the panel on a click outside it, when the keyboard moves on (another menu, the search palette), or on Escape
+    // (focus goes back to the bell, and the drawer the bell may be in stays).
     useEffect(() => {
         if (!isOpen) return undefined;
-        const handleClickOutside = (event: MouseEvent) => {
+        const handleOutside = (event: Event) => {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
                 setIsOpen(false);
             }
         };
         const handleKey = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
+            event.preventDefault();
             setIsOpen(false);
             triggerRef.current?.focus();
         };
-        document.addEventListener('mousedown', handleClickOutside);
+        document.addEventListener('mousedown', handleOutside);
+        document.addEventListener('focusin', handleOutside);
         document.addEventListener('keydown', handleKey);
         return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('mousedown', handleOutside);
+            document.removeEventListener('focusin', handleOutside);
             document.removeEventListener('keydown', handleKey);
         };
     }, [isOpen]);

@@ -1,7 +1,7 @@
 // Customize — scenes, camera looks, chat & reactions, quality & encoding,
 // alerts and hotkeys. Every control writes StudioPrefs; the Studio reads them
 // when it opens (and pushes slow-mode to the room at go-live).
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { openAuth, signOutThisDevice, updateDisplayName, useAccount } from '../account';
 import { LIMIT_CHOICES_MIN, limitLabel } from '../limits';
 import { canPickFolder, forgetDriveFolder, getDriveFolder, pickDriveFolder } from '../saveTargets';
@@ -89,6 +89,13 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
+  // On a phone the sections are one row that scrolls sideways: the open one is in it.
+  const sections = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = sections.current;
+    const open = row?.querySelector<HTMLElement>('.active');
+    if (row && open) row.scrollLeft = open.offsetLeft - row.offsetLeft - (row.clientWidth - open.offsetWidth) / 2;
+  }, [cat]);
   const [prefs, setPrefsState] = useState<StudioPrefs>(loadPrefs);
   const [account, setAccount] = useState<StudioAccess | null>(null);
   const live = useAccount();
@@ -222,7 +229,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
       </div>
 
       <div className="settings-layout">
-        <nav className="settings-nav" aria-label="Settings sections">
+        <nav ref={sections} className="settings-nav" aria-label="Settings sections">
           {SET_CATS.map((c) => (
             <button key={c.id} className={cx('set-nav-item', cat === c.id && 'active')} onClick={() => setCat(c.id)}>
               <Icon name={c.icon} size={17} />
@@ -272,7 +279,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
                     <div className="row" style={{ gap: 8 }}>
                       <input
                         className="input"
-                        style={{ width: 200 }}
+                        style={{ width: 200, minWidth: 0 }}
                         value={displayName}
                         maxLength={NAME_MAX}
                         placeholder="Your name"

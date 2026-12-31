@@ -51,7 +51,7 @@ export function StudioSwitch({ onHome }: { /** The mark's press: Stream Studio's
           setOpen((o) => !o);
         }}
       >
-        <span className="logo-text"><small>DreamStream</small>Stream Studio</span>
+        <span className="logo-text"><small>DreamStream</small> Stream Studio</span>
         <Icon name="chevronDown" size={16} />
         <Icon name="apps" size={18} />
       </button>

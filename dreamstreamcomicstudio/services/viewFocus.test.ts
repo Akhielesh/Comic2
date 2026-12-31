@@ -99,3 +99,12 @@ it('never takes the focus from the page itself, from a dialog, or for a screen k
   focusShownView('settings');
   expect(document.activeElement?.textContent).toBe('Settings');
 });
+
+it('a page that is kept but no longer shown does not hold on to the focus', () => {
+  document.body.innerHTML = '<div id="kept"><button>Studio menu</button></div><main><h1>Library</h1></main>';
+  focusShownView('images');
+  document.querySelector('button')!.focus();
+  document.querySelector('#kept')!.setAttribute('inert', '');
+  focusShownView('gallery');
+  expect(document.activeElement).toBe(document.querySelector('h1'));
+});

@@ -170,6 +170,8 @@ interface ProjectDashboardProps {
   onNewComicOpened?: () => void;
   /** Whether the comics workspace shows its New comic form instead of My comics (App names the tab for it). */
   onNewComicFormChange?: (open: boolean) => void;
+  /** Goes up when My comics is asked for from outside while its own New comic form shows: back to the list, words kept. */
+  listAsked?: number;
   /** The comics host's focused entry. Main-suite and classic dashboards retain their existing UI. */
   comicWorkspace?: boolean;
   accountId?: string;
@@ -241,7 +243,7 @@ const ComicsLoading: React.FC<{ comicWorkspace: boolean }> = ({ comicWorkspace }
 );
 
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, comingBack, openingId = null, nudge, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
+  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, comingBack, openingId = null, nudge, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, listAsked = 0, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
   const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projectsFailed && !projects.length));
   const ff = useFormFactor();
@@ -295,6 +297,14 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     initialEntryChosen.current = true;
     setIsCreating(projects.length === 0);
   };
+  const answered = useRef(listAsked);
+  useEffect(() => {
+    if (answered.current === listAsked) return;
+    answered.current = listAsked;
+    if (createPending) return; // as the frame's links: the comic being created is about to open, or its error to show
+    initialEntryChosen.current = true;
+    setIsCreating(false);
+  }, [listAsked, createPending]);
   // Every card's stage and "Needs you" come from ONE read of the saved summaries (never a full comic, never a request
   // per card), made when the view opens and again when the list reloads; nothing refreshes on a timer.
   const stages = useComicStages(accountId, projectsLoaded);

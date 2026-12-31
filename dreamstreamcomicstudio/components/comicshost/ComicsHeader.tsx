@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, Menu as MenuIcon, X } from 'lucide-react';
 import type { ComicsHeaderCurrent } from './hostRouting';
 import { cn } from '../../lib/utils';
+import { inAppWebView } from '../../services/appHost';
 import { ARROW_NUDGE, DENSITY, FOCUS_RING, OVERLAY, RADIUS_CONTROL, RADIUS_ROUND } from '../chat/studioDesign';
 import { AppearanceButton, AppearanceSegmented } from '../account/AppearanceControl';
 import { AccountMenu } from '../account/AccountMenu';
@@ -210,8 +211,9 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
     </>
   );
 
+  const inApp = inAppWebView();
   return (
-    <AppHeader ref={headerRef} brand={brand} nav={nav} actions={actions} className="comics-header">
+    <AppHeader ref={headerRef} brand={brand} nav={nav} actions={actions} className={cn('comics-header', inApp && 'comics-header-app')} innerClassName={inApp ? 'comics-shell-width' : undefined}>
       <div className="comics-shell-width pointer-events-none absolute inset-x-0 top-full flex justify-end expanded:hidden">
         <div id={menuId} hidden={!open} data-slot="comics-menu" className={cn(OVERLAY, 'comics-header-menu ds-scale-in pointer-events-auto mt-2 w-72 origin-top-right p-1')}>
           <ul className="flex flex-col">

@@ -1,3 +1,4 @@
+import { inAppWebView } from '../../services/appHost';
 import { API_KEYS_CHANGED } from '../../services/apiKeys';
 import type { ApiError } from '../../services/apiClient';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ds/Dialog';
@@ -200,6 +201,17 @@ function Workspace({ userId, onBack, framed, onHold }: Omit<ImageWorkspaceProps,
     if (active || holds) onHold?.(holds);
   }, [active, holds, onHold]);
   useEffect(() => () => onHold?.(false), [onHold]);
+  // Stream Studio and the other addresses are pages of their own, and closing the tab ends it too: a picture on its way
+  // would be lost, so the browser asks first. (The app has no such question to show.)
+  useEffect(() => {
+    if (!working || inAppWebView()) return;
+    const ask = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [working]);
   const workingSince = useRef(0);
   useEffect(() => {
     if (!working) workingSince.current = 0;

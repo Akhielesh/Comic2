@@ -30,14 +30,15 @@ aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left
 .comic-workspace-header-brand { margin-inline-end: 4px; }
 .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 8px; border-inline-start: 1px solid var(--ds-hairline); }
 /* On a phone every pixel goes to the title. */
-@media (max-width: 399px) { .comic-workspace-header { gap: 0; } .comic-workspace-header-brand { margin-inline-end: 0; } }
+@media (max-width: 399px) { :where(html:not([data-ds-app])) .comic-workspace-header { gap: 0; } :where(html:not([data-ds-app])) .comic-workspace-header-brand { margin-inline-end: 0; } }
 @media (max-width: 359px) {
   .comic-workspace-header { padding-left: calc(4px + var(--workspace-inset-left)); padding-right: calc(4px + var(--sa-right, 0px)); gap: 2px; }
   .comic-workspace-header .comic-workspace-header-brand { margin-inline: 0; }
   .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 4px; font-size: var(--ds-text-sm); }
-  /* The page's own name in full: the studio menu's arrow gives it the room (its button still says and shows it opens). */
-  .comic-workspace-header [data-slot='studio-switcher'] > svg { display: none; }
 }
+/* The page's own name in full: the studio menu's arrow gives it the room (its button still says and shows it opens). At
+   twice the text size the arrow is all there is of the button (StudioSwitcher.tsx), so it stays. */
+@media (max-width: 359px) and (min-width: 14.01em) { .comic-workspace-header [data-slot='studio-switcher'] > svg { display: none; } }
 /* Inside the iPhone app its own Close floats in the top corner (services/appChrome.ts): the header's controls start past
    it, and on a phone the lockup gives them its room. A docked column is at that corner instead, and starts below it. */
 html[data-ds-app] .comic-workspace-header { padding-left:calc(68px + var(--workspace-inset-left)); }

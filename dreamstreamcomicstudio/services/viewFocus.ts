@@ -2,6 +2,8 @@
 // the browser drops the focus on <body>: the next Tab starts from the top and nothing is announced. The new page's
 // heading takes it instead (or its main region while it has none), unless the page put the focus somewhere itself.
 
+import { inAppWebView } from './appHost';
+
 /** Frames to wait for a heading before the page's main region will do. */
 const TRIES = 60;
 /** How long a page may still swap the region that took the focus (its loading state) for the real one. */
@@ -13,7 +15,11 @@ const landing = (): HTMLElement | null => {
   const seen = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).find((el) => !el.closest(away)) ?? null;
   return seen('main h1') ?? seen('main') ?? seen('h1');
 };
-const lost = (): boolean => !document.activeElement || document.activeElement === document.body;
+/** Nowhere, or (on the web; the app keeps what it does) on a screen that is kept but not shown: Images while it draws. */
+const lost = (): boolean => {
+  const at = document.activeElement;
+  return !at || at === document.body || (!inAppWebView() && !!at.closest(away));
+};
 
 const take = (el: HTMLElement): void => {
   if (!el.hasAttribute('tabindex')) {

@@ -167,6 +167,7 @@ import type { ModelSourceId } from '../../services/modelSelection';
 import { listAllMcpServers, getMcpServersByIds, onMcpServersChanged } from '../../services/mcpServers';
 import { recordToolEvents } from '../../services/toolAnalytics';
 import { captureError, captureEvent } from '../../services/telemetry';
+import { inAppWebView } from '../../services/appHost';
 import type { McpServerConfig } from '../../apiTypes';
 import {
   branchSession,
@@ -2330,7 +2331,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     onNewProject: () => setProjectModal({ editing: null }),
     onEditProject: (project: ChatProject) => setProjectModal({ editing: project }),
     onDeleteProject: handleDeleteProject,
-    onEditMemory: handleEditMemory,
+    // Settings would open behind the drawer. (The app keeps what it has until its side asks: docs/ios/COORDINATION.md.)
+    onEditMemory: () => { handleEditMemory(); if (!inAppWebView()) closeOnMobile(); },
     onBack,
     onOpenSearch: () => { setPaletteOpen(true); closeOnMobile(); },
     onOpenLibrary: () => { setView('library'); closeOnMobile(); },

@@ -228,6 +228,7 @@ const findMyComics = () => screen.findByRole('button', { name: 'Account and sett
 const openComic = async (name: RegExp, id: string) => {
   fireEvent.click(screen.getAllByRole('link', { name })[0]);
   expect(await screen.findByText(`Studio open on ${id}`, undefined, SLOW)).toBeInTheDocument();
+  await waitFor(() => expect(search()).toBe(`?view=studio&id=${id}`)); // the address follows in an effect
 };
 
 // My comics and New comic are lazy: their code first, so no test waits for it on its own clock.
