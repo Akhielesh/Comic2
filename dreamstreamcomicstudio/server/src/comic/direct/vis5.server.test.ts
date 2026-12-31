@@ -336,7 +336,7 @@ describe('redraw_changes', () => {
     const { session, ctx } = await twoChanges();
     const turn = createDirectorTurn({ userText: 'redraw everything I changed' });
     const out = String(await redrawChangesTool(ctx, turn).execute({}));
-    expect(out).toMatch(/^2 changes waiting · page 1: panel 1 on page 1 .* · ≈ \$.*; panel 2 on page 1 .* Nothing started/);
+    expect(out).toMatch(/^Page 1 changed: panel 1 on page 1 .* · ≈ \$.*; panel 2 on page 1 .* Nothing started/);
     expect(turn.nextSteps).toEqual([{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
     expect(session.doc.gate).toBeNull();
     await ctx.settled();

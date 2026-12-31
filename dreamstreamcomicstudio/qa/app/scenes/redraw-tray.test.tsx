@@ -22,7 +22,7 @@ describe('QA scene redraw-tray', () => {
   it('one change waiting, with its light filter', () => {
     at('');
     render(<scene.Scene />);
-    expect(screen.getByTestId('tray-line').textContent).toBe('2 changes waiting · page 1');
+    expect(screen.getByTestId('tray-line').textContent).toBe('Page 1 changed');
     expect(screen.getByTestId('tray-redraw').textContent).toMatch(/^Redraw in this light for real/);
   });
 

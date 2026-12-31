@@ -66,7 +66,7 @@ export interface LayoutModeProps {
    * page re-fits above it and the bar never covers the panel or its handles; 0 when it is not docked.
    */
   onDockHeight?(px: number): void;
-  /** VIS-4: the big-picture variant's "Pick a look" (the Layout sheet's three big cards) instead of drawing. */
+  /** VIS-4: the big-picture variant's "Move the panels" (the Layout sheet's three big cards) instead of drawing. */
   onOpenLayouts?(): void;
 }
 
@@ -259,7 +259,7 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
         {kids ? (
           onOpenLayouts && (
             <GhostButton size="sm" className="self-start coarse:min-h-11" disabled={!!waiting} onClick={onOpenLayouts} data-testid="layout-pick-look">
-              Pick a look
+              Move the panels
             </GhostButton>
           )
         ) : (

@@ -1,7 +1,7 @@
 // VIS-2: the Redraw tray, light filters and the undo of what the server commits for the person (synthetic comic only).
 
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, emptyRender, pageSpecHash, type Character, type ComicDoc, type Page } from '../doc';
+import { createEmptyDoc, emptyRender, isPageStale, pageSpecHash, type Character, type ComicDoc, type Page } from '../doc';
 import { applyOps, CLIENT_PATCHABLE_OPS, type DocOp } from '../ops';
 import { partsOf } from '../parts';
 import { staleReasons } from '../anchors';
@@ -11,7 +11,9 @@ import { inverseOps, undoOfCommit, PAID_TAKE_UNDO_NOTE } from '../undo';
 import { directEdit, type DirectChange } from './ops';
 import { LIGHT_FILTERS, isLightLayer, lightFilterOps, lightLandedOps, lightLayersOn } from './light';
 import { MOODS } from './vocab';
-import { itemAction, itemWhy, keepOldDrawingOps, panelJobUsd, redrawTray, trayApproveReason, trayLine, trayRunPlan, type RevertEntry } from './tray';
+import { boardTray, changedLine, changedPagesLabel, changedPagesOffer, itemAction, itemWhy, keepOldDrawingOps, panelJobUsd, redrawTray, trayApproveReason, trayLine, trayRunPlan, type RevertEntry } from './tray';
+import { everyPageHasPicture } from './pictured';
+import type { PriceBook } from '../modelLock';
 import { DIRECTED_CHECK_EXTRA_USD } from '../models';
 
 const person = (id: string, name: string): Character => ({ id, name, tier: 'lead', look: { summary: `${name}, a test person.` }, refs: [], sheet: emptyRender() });
@@ -80,7 +82,7 @@ describe('redrawTray (VIS-2)', () => {
     expect(item.usd).toBe(quote);
     expect(item.action.quotedUsd).toBe(quote);
     expect(tray.usd).toBe(quote);
-    expect(trayLine(tray)).toBe('3 changes waiting · page 1');
+    expect(trayLine(tray)).toBe('Page 1 changed');
   });
 
   it('three changed panels become one page job only when the page is cheaper', () => {
@@ -150,7 +152,8 @@ describe('redrawTray (VIS-2)', () => {
     doc = pick(doc, 'pg_1', 'pn_1_1', [{ kind: 'shot', shot: 'wide' }]);
     doc = pick(doc, 'pg_3', 'pn_3_4', [{ kind: 'mood', mood: 'fog' }]);
     const tray = redrawTray(doc, o);
-    expect(trayLine(tray)).toBe('2 changes waiting · pages 1 and 3');
+    expect(trayLine(tray)).toBe('Pages 1 and 3 changed');
+    expect(trayLine(tray, 3)).toBe('Pages 1 and 3 changed');
     expect(redrawTray(doc, { ...o, pageIds: ['pg_3'] }).items.map((i) => i.pageId)).toEqual(['pg_3']);
   });
 
@@ -165,6 +168,145 @@ describe('redrawTray (VIS-2)', () => {
     const tray = redrawTray(landed, o);
     expect(tray.items.map((i) => i.id)).toEqual(['pg_1:pn_1_4']);
     expect(tray.items[0].reasons).toEqual(['Panel 4: the mood']);
+  });
+});
+
+describe('the board: one job for the changed pages', () => {
+  /** Ada wears something else: every panel of every page has her. */
+  const newClothes = (doc: ComicDoc): ComicDoc => ({ ...doc, cast: doc.cast.map((c) => (c.id === 'c_a' ? { ...c, look: { ...c.look, summary: 'Ada in a long red coat.' } } : c)) });
+  /** Another look: no panel changed, every page is out of date. */
+  const newLook = (doc: ComicDoc): ComicDoc => ({ ...doc, style: { ...doc.style, spec: 'Loose ink lines on warm paper.' } });
+  const onPage = (doc: ComicDoc, n: number, patch: (p: Page) => Page): ComicDoc => ({ ...doc, pages: doc.pages.map((p) => (p.n === n ? patch(p) : p)) });
+  const withRender = (doc: ComicDoc, n: number, render: Partial<Page['render']>): ComicDoc => onPage(doc, n, (p) => ({ ...p, render: { ...p.render, ...render } }));
+  /** "Draw all pages", as the board and the server quote it. */
+  const quoteOf = (doc: ComicDoc, byok: boolean, prices?: PriceBook) =>
+    quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {}, ...(prices ? { prices } : {}) });
+  /** Every panel far too full of words for its size: the plan check holds the page back. */
+  const overfull = (page: Page): Page => ({
+    ...page,
+    layout: 'Row 1: four small panels.',
+    panels: page.panels.map((p) => ({ ...p, size: 'small', lines: [{ id: `ln_${p.id}`, kind: 'speech', speakerId: 'c_a', text: Array.from({ length: 60 }, () => 'something').join(' ') }] }))
+  });
+
+  it.each([true, false])('twelve changed pages are one action at the price of one run (own key: %s)', (byok) => {
+    const doc = newClothes(drawnDoc(12));
+    const offer = changedPagesOffer(doc, { byok })!;
+    const quote = quoteOf(doc, byok);
+    expect(offer).toMatchObject({ usd: quote.usd, action: { type: 'render_pages', quotedUsd: quote.usd }, sheets: quote.sheetIds.length });
+    // Nothing else in the action: the server draws what is out of date, never a chosen list and never the cover.
+    expect(Object.keys(offer.action).sort()).toEqual(['quotedUsd', 'type']);
+    expect(offer.pageNs).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(offer.pageIds).toEqual(quote.pageIds);
+    expect(changedPagesLabel(offer)).toBe('Redraw the changed pages');
+    expect(changedLine(offer.changedNs, doc.pages.length)).toBe('12 pages changed');
+    // Page by page the shared character picture is counted twelve times: that sum is never the price of the run.
+    expect(boardTray(doc, { byok }).usd).toBeGreaterThan(offer.usd);
+  });
+
+  it('it is priced from the person’s own price book', () => {
+    const prices: PriceBook = { unit: () => ({ usd: 0.4, basis: 'observed' }), qcUsd: 0.01 };
+    const doc = newClothes(drawnDoc(3));
+    const offer = changedPagesOffer(doc, { byok: true, prices })!;
+    expect(offer.usd).toBe(quoteOf(doc, true, prices).usd);
+    expect(offer.usd).not.toBe(changedPagesOffer(doc, o)!.usd);
+  });
+
+  it('another look puts every page out of date with nothing to name: the board still lists and sells them', () => {
+    const doc = newLook(drawnDoc(3));
+    // The tray the page editor and the Director read stays as it is.
+    expect(redrawTray(doc, o).items).toEqual([]);
+    const tray = boardTray(doc, o);
+    expect(tray.items.map((i) => [i.id, i.kind, i.why, i.action.type])).toEqual([1, 2, 3].map((n) => [`pg_${n}:page`, 'page', 'page', 'render_pages']));
+    expect(tray.pageNs).toEqual([1, 2, 3]);
+    expect(trayLine(tray, 3)).toBe('3 pages changed');
+    expect(changedPagesOffer(doc, o)).toMatchObject({ usd: quoteOf(doc, true).usd, pageNs: [1, 2, 3] });
+  });
+
+  it('one changed page, and panels that can be drawn on their own, keep their own smaller jobs', () => {
+    const one = newLook(drawnDoc(1));
+    expect(boardTray(one, o).items).toHaveLength(1);
+    expect(changedPagesOffer(one, o)).toBeNull();
+    let panels = pick(drawnDoc(3), 'pg_1', 'pn_1_1', [{ kind: 'shot', shot: 'wide' }]);
+    panels = pick(panels, 'pg_3', 'pn_3_4', [{ kind: 'mood', mood: 'fog' }]);
+    expect(boardTray(panels, o)).toEqual(redrawTray(panels, o));
+    expect(changedPagesOffer(panels, o)).toBeNull();
+    // Mixed: two whole pages and one panel.
+    let mixed = pick(drawnDoc(3), 'pg_3', 'pn_3_4', [{ kind: 'mood', mood: 'fog' }]);
+    for (const n of [1, 2]) mixed = onPage(mixed, n, (p) => ({ ...p, layout: 'One wide panel over three.' }));
+    expect(boardTray(mixed, o).items.map((i) => i.kind)).toEqual(['page', 'page', 'panel']);
+    expect(changedPagesOffer(mixed, o)).toBeNull();
+  });
+
+  it('a page that is being drawn is left out, and one whose last drawing failed comes along, counted', () => {
+    const doc = newClothes(drawnDoc(4));
+    const busy = withRender(doc, 2, { status: 'rendering' });
+    const without = changedPagesOffer(busy, o)!;
+    expect(without.pageNs).toEqual([1, 3, 4]);
+    expect(without.usd).toBe(quoteOf(busy, true).usd);
+    expect(changedPagesLabel(without)).toBe('Redraw the changed pages');
+    const failed = withRender(doc, 2, { status: 'failed', error: 'It did not work.' });
+    const along = changedPagesOffer(failed, o)!;
+    expect(along).toMatchObject({ pageNs: [1, 2, 3, 4], changedNs: [1, 3, 4], againNs: [2], usd: quoteOf(failed, true).usd });
+    expect(changedPagesLabel(along)).toBe('Redraw 4 pages');
+    expect(trayLine(boardTray(failed, o), 4, along.againNs)).toBe('Pages 1, 3 and 4 changed · page 2 to try again');
+    // One changed and one that failed are two pages: still one job.
+    const pair = withRender(newLook(drawnDoc(2)), 2, { status: 'failed', error: 'It did not work.' });
+    expect(changedPagesOffer(pair, o)).toMatchObject({ pageNs: [1, 2], changedNs: [1], againNs: [2], usd: quoteOf(pair, true).usd });
+  });
+
+  it('a page whose words do not fit is held back, and the button says how many it draws', () => {
+    const doc = onPage(newClothes(drawnDoc(4)), 4, overfull);
+    const quote = quoteOf(doc, true);
+    expect(quote.heldBackIds).toEqual(['pg_4']);
+    const offer = changedPagesOffer(doc, o)!;
+    expect(offer).toMatchObject({ pageNs: [1, 2, 3], changedNs: [1, 2, 3, 4], usd: quote.usd });
+    expect(changedPagesLabel(offer)).toBe('Redraw 3 pages');
+  });
+
+  it('while a page has no picture yet, the drawing of the rest is the one offer', () => {
+    const doc = withRender(newClothes(drawnDoc(4)), 4, { status: 'none', asset: undefined, parts: undefined, specHash: undefined });
+    expect(everyPageHasPicture(doc)).toBe(false);
+    expect(changedPagesOffer(doc, o)).toBeNull();
+    // An empty page has nothing to draw, and does not stand in the way.
+    const blank = onPage(doc, 4, (p) => ({ ...p, panels: [] }));
+    expect(everyPageHasPicture(blank)).toBe(true);
+    expect(changedPagesOffer(blank, o)?.pageNs).toEqual([1, 2, 3]);
+    expect(everyPageHasPicture({ pages: [] })).toBe(false);
+  });
+
+  it('pinned spots are no change of the plan: alone they never make the one job, and they never stand in its way', () => {
+    const pinned = (doc: ComicDoc, n: number): ComicDoc =>
+      onPage(doc, n, (p) => ({ ...p, pins: [{ id: `pin_${n}`, x: 0.2, y: 0.2, text: 'make the hat red', at: 1 }] }));
+    const only = pinned(pinned(drawnDoc(3), 1), 3);
+    const tray = boardTray(only, o);
+    expect(tray.items.every((i) => i.pinsOnly)).toBe(true);
+    expect(trayLine(tray, 3)).toBe('2 spots to fix on pages 1 and 3');
+    expect(changedPagesOffer(only, o)).toBeNull();
+    // The pin on a page that is drawn again whole waits for its new picture.
+    const both = newLook(only);
+    expect(boardTray(both, o).items.map((i) => [i.id, i.pinsWait])).toEqual([['pg_1:page', 1], ['pg_2:page', undefined], ['pg_3:page', 1]]);
+    expect(changedPagesOffer(both, o)?.pageNs).toEqual([1, 2, 3]);
+  });
+
+  it('a cover the person went back to is never in it, nor any other', () => {
+    const base = newLook(drawnDoc(2));
+    const doc: ComicDoc = { ...base, cover: { ...base.cover, render: { ...emptyRender(), status: 'ready', asset: { path: 'test/cover-old.png', source: 'generated', at: 1 }, specHash: 'older', kept: true } } };
+    const offer = changedPagesOffer(doc, o)!;
+    expect(offer.action).not.toHaveProperty('includeCover');
+    expect(offer.usd).toBe(quoteOf(base, true).usd);
+  });
+
+  it('the line counts pages: numbers only while some of them did not change', () => {
+    expect(changedLine([4], 12)).toBe('Page 4 changed');
+    expect(changedLine([1], 1)).toBe('Page 1 changed');
+    expect(changedLine([3, 5], 12)).toBe('Pages 3 and 5 changed');
+    expect(changedLine([1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12], 12)).toBe('Pages 1 to 6 and 8 to 12 changed');
+    expect(changedLine([1, 2, 3], 3)).toBe('3 pages changed');
+    // Three changes to one page are one page.
+    const doc = pick(drawnDoc(2), 'pg_1', 'pn_1_2', [{ kind: 'shot', shot: 'close_up' }, { kind: 'mood', mood: 'night' }, { kind: 'face', castId: 'c_a', face: 'laughing' }]);
+    expect(redrawTray(doc, o).changes).toBe(3);
+    expect(trayLine(redrawTray(doc, o), 2)).toBe('Page 1 changed');
+    expect(isPageStale(doc, doc.pages[1])).toBe(false);
   });
 });
 

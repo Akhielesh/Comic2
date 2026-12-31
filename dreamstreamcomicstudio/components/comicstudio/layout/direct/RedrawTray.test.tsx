@@ -3,17 +3,20 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import { applyOps } from '../../../../shared/comic/ops';
 import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops';
 import { redrawTray, type RevertEntry } from '../../../../shared/comic/direct/tray';
+import { quoteRenderPages } from '../../../../shared/comic/plan';
+import { formatUsd } from '../../../../shared/comic/models';
 import { trayMayShow } from '../../../../shared/comic/direct/trayGate';
 import { resetUsageStatus, showUsagePrices } from '../../conversation/testing/fixtures';
 import { makeStudio } from '../../board/__fixtures__/sampleDoc';
 import type { StudioActOutcome, StudioController } from '../../types';
 import { __resetPanelFixRuns } from '../panelFixModel';
 import { directDemoDoc } from './DirectGallery';
-import { redrawDemoDoc, RedrawGallery } from './RedrawGallery';
+import { changedBookDemoDoc, redrawDemoDoc, RedrawGallery } from './RedrawGallery';
 import { lostJobState, RedrawTray, stopWords } from './RedrawTray';
 import { partsOf } from '../../../../shared/comic/parts';
 import { BeforeAfter } from './BeforeAfter';
@@ -63,7 +66,7 @@ describe('RedrawTray', () => {
     const doc = directDemoDoc('changed');
     const act = vi.fn(async () => OK);
     mount(doc, { act });
-    expect(screen.getByTestId('tray-line').textContent).toBe('2 changes waiting · page 1');
+    expect(screen.getByTestId('tray-line').textContent).toBe('Page 1 changed');
     const item = screen.getByTestId('tray-item');
     expect(item.textContent).toContain('Panel 2: the shot, the mood');
     const button = within(item).getByTestId('tray-redraw');
@@ -264,10 +267,177 @@ describe('RedrawTray', () => {
 
   it('the gallery shows every state', () => {
     render(<RedrawGallery />);
-    for (const id of ['one', 'many', 'drawing', 'take', 'kids', 'question', 'chat-change']) expect(screen.getByTestId(`redraw-gallery-${id}`)).toBeTruthy();
+    for (const id of ['one', 'many', 'book', 'drawing', 'take', 'kids', 'question', 'chat-change']) expect(screen.getByTestId(`redraw-gallery-${id}`)).toBeTruthy();
     // VIS-5: the chat's Change card for the landed take, live (Before/After, Keep, Back · Free, Try another).
     expect(within(screen.getByTestId('redraw-gallery-chat-change')).getByTestId('chat-change-card').getAttribute('data-state')).toBe('live');
     expect(within(screen.getByTestId('redraw-gallery-drawing')).getByTestId('tray-line').textContent).toContain('is being drawn');
+  });
+});
+
+describe('RedrawTray on the board: one offer for the changed pages', () => {
+  const quoteOf = (doc: ComicDoc, byok: boolean) => quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {} });
+  const board = (doc: ComicDoc, overrides: Partial<StudioController> = {}, props: Partial<React.ComponentProps<typeof RedrawTray>> = {}) => {
+    const studio = makeStudio(doc, { caps: { ...DEFAULT_CAPS, byok: true }, ...overrides });
+    const tree = (d: ComicDoc, more: Partial<React.ComponentProps<typeof RedrawTray>> = {}) => <RedrawTray studio={studio} doc={d} byok {...props} {...more} />;
+    return { studio, tree, view: render(tree(doc)) };
+  };
+  const text = () => screen.getByTestId('redraw-tray').textContent ?? '';
+
+  it('one line, one button, one price: the tap sends one action with the price it showed', async () => {
+    const doc = changedBookDemoDoc(12);
+    const act = vi.fn(async (): Promise<StudioActOutcome> => ({ ...OK, gated: true }));
+    board(doc, { act });
+    const quote = quoteOf(doc, true);
+    expect(quote.pageIds).toHaveLength(12);
+    expect(screen.getByTestId('tray-line').textContent).toBe('12 pages changed');
+    const button = screen.getByTestId('tray-offer');
+    expect(button.textContent).toBe(`Redraw the changed pages · ≈ ${formatUsd(quote.usd)}`);
+    expect(text().match(/\$/g)).toHaveLength(1);
+    // The words wrap on a narrow screen: the whole name and its price stay readable.
+    expect(button.className).toContain('whitespace-normal');
+    fireEvent.click(button);
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    expect(act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: quote.usd });
+    // The server's approval is the one that asks: the tray adds no Approve and no second line about it.
+    expect(screen.queryByTestId('tray-approve')).toBeNull();
+    expect(screen.getByTestId('tray-status').textContent).toBe('');
+  });
+
+  it('on the allowance the same button reads a share of the usage, and binds the price of who pays', async () => {
+    showUsagePrices(1.2);
+    const doc = changedBookDemoDoc(12);
+    const act = vi.fn(async () => OK);
+    board(doc, { act, caps: { ...makeStudio().caps, usage: { governed: true, pctLeft: 90, exhausted: false, pctPerStandardPage: 1.2 } } as StudioController['caps'] }, { byok: false });
+    expect(screen.getByTestId('tray-offer').textContent).toMatch(/^Redraw the changed pages · ≈\s?\d+(\.\d+)?% of your usage$/);
+    expect(text()).not.toMatch(/\$|¢/);
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: quoteOf(doc, false).usd }));
+    expect(quoteOf(doc, false).usd).toBeGreaterThan(quoteOf(doc, true).usd);
+  });
+
+  it('a young creator still approves it first, once: the tap alone starts nothing', async () => {
+    showUsagePrices(1.2);
+    const doc = changedBookDemoDoc(4);
+    const act = vi.fn(async () => OK);
+    const caps = { ...DEFAULT_CAPS, youngCreator: true, usage: { governed: true, pctLeft: 90, exhausted: false, pctPerStandardPage: 1.2 } } as StudioController['caps'];
+    const { view, tree } = board(doc, { act, caps }, { byok: false });
+    const price = screen.getByTestId('tray-offer').textContent!.split(' · ')[1];
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    expect(act).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tray-line').textContent).toBe('Draw these 4 pages again?');
+    // One price still: the Approve took the place of the button, and has the focus.
+    expect(screen.queryByTestId('tray-offer')).toBeNull();
+    const approve = screen.getByTestId('tray-offer-approve-go');
+    expect(approve.textContent).toBe(`Approve · ${price}`);
+    expect(approve).toHaveFocus();
+    expect(text()).not.toMatch(/\$|¢/);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(act).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tray-offer')).toHaveFocus();
+    // Another page in it, or another price, is another question.
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    view.rerender(tree({ ...changedBookDemoDoc(5), id: doc.id }));
+    expect(screen.queryByTestId('tray-offer-approve')).toBeNull();
+    view.rerender(tree(doc));
+    expect(screen.queryByTestId('tray-offer-approve')).toBeNull();
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    fireEvent.click(screen.getByTestId('tray-offer-approve-go'));
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    expect(act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: quoteOf(doc, false).usd });
+  });
+
+  it('One at a time opens every page with its own price, and no sum of them', () => {
+    board(changedBookDemoDoc(6));
+    const each = screen.getByTestId('tray-each');
+    expect(each).toHaveTextContent('One at a time');
+    expect(each).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryAllByTestId('tray-item')).toHaveLength(0);
+    fireEvent.click(each);
+    expect(screen.getByTestId('tray-each')).toHaveAttribute('aria-expanded', 'true');
+    const rows = screen.getAllByTestId('tray-item');
+    expect(rows).toHaveLength(6);
+    for (const row of rows) expect(within(row).getByTestId('tray-redraw').textContent).toMatch(/\$\d/);
+    expect(screen.queryByTestId('tray-redraw-all')).toBeNull();
+    expect(screen.queryByTestId('tray-quick')).toBeNull();
+  });
+
+  it('a refusal says why, once, and the button stays', async () => {
+    const act = vi.fn(async (): Promise<StudioActOutcome> => ({ ok: false, aborted: false, retryable: false, gated: false, code: 'BILLING_DENIED', error: 'Not enough credit.' }));
+    board(changedBookDemoDoc(4), { act });
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    await waitFor(() => expect(screen.getByTestId('tray-status').textContent).toBe('Not enough left for this redraw. The chat says how to go on.'));
+    expect(screen.getByTestId('tray-offer')).toBeInTheDocument();
+  });
+
+  it('offline it waits, and says so', () => {
+    const spy = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    const { studio } = board(changedBookDemoDoc(4));
+    expect(screen.getByTestId('tray-offer')).toBeDisabled();
+    expect(screen.getByTestId('tray-status').textContent).toContain('You’re offline');
+    expect(studio.act).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('while they are being drawn the bar is gone: the chat counts, the cards show it', () => {
+    const doc = changedBookDemoDoc(4);
+    const { view, tree } = board(doc);
+    const at = (status: 'queued' | 'rendering' | 'ready', from = 0) => ({ ...doc, pages: doc.pages.map((p, i) => ({ ...p, render: { ...p.render, status: i < from ? ('ready' as const) : status } })) });
+    view.rerender(tree(at('queued')));
+    expect(screen.queryByTestId('redraw-tray')).toBeNull();
+    // Down to the last page it is still that same run.
+    view.rerender(tree(at('rendering', 3)));
+    expect(screen.queryByTestId('redraw-tray')).toBeNull();
+    view.rerender(tree(at('ready')));
+    expect(screen.queryByTestId('redraw-tray')).toBeNull();
+  });
+
+  it('held (the Book card, its run or an open approval): nothing is for sale here, and it comes back after', () => {
+    const doc = changedBookDemoDoc(4);
+    const { view, tree } = board(doc, {}, { held: true });
+    expect(screen.queryByTestId('redraw-tray')).toBeNull();
+    view.rerender(tree(doc, { held: false }));
+    expect(screen.getByTestId('tray-offer')).toBeInTheDocument();
+  });
+
+  it('held while its own run is on the way: only how it goes, with no price', async () => {
+    let release: (() => void) | null = null;
+    const act = vi.fn(() => new Promise<StudioActOutcome>((resolve) => (release = () => resolve(OK))));
+    const doc = redrawDemoDoc('many');
+    const { view, tree } = board(doc, { act }, { defaultOpen: true });
+    fireEvent.click(screen.getByTestId('tray-redraw-all'));
+    fireEvent.click(screen.getByTestId('tray-approve-go'));
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    view.rerender(tree(doc, { held: true }));
+    expect(screen.getByTestId('redraw-tray')).toHaveAttribute('data-state', 'held');
+    expect(text()).toBe('Redrawing 1 of 2…');
+    await act_(() => release!());
+  });
+
+  it('only panels changed: the board still sells just those panels, never their pages', () => {
+    const doc = redrawDemoDoc('many');
+    board(doc);
+    expect(screen.queryByTestId('tray-offer')).toBeNull();
+    expect(screen.getByTestId('tray-quick').textContent).toContain(formatUsd(redrawTray(doc, { byok: true }).usd));
+  });
+
+  it('while a page has no picture yet, the header sells the drawing: the bar lists what changed and names no price', () => {
+    const doc = changedBookDemoDoc(4);
+    doc.pages[3] = { ...doc.pages[3], render: { status: 'none', history: [] } };
+    board(doc);
+    expect(screen.getByTestId('tray-line').textContent).toBe('Pages 1 to 3 changed');
+    expect(screen.queryByTestId('tray-offer')).toBeNull();
+    expect(text()).not.toMatch(/\$/);
+  });
+
+  it('the page editor never sells the other pages', () => {
+    const base = redrawDemoDoc('one');
+    const others = changedBookDemoDoc(5).pages.slice(1);
+    const doc = { ...base, pages: [base.pages[0], ...others] };
+    board(doc, {}, { pageIds: [base.pages[0].id], defaultOpen: true });
+    expect(screen.queryByTestId('tray-offer')).toBeNull();
+    expect(screen.queryByTestId('tray-each')).toBeNull();
+    expect(screen.getByTestId('tray-line').textContent).toBe('Page 1 changed');
+    expect(screen.getAllByTestId('tray-item')).toHaveLength(1);
   });
 });
 
