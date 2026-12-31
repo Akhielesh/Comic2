@@ -146,6 +146,22 @@ describe('seedNextIssue', () => {
     expect([grown.settings.rating, grown.settings.voice]).toEqual(['PG-13', undefined]);
   });
 
+  it('the name a young person signed with stays with that comic; a grown-up’s goes on to the next issue', () => {
+    const signed = (over: Partial<ComicDoc>): ComicDoc => ({
+      ...issueOne(),
+      book: { ...issueOne().book!, author: 'Mina Vale', credits: ['Story by Mina Vale', 'Thanks to mina vale’s cat', 'Made on a rainy week'] },
+      reader: { ...(issueOne().reader as object), credits: 'Story by Mina Vale' } as never,
+      ...over
+    });
+    const next = (doc: ComicDoc) => seedNextIssue(doc, { id: 'issue-2', n: 2, seriesTitle: 'Moon Pirates', now: 5 });
+    const young = next(signed({ conversation: [{ id: 'm1', role: 'user', text: "I'm 8 and I love the moon", at: 1 }] }));
+    expect(JSON.stringify(young).toLowerCase()).not.toContain('mina vale');
+    expect(young.book?.credits).toEqual(['Made on a rainy week']);
+    const grown = next(signed({}));
+    expect(grown.book).toMatchObject({ author: 'Mina Vale', credits: ['Story by Mina Vale', 'Thanks to mina vale’s cat', 'Made on a rainy week'] });
+    expect(grown.reader?.credits).toBe('Story by Mina Vale');
+  });
+
   it('the greeting’s verb follows the names it shows', () => {
     const cast = [
       { name: 'Tilly', tier: 'lead' as const },

@@ -11,6 +11,9 @@ they never load a full comic to say it.
 
 ## 1. The stages and their order
 
+**On the screen they read Story, Look, Pages, Draw, Publish.** Style and Plan below are the names the code and the saved
+summary keep (the iPhone app reads them), never words a person sees.
+
 **Story → Style → Plan → Draw → Publish.** The look comes before the plan because that is the real flow:
 
 - the Director's rule is "idea → style → plan_pages → pages → cover" (`server/src/comic/director.ts`, rule 4);
@@ -52,7 +55,7 @@ comic button) never count a picture the content check withheld.
 | Stage | Status word | Progress | Next step (place) |
 | --- | --- | --- | --- |
 | Story | Story | No story yet (true whatever else is done: a look picked first, a cast) | Tell the Director your idea (composer) |
-| Style | Style | Not chosen yet · N looks to compare | Choose a look · Pick a look (Style tab) |
+| Style | Style | Not chosen yet · N looks to compare | Choose a look · Pick a look (Look tab) |
 | Plan | Planning | No pages planned yet · P of N pages planned · N pages planned | Plan the pages · Plan the rest · Review the plan (Pages tab) |
 | Draw | Drawing | C of N pages drawn (· K out of date · R redrawing · F redraw failed) | Watch the pages draw · Review N withheld pages · Review N failed pages · Review N failed redraws · Draw the pages · Draw the rest (Pages tab) |
 | Publish | Ready to publish | All N pages drawn, or C of N pages drawn · K out of date · R redrawing · F redraw failed | Watch the pages draw while a redraw runs, Review N failed redraws after one failed (Pages tab), else Read and publish (Read tab) |
@@ -62,7 +65,9 @@ comic button) never count a picture the content check withheld.
 What waits on the person comes before the stage's own step, at any stage, without moving the stage (the one exception
 is a look choice, which reopens Style, §2), in this order:
 
-1. an open approval: "Review the estimate" (the approval card in the conversation);
+1. an open approval: "Check the price" (the approval card in the conversation), or the book on offer: "See your book"
+   (its card; "Pick a look" while drawn looks wait to be compared, since the card waits for them too). While the pages
+   are being written, in the open studio, the book on offer gives way to 2;
 2. the Director planning a draft: "Follow the Director", progress "The Director is planning" (the draft's control in the
    conversation). It is never "Pick a look" then: picking a look while the writer runs changes the style the plan is
    written for, and the draft throws that plan away (`directorDraft.ts` `assertPlanUnchanged`);
@@ -76,17 +81,19 @@ is a look choice, which reopens Style, §2), in this order:
    "Draft the whole comic for you?" offer, a publish confirm, a model-outage choice): "Answer the Director" (the message
    box, under the question); the page plan waiting for its OK:
    "Review the plan" (Pages tab); a look to pick: "Pick a look" with drawn looks, "Choose a look" for a suggestion of
-   free presets (Style tab). So the strip, "This comic" in the side panel, its Your comics row and My comics' card name
+   free presets (Look tab). So the strip, "This comic" in the side panel, its Your comics row and My comics' card name
    one step: a drafted look with two looks drawn to compare reads "Style · 2 looks to compare · Next: pick a look"
    everywhere, never "Next: plan the pages" beside a panel row that says "Choose a look".
 
-A plan of work (`docs/features/live-agent.md` § Plan of work) is an approval too: offered, it reads "Review the plan of
-work" right after an open estimate. Between "Answer the Director" and the page plan come two more steps:
+The comic's one offer (the Book card, `docs/features/simple-creation.md` § One offer) is an approval too: it reads "See
+your book" right after an open price. It counts only while something is left to draw (`bookOfferStands`,
+`shared/comic/finish.ts`): an offer nobody answered on a comic whose pages were all drawn another way never holds the
+strip, Needs you or the finish. Between "Answer the Director" and the page plan come two more steps:
 - **A drawing run stopped for credit** (`top_up`), in the stop's payer's words (`creditStepLabel`; the payer rides on the
   stage facts as `payer`, read from the live credit card): "Top up or switch key" only on an own key, "See how to keep
   drawing" on DreamStream's allowance (and in lists, which do not know a stated age), "Ask a grown-up for more" for a
   young creator in the studio (`StageOptions.young`, never stored).
-- **A paused plan of work** (`resume_work_plan`): "Resume the plan of work", place `approval` (the paused card, with
+- **A paused plan of work** (`resume_work_plan`): "Resume your comic", place `approval` (the paused card, with
   Resume and End plan). It is not Needs you in lists (`attention.ts`: the person paused it, or a restart did, and
   nothing is asked of them), but the studio's step goes to its card, never to a tab whose Draw would spend outside it.
 
@@ -112,7 +119,7 @@ bench (place `bench`: the strip, the stage map, the side panel and My comics, wh
 
 Its storyboard waiting is `needsYouOf`'s page plan (a live `handmade_plan` card, until its drawing is offered), so it
 counts as Needs you everywhere and reads "Review the storyboard" on the bench, never "Review the plan" on the Pages tab
-(whose "Approve & render all" is not how a handmade book draws). Never "Tell the Director your idea": its story is the
+(whose "Approve and draw all" is not how a handmade book draws). Never "Tell the Director your idea": its story is the
 child's own words. The chat's offer of the storyboard ("Make the storyboard from your book?") is a question only while
 the storyboard can be made (`shared/comic/handmade/planBlock.ts storyboardBlock`, the rule the server's claim reads):
 once the words changed after Confirm, or none are left, its card offers nothing and the bench's step leads.
@@ -165,23 +172,35 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
 
 ## 5. The studio strip (`components/comicstudio/stage/StageStrip.tsx`)
 
-- Mounted by `ComicStudioShell`. `StudioHeader` is unchanged. From 768 px (and on any split or foldable) it is a row
+- Mounted by `ComicStudioShell`. From 768 px (and on any split or foldable) it is a row
   under the header and its banners, before the workspace. **On a phone** it is the first thing in the board's scrolling
   panel (`BoardPane` `lead`; not in Read, where the reader owns the scroll), so it adds no fixed chrome: the
   conversation keeps its room (its activity line already reports drawing), and the row scrolls away with the work.
-- It is the studio's one status row. Where it is one row (from 768 px, not on a dual-screen fold) an open approval stands
-  in it, in place of the status and the next step (the board's own `GateBanner`, so its price, its budget warning and its
-  double-approve guards are the same), and from 1280 px the Pages tab puts its tools there too. The first page then starts
+- **A phone's next step is under the comic's name**, in the chat as on the board: "Next: pick a look", a button of its own
+  in the header's second line (`comic-studio.md` § Phone header). It adds no row, and a tap goes where the strip's own
+  button goes. On the tab it names already, the tap takes the board back to its top, so it is never silent.
+  The line is short enough to be read whole at 360 px (`stageMarks.tsx` `phoneStep`): a long step has shorter words
+  there ("Next: your idea"), the same step and the same place.
+- **While the pages are being written** (the studio's live word, `StageOptions.planning`) nothing waits for a yes: strip
+  and header read "Writing your pages", the dock shows the live line, and an open price still comes first. While looks are
+  out to compare, a book on offer waits for them, and the step is "Pick a look".
+- It is the studio's one status row. **One place to say yes:** with the chat on screen, the card in the chat holds the
+  price and the Approve, and the strip only points at it: "Waiting for your yes in the chat" (an open approval or a plan
+  of work; a tap brings the card into view). The board beside the chat does not repeat it either. With the chat hidden,
+  an open approval stands in the strip where it is one row (from 768 px, not on a dual-screen fold), in place of the
+  status and the next step (the board's own `GateBanner`, so its price, its budget warning and its double-approve guards
+  are the same); on a phone's board, and in a compact strip, it is the board's own line above the pages. From 1280 px the
+  Pages tab puts its tools in the strip too. The first page then starts
   at most 112 px from the top at 1440 x 900 (`tests/e2e/studio.layout.spec.ts`).
 - One next step in that row. The Pages tab's draw-all stands for a step that is worked on that tab, and "Next: …" steps
-  aside for it. A step worked anywhere else (a plan of work, a question, a top-up) always shows, with the draw-all quiet
-  beside it; while an approval or a plan of work is open, or the Director is planning, there is no draw-all or "Approve
-  plan only" in the row at all. Without the row (a phone, a tablet) the Pages tab says "The plan of work draws these
-  pages" in place of its draw-all.
+  aside for it. A step worked anywhere else (the Book card, a question, a top-up) always shows, with the draw-all quiet
+  beside it; while an approval or the comic's offer is open, or the Director is planning, there is no draw-all or "Approve
+  plan only" in the row at all. Without the row (a phone, a tablet) the Pages tab says "Your Book card has the price.
+  Approve it in the chat." in place of its draw-all, with "See your book" beside it.
 - A `nav` named "Comic stages" with an ordered list of five buttons. Ink only: the current stage is the heavier ink
   (`aria-current="step"`), a done stage gets a check (its name ends ", done"), the rest are muted. No hue, spark, wash
   or price.
-- Each stage opens where it is worked: Story → Story tab, Style → Style tab, Plan and Draw → Pages tab, Publish → Read
+- Each stage opens where it is worked: Story → Story tab, Style → Look tab, Plan and Draw → Pages tab, Publish → Read
   tab (the board is revealed on phones and in Chat-only splits). The "Next: …" button opens its place: a board tab, the
   composer (focused), the Share sheet, or a step waiting in the conversation. That last one works wherever the chat
   already shows (a desktop split too): the conversation (`ConversationPane` `revealApiRef`) scrolls the newest open
@@ -256,7 +275,9 @@ The five stages on one small map, from the same facts as the strip, so it never 
   partial and full plans, an open approval, ready and paused, published with and without changes, live with a new page,
   the strip's own next step), `stage/StageMap.tsx` (+ test: states and descriptions, keyboard, ink only, the popover's
   focus and Escape, a published comic opening on its next step, a target closes it, the phone sheet from the marks), `components/comicstudio/ComicStudio.stage.test.tsx` (the strip in the shell: the phone
-  board placement, the approval and the draft focused on a desktop split, the Share sheet for a paused publication),
+  board placement, the next step under a phone's name, the approval pointed at beside the chat and standing in the strip
+  without it, the draft focused on a desktop split, links in the chat that bring the board with them, the Share sheet for
+  a paused publication),
   `ComicStudio.share.test.tsx` (the real `useStudio`, header Share slot and Read tab: My comics' share target, the strip's
   and the Director's `open_share` open exactly one Share sheet, on desktop and phone).
 

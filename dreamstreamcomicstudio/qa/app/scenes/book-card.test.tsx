@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe('book-card QA scene', () => {
-  it('a young creator: one <main>, the Book card with its three free tiles and one Make it!, never dollars', async () => {
+  it('a young creator: one <main>, the Book card with its three free rows, what is in the book and one Make it!, never dollars', async () => {
     at('');
     render(<scene.Scene />);
     expect(scene.id).toBe('book-card');
@@ -29,7 +29,8 @@ describe('book-card QA scene', () => {
     expect(within(card).getByText('Bo and the Moon Kite')).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: /^Look: / })).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: /^Length: / })).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: /^Friends: Bo \+ 1\. Change$/ })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /^Characters: Bo \+ 1\. Change$/ })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Change what is in your book' })).toBeInTheDocument();
     expect(within(card).getAllByRole('button', { name: /^Make it! · / })).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/\$\s?\d/);
     fireEvent.click(within(card).getByRole('button', { name: /^Make it! · / }));

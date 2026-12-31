@@ -102,16 +102,16 @@ describe('the plan card', () => {
     fireEvent.click(await screen.findByRole('menuitemradio', { name: /^Slice of life/ }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'format', patch: { storyShape: 'slice', storyShapeBy: 'person' } }], { label: 'Pace: Slice of life' });
     expect(studio.act).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: /^Plan again this way/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Write the pages again this way/ })).toBeNull();
   });
 
-  it('after another pace was picked, Plan again says its price and plans once', async () => {
+  it('after another pace was picked, writing the pages again says its price and that it replaces them, and is sent once', async () => {
     const doc = planned();
     doc.format = { ...doc.format, kind: 'comic', storyShape: 'slice', storyShapeBy: 'person' };
     const studio = show({ ...doc, planInputHash: 'the plan before the pick' });
-    const again = screen.getByRole('button', { name: /^Plan again this way · / });
+    const again = screen.getByRole('button', { name: /^Write the pages again this way · / });
     fireEvent.click(again);
-    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'plan_pages' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledExactlyOnceWith({ type: 'plan_pages', replaces: true, quotedUsd: expect.any(Number), of: '' }));
   });
 
   it('a plan from before story shapes shows no pace', () => {

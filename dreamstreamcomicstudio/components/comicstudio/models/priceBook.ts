@@ -77,7 +77,7 @@ export interface ClientPriceBook extends PriceBook {
 }
 
 const kindNoun = (kind: string, n: number) => {
-  const base = kind === 'sheet' ? 'character sheet' : kind === 'style_option' ? 'style test' : kind;
+  const base = kind === 'sheet' ? 'character sheet' : kind === 'style_option' ? 'quick look' : kind;
   return n === 1 ? base : `${base}s`;
 };
 

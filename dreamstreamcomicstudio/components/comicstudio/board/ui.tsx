@@ -112,8 +112,8 @@ export const GhostButton: React.FC<ButtonProps & { tone?: 'default' | 'danger' }
 
 /**
  * The board's draw buttons (a page, the cover, Draw all, Render N sheets): while any approval is open its Approve is the
- * screen's one primary action, so a card's own draw button steps back to a ghost. So it does while a plan of work is
- * offered, running or paused: the plan is what draws the comic then.
+ * screen's one primary action, so a card's own draw button steps back to a ghost. So it does while the comic's one offer
+ * (the Book card) waits, or its run is running or paused: that is what draws the comic then.
  */
 export const drawButtonFor = (doc: Pick<ComicDoc, 'gate' | 'workPlan'>): React.FC<ButtonProps> => (doc.gate?.status === 'open' || isPlanLive(doc.workPlan) ? GhostButton : PrimaryButton);
 

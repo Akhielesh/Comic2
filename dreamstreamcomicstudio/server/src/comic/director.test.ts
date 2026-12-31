@@ -49,8 +49,9 @@ describe('runDirectorTurn', () => {
     expect(doc.conversation.map((m) => m.role)).toEqual(['user', 'assistant']);
     const reply = doc.conversation[1];
     expect(reply.text).toBe('Love it — Maya is in.');
-    // Early turn that learned something: a live recap card leads, then the question.
-    expect(reply.cards).toEqual([expect.objectContaining({ type: 'recap' }), expect.objectContaining({ type: 'options', question: 'What tone?' })]);
+    // One calm reply: the question is the one card (no recap card; what was learned is on the receipt).
+    expect(reply.cards).toEqual([expect.objectContaining({ type: 'options', question: 'What tone?' })]);
+    expect(reply.receipt?.items.map((i) => i.label).join(' ')).toContain('Maya');
     // The open question is the one thing to answer: no chips stack under it (shared/comic/chipPolicy.ts).
     expect(reply.suggestions).toEqual([]);
     // ask_user ended the turn: one model call only.
@@ -176,7 +177,7 @@ describe('runDirectorTurn', () => {
     expect(second[second.length - 2]).toEqual({ role: 'tool', tool_call_id: 'c1', content: 'Brief updated: title, genre.' });
     expect(second[second.length - 1]).toEqual({ role: 'tool', tool_call_id: 'c2', content: 'Noted (1 notes total).' });
     // First turn, two facts learned, and the model's line names neither: the recap leads (never a duplicate).
-    expect(session.doc.conversation[1].text).toBe('Got it — “Spice Run”, an adventure comic. Saved the basics. Want me to show you 3 styles?');
+    expect(session.doc.conversation[1].text).toMatch(/^(?:Here is what I understood|This is what I have so far): “Spice Run”, an adventure comic\. Saved the basics\. Want me to show you 3 styles\?$/);
     // Activities announced for each tool.
     expect(ctx.events.filter((e) => e.type === 'activity').map((e) => (e as { label: string }).label)).toContain('Updating the story');
   });
@@ -578,7 +579,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     JOB_TIMINGS.turnLockWaitMs = 20;
   });
 
-  it('#1 ask_user only, no text: "Got it — recap." ending with the question, one model call', async () => {
+  it('#1 ask_user only, no text: what was understood, ending with the question, one model call', async () => {
     const session = newSession(createEmptyDoc('proj-1'));
     const llm = scriptedLlm({
       director: [
@@ -599,7 +600,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await runDirectorTurn(testContext(session, { llm }), { text: 'baby playing near a lake with other naimals a kids commic single page.', attachments: [] });
     const reply = session.doc.conversation[1];
     expect(llm.calls).toHaveLength(1);
-    expect(reply.text.startsWith('Got it — a 1-page storybook for kids 2–6, set at a sunny lake shore — The Baby with three Ducklings, a Frog and a Bunny.')).toBe(true);
+    expect(reply.text).toMatch(/^(?:Here is what I understood|This is what I have so far): a 1-page storybook for kids 2–6, set at a sunny lake shore, with The Baby, three Ducklings, a Frog and a Bunny\./);
     expect(reply.text.endsWith('Which art style?')).toBe(true);
     // One recap per reply: the words already open with it, so no recap card repeats it.
     expect(reply.cards!.map((c) => c.type)).toEqual(['options']);
@@ -625,11 +626,11 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await runDirectorTurn(testContext(session, { llm }), { text: 'Use watercolor storybook style', attachments: [] });
     const reply = session.doc.conversation[session.doc.conversation.length - 1];
     expect(reply.role).toBe('assistant');
-    expect(reply.text).toContain("Here's the plan — 1 page, 3 panels");
+    expect(reply.text).toMatch(/(?:The|Your) plan is 1 page: [^.…]+\./);
     expect(reply.text.endsWith('Ready to draw?')).toBe(true);
   });
 
-  it('#3 a gate only: the price and "Approve"', async () => {
+  it('#3 a gate only: what it draws and "Approve", the price on its card', async () => {
     const doc = plannedDoc();
     doc.settings.confirm = 'always';
     for (const p of doc.pages) p.render = { ...emptyRender(), status: 'ready', asset: { path: `${p.id}.webp`, source: 'generated', at: 1 } };
@@ -637,24 +638,29 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     const llm = scriptedLlm({ director: [{ toolCalls: [toolCall('c', 'render_cover', {})] }, { text: '' }] });
     await runDirectorTurn(testContext(session, { llm }), { text: 'make the cover', attachments: [] });
     const reply = session.doc.conversation[session.doc.conversation.length - 1];
-    expect(reply.text).toMatch(/≈ \$\d+\.\d\d/);
+    expect(reply.text).not.toMatch(/\$/);
     expect(reply.text).toContain('Approve');
     expect(reply.cards!.map((c) => c.type)).toContain('gate');
+    expect(session.doc.gate!.estimateUsd).toBeGreaterThan(0);
   });
 
-  it('#5 one recap on turn 1 when the brief gained 2+ fields (the words, else the card); none on turn 5 when only a note changed', async () => {
+  it('#5 one recap in the words on turn 1 when the brief gained 2+ fields; a recap card only when the person asks', async () => {
     const session = newSession(createEmptyDoc('proj-1'));
     const llm = scriptedLlm({ director: [{ text: 'Lovely.', toolCalls: [toolCall('a', 'update_brief', { title: 'Splash Day', audience: 'kids 2–6' })] }, { text: 'Saved.' }] });
     await runDirectorTurn(testContext(session, { llm }), { text: 'Splash Day, for little kids', attachments: [] });
     // The early recap line opens the words, so no card says it again.
-    expect(session.doc.conversation[1].text).toMatch(/^Got it — /);
+    expect(session.doc.conversation[1].text).toMatch(/^(?:Here is what I understood|This is what I have so far): /);
     expect(session.doc.conversation[1].cards?.some((c) => c.type === 'recap')).toBeFalsy();
-    // A reply that opens its own way (no recap in its words) gets the recap card instead.
+    // A reply that opens its own way keeps its words, and no card repeats what the receipt says.
     const own = newSession(createEmptyDoc('proj-1b'));
     const ownLlm = scriptedLlm({ director: [{ text: 'Love it!', toolCalls: [toolCall('a', 'update_brief', { title: 'Splash Day', audience: 'kids 2–6' })] }, { text: 'Love it!' }] });
     await runDirectorTurn(testContext(own, { llm: ownLlm }), { text: 'Splash Day, for little kids', attachments: [] });
-    expect(own.doc.conversation[1].text).not.toMatch(/Got it/);
-    expect(own.doc.conversation[1].cards?.[0]).toMatchObject({ type: 'recap' });
+    expect(own.doc.conversation[1].text).not.toMatch(/understood|so far/);
+    expect((own.doc.conversation[1].cards ?? []).map((c) => c.type)).not.toContain('recap');
+    // Asked for: the recap card.
+    const asked = newSession(plannedDoc());
+    await runDirectorTurn(testContext(asked, { llm: scriptedLlm({ director: [{ text: 'Here is where we are.' }] }) }), { text: 'what do we have so far?', attachments: [] });
+    expect(asked.doc.conversation.at(-1)!.cards?.map((c) => c.type)).toEqual(['recap']);
     const later = plannedDoc();
     later.conversation = Array.from({ length: 8 }, (_, i): Msg => ({ id: `m${i}`, role: i % 2 ? 'assistant' : 'user', text: `m${i}`, at: i }));
     const s2 = newSession(later);
@@ -679,7 +685,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     expect(['no_intent', 'redraw']).toContain(session.doc.gate!.reason);
     const toolMsg = llm.calls[1].messages.find((m) => m.role === 'tool');
     expect(String(toolMsg?.content)).toMatch(/^Quoted ≈? ?\$\d+\.\d\d/);
-    expect(session.doc.conversation[session.doc.conversation.length - 1].text).toContain('tap Approve');
+    expect(session.doc.conversation[session.doc.conversation.length - 1].text).toMatch(/Approve/);
   });
 
   it('#7 a plan written this turn is never drawn in the same turn (unless "just draw it now")', async () => {
@@ -697,10 +703,13 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     const lastToolResult = (llm: ReturnType<typeof scriptedLlm>) =>
       String(llm.calls.filter((c) => c.role === 'director')[2].messages.filter((m) => m.role === 'tool').pop()?.content);
     const refused = await run('plan it and draw it');
-    expect(lastToolResult(refused.llm)).toMatch(/^Refused: a spend from this turn is already waiting for the user to approve it/);
-    expect(refused.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
+    expect(lastToolResult(refused.llm)).toMatch(/^The Book card comes with your reply/);
+    // One card, in this reply: the Book card, with no gate of its own beside it.
+    expect(refused.session.doc.gate ?? null).toBeNull();
+    expect(refused.session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(refused.session.doc.conversation.at(-1)!.cards?.filter((c) => c.type === 'work_plan')).toHaveLength(1);
     expect(refused.ctx.imagesFake.calls).toHaveLength(0);
-    expect(refused.session.doc.conversation[refused.session.doc.conversation.length - 1].text).toMatch(/^Here's the plan — 1 page, 3 panels/);
+    expect(refused.session.doc.conversation[refused.session.doc.conversation.length - 1].text).toMatch(/(?:The|Your) plan is 1 page: /);
     const skipped = await run('plan it and just draw it now');
     expect(lastToolResult(skipped.llm)).not.toMatch(/^Refused/);
   });
@@ -741,7 +750,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await expect(runDirectorTurn(ctx, { text: 'hello there', attachments: [] })).resolves.toBeUndefined();
     const reply = session.doc.conversation[session.doc.conversation.length - 1];
     expect(reply.role).toBe('assistant');
-    expect(reply.text).toBe("Sorry — I couldn't finish that just now. Try again in a moment.");
+    expect(reply.text).toBe("Sorry, I couldn't finish that just now. Try again in a moment.");
     // RES-1: the chip continues the turn that broke (resume: true), and the comic records it as failed.
     expect(reply.nextSteps).toEqual([{ label: 'Try again', say: 'hello there', resume: true }]);
     expect(session.doc.lastTurn).toMatchObject({ status: 'failed', text: 'hello there' });
@@ -807,8 +816,9 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await runDirectorTurn(ctxRef, { text: 'show me some styles', attachments: [] });
     const assistant = session.doc.conversation.filter((m) => m.role === 'assistant');
     expect(assistant.some((m) => /kicked off/.test(m.text))).toBe(false);
-    const reply = assistant.find((m) => /^3 style tests didn't come through/.test(m.text))!;
-    expect(reply.text).toBe("3 style tests didn't come through — the image service had a problem. Nothing new was drawn — tap Try again or ask me to retry.");
+    // The run's own result may land first here (the tests wait only a moment for the turn): the reply is the newest one.
+    const reply = assistant.filter((m) => /^3 looks could not be drawn/.test(m.text)).at(-1)!;
+    expect(reply.text).toBe('3 looks could not be drawn. The image service had a problem. Tap Try again.');
     expect(reply.nextSteps?.[0]).toMatchObject({ label: 'Try again', action: { type: 'render_style_options' } });
     await ctxRef.settled();
   });
@@ -818,7 +828,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
       const session = newSession(plannedDoc());
       await runDirectorTurn(testContext(session, { llm: scriptedLlm({ director: [step] }) }), { text: 'a zombie bites the hero', attachments: [] });
       const reply = session.doc.conversation[session.doc.conversation.length - 1];
-      expect(reply.text).toBe("That one tripped the AI's filter — I can try a toned-down version that keeps the idea.");
+      expect(reply.text).toMatch(/^(?:The AI’s filter stopped that one|That hit the AI’s filter)\. I can try /);
       expect(reply.cards!.map((c) => c.type)).toEqual(['options']);
       expect(reply.cards!.some((c) => c.type === 'notice')).toBe(false);
     }
@@ -828,7 +838,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     const session = newSession(plannedDoc());
     await runDirectorTurn(testContext(session, { llm: scriptedLlm({ director: [new StudioError('TIMEOUT', 'The director took too long to answer.')] }) }), { text: 'hello', attachments: [] });
     const reply = session.doc.conversation[1];
-    expect(reply.text).toMatch(/^Sorry — I couldn't finish that just now\./);
+    expect(reply.text).toMatch(/^Sorry, I couldn't finish that just now\./);
     expect(reply.nextSteps).toEqual([{ label: 'Try again', say: 'hello', resume: true }]);
   });
 
@@ -865,7 +875,7 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await runDirectorTurn(ctx, { text: 'make a comic of Shin-chan pranking his dad', attachments: [] });
     const user = llm.calls[0].messages[llm.calls[0].messages.length - 1];
     expect(String(user.content)).toContain('IP NOTE: Shin-chan is trademarked — make an original homage');
-    expect(session.doc.conversation[1].text).toContain("Shin-chan is trademarked, so I'm making an original homage — Chintu with the same spirit.");
+    expect(session.doc.conversation[1].text).toContain("Shin-chan is trademarked, so I'm making an original homage with the same spirit: Chintu.");
     expect(session.doc.safety?.ipNoted).toEqual(['Shin-chan']);
     await runDirectorTurn(ctx, { text: 'more Shin-chan pranks', attachments: [] });
     const second = llm.calls[2].messages[llm.calls[2].messages.length - 1];

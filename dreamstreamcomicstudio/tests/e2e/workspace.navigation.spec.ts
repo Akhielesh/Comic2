@@ -115,14 +115,22 @@ for (const viewport of [{ width: 360, height: 740 }, { width: 852, height: 393 }
         // A phone held upright has room for the name alone; held sideways, the name, the area and the part; a desktop
         // adds My comics.
         const expected = viewport.width < 600 ? [] : phone ? ['Pages', 'Page 3'] : ['My comics', 'Pages', 'Page 3'];
-        await expect(nav.getByRole('button')).toHaveText(expected);
+        const crumbs = nav.locator('button[data-crumb]');
+        await expect(crumbs).toHaveText(expected);
         const navBox = (await nav.boundingBox())!;
         const inside = (box: { x: number; width: number }) => box.x >= navBox.x - 0.5 && box.x + box.width <= navBox.x + navBox.width + 0.5;
-        for (const crumb of await nav.getByRole('button').all()) {
+        for (const crumb of await crumbs.all()) {
           const box = (await crumb.boundingBox())!;
           expect(inside(box), `${await crumb.textContent()} is whole inside the breadcrumb`).toBe(true);
           expect(box.width, `${await crumb.textContent()} is a 44 px target`).toBeGreaterThanOrEqual(44);
           expect(await crumb.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 || !!el.querySelector('.truncate')), 'a cut crumb ends in an ellipsis').toBe(true);
+        }
+        // A phone's next step, one tap away under the name: whole inside the breadcrumb, cut only with an ellipsis.
+        const next = nav.locator('[data-title-next]');
+        await expect(next).toHaveCount(phone ? 1 : 0);
+        if (phone) {
+          expect(inside((await next.boundingBox())!), 'the next step is whole inside the breadcrumb').toBe(true);
+          expect(await next.evaluate((el) => !!el.querySelector('.truncate')), 'a cut next step ends in an ellipsis').toBe(true);
         }
         const name = nav.getByRole('textbox', { name: 'Comic title' });
         const nameBox = (await name.boundingBox())!;

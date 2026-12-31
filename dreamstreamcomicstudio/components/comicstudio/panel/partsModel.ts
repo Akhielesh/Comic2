@@ -1,6 +1,6 @@
 // The comic's parts as a tree (SH-C2), for the side panel's "This comic" section: the board's areas in board order
-// (Story, Cast, Style, Pages, Read and the registry tabs), with the Cover after Pages, each character under Cast, each
-// page under Pages, and the Look under Style while the person's drawings lead it. Pure, so it is tested without a DOM. Every part says where it is edited (`target`): a board tab, a
+// (Story, Cast, Look, Pages, Read and the registry tabs), with the Cover after Pages, each character under Cast, each
+// page under Pages, and Your drawings under Look while they lead it. Pure, so it is tested without a DOM. Every part says where it is edited (`target`): a board tab, a
 // character's card, a page (the page editor) or the cover card; a group of pages only opens and closes.
 //
 // Long books stay cheap: pages group by chapter (`page.chapterTitle`, the rule StoryMap uses), or in blocks of 20 when a
@@ -144,16 +144,16 @@ export interface PartsInput {
   doc: ComicDoc;
   /** The board's tabs in board order (boardTabsFor): the tree's areas. */
   tabs: ReadonlyArray<{ id: StudioTab; label: string }>;
-  /** COMIC_STYLE_SAMPLES is on (styleSamplesOn): the Style area lists the Look while the drawings lead. */
+  /** COMIC_STYLE_SAMPLES is on (styleSamplesOn): the Look area lists Your drawings while they lead. */
   samplesOn?: boolean;
 }
 
-/** The Look row under Style (style-from-drawings.md): "Look · Your drawings (3)", while the drawings lead. */
+/** The row under Look (style-from-drawings.md): "Your drawings (3)", while the drawings lead. */
 export const lookPartOf = (doc: ComicDoc, samplesOn: boolean | undefined): PartNode | null => {
   if (!samplesOn || doc?.handmade || doc?.style?.lead !== 'samples') return null;
   const n = handSamplesOf(doc).length;
   if (!n) return null;
-  const label = `Look · Your drawings (${n})`;
+  const label = `Your drawings (${n})`;
   return { key: 'look', kind: 'look', label, name: label, target: { kind: 'area', tab: 'style' }, hint: label };
 };
 

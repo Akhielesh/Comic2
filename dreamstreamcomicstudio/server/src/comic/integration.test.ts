@@ -13,6 +13,7 @@ import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilitie
 import { pageSpecHash, type ComicDoc, type Msg } from '../../../shared/comic/doc.js';
 import { editionReadiness, localizeDoc } from '../../../shared/comic/i18n.js';
 import { SLUG_RE } from '../../../shared/comic/publication.js';
+import { planTotalUsd } from '../../../shared/comic/workPlan.js';
 import { runDirectorTurn } from './director.js';
 import { routeIntent } from './intents.js';
 import { JOB_TIMINGS, estimateSpendAction, startAction } from './jobs.js';
@@ -80,7 +81,7 @@ describe('message → plan → draw → nothing → publish → slug → transla
       // Turn 1: "plan it" → plan_pages (TEXT), the breakdown card rides the reply.
       { toolCalls: [toolCall('a1', 'plan_pages')] },
       { text: "Here's the plan — 3 pages. Have a look on the board." },
-      // Turn 2: "draw it" → render_pages: the plan is a draft, so the user sees the quote first.
+      // Turn 2: "draw it" → render_pages: the plan is a draft, so the user sees the price first, on the Book card.
       { toolCalls: [toolCall('b1', 'render_pages', { include_cover: true })] },
       { text: 'Here is the quote — tap Approve to draw.' }
     ];
@@ -97,21 +98,27 @@ describe('message → plan → draw → nothing → publish → slug → transla
     expect(session.doc.planInputHash).toMatch(/\S/); // R5 persisted (plan_input_hash op), survives a reload
     const planReply = lastAssistant(session.doc);
     expect(planReply.text).toMatch(/plan/i);
-    expect(planReply.cards?.some((c) => c.type === 'breakdown' && c.view === 'plan')).toBe(true);
+    // One card, with the price and Approve; the pages are one free tap away beside it.
+    const types = (planReply.cards || []).map((c) => c.type);
+    expect(types.filter((t) => t === 'breakdown' || t === 'work_plan')).toEqual(['work_plan']);
+    expect(planReply.nextSteps?.[0]).toEqual({ label: 'Read the pages', client: { type: 'open_tab', tab: 'pages' } });
     expect(ctx.imagesFake.calls).toHaveLength(0);
 
-    // ── 2. draw: quoted first (plan_review), the breakdown sits above the gate card ──
+    // ── 2. draw: the same offer, moved under the reply that asked for it ──
+    const first = session.doc.workPlan!;
+    expect(first).toMatchObject({ kind: 'book', status: 'proposed' });
     await runDirectorTurn(ctx, { text: 'draw it', attachments: [] });
-    const gate = session.doc.gate!;
-    expect(gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', includeCover: true } });
-    const gateReply = lastAssistant(session.doc);
-    const types = (gateReply.cards || []).map((c) => c.type);
-    expect(types.indexOf('breakdown')).toBeGreaterThanOrEqual(0);
-    expect(types.indexOf('breakdown')).toBeLessThan(types.indexOf('gate'));
+    const plan = session.doc.workPlan!;
+    expect(plan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(plan.steps.map((s) => s.kind)).toEqual(['sheets', 'pages', 'cover']);
+    expect(session.doc.gate ?? null).toBeNull();
+    const open = session.doc.conversation.flatMap((m) => (m.cards ?? []).map((c) => ({ m: m.id, c }))).filter(({ c }) => c.type === 'work_plan' && !c.closed);
+    expect(open).toHaveLength(1);
+    expect(open[0].m).toBe(lastAssistant(session.doc).id);
     expect(ctx.imagesFake.calls).toHaveLength(0); // nothing drawn before the tap
 
     // Approve → sheets first, then page 1 alone (the continuity anchor), then the rest + the cover.
-    const approved = await startAction(ctx, { type: 'approve_gate', gateId: gate.id }, { confirmed: true, origin: 'user' });
+    const approved = await startAction(ctx, { type: 'approve_work_plan', planId: plan.id, quotedUsd: planTotalUsd(plan.steps) }, { confirmed: true, origin: 'user' });
     await approved.done;
     await ctx.settled();
     const drawn = imageKinds(ctx);

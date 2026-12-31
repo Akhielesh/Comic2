@@ -33,7 +33,7 @@ import { adoptedIn } from '../../../../shared/comic/pickedTile.js';
 import { refsOf } from '../../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../../shared/comic/safety.js';
 import { KIT_RATING, decideSource, heldClosest, isWebLink, itemIdOf, labelMidSentence, looksFor, parseItemId, sourceItemsOf, type LookTarget, type SourceFacts, type SourceItem, type SourceItemId } from '../../../../shared/comic/style/sourceRules.js';
-import { withLeadDrafted } from '../../../../shared/comic/style/ops.js';
+import { withLeadDrafted, withLookAnswered } from '../../../../shared/comic/style/ops.js';
 import { restorePlacementOps, type LookRestore } from '../../../../shared/comic/style/lookRestore.js';
 import { COMIC_PRIVATE_BUCKET } from '../../config.js';
 import { logger } from '../../lib/logger.js';
@@ -444,7 +444,7 @@ async function adoptLocked(ctx: StudioContext, id: Extract<SourceItemId, { kind:
   const leadOps: DocOp[] = [];
   const leads = to.kind === 'style' && role !== 'inspiration' && live.style.lead !== 'samples';
   if (leads) leadOps.push({ op: 'style_lead', lead: 'samples', strength: live.style.profile?.published ? 'inspired' : (live.style.strength ?? 'exact') });
-  const ops = withLeadDrafted(live, [...plan.ops, ...leadOps]);
+  const ops = withLookAnswered(live, withLeadDrafted(live, [...plan.ops, ...leadOps]));
   // The character's or place's own name as the person wrote it (ownerName shouts it, for the refs panel).
   const named = to.kind === 'character' ? live.cast.find((c) => c.id === to.id)?.name : to.kind === 'place' ? live.places.find((p) => p.id === to.id)?.name : undefined;
   const where = to.kind === 'style' ? 'the look' : named?.trim() || 'this comic';
@@ -580,7 +580,7 @@ export async function adoptOriginal(ctx: StudioContext, key: string, itemId: str
   // the strength they chose stays). An Undo leaves the lead as it is now: its own patch puts it back as it was.
   const leads = !restore && live.style.lead !== 'samples';
   const leadOps: DocOp[] = leads ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
-  const ops = withLeadDrafted(live, [...removeOps, ...plan.ops, ...placed, ...leadOps]);
+  const ops = withLookAnswered(live, withLeadDrafted(live, [...removeOps, ...plan.ops, ...placed, ...leadOps]));
   ctx.session.commit(ops, { origin, label: `${restore ? 'Put back' : 'Added'} ${kitLookWords(kit.title)}` });
   // The look itself (server-only) at once: the kit's words and numbers, with what the person did to the same kit kept (or
   // what an Undo carries back), and mixed with the drawings when they are measured already (else the measure that follows

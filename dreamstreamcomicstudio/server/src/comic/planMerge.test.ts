@@ -110,8 +110,10 @@ describe('a page rewritten while the person arranges its panels', () => {
   it('every panel of the page reworded, or the page drawing by then: it stays, and the reply says why, not that it is gone', async () => {
     const mine = await rewriteWhile((doc) => doc.pages[1].panels.map((x) => ({ op: 'panel', pageId: 'pg_2', id: x.id, patch: { action: `Mine ${x.n}.` } })));
     expect(beats(mine.doc)).toEqual(beats(mine.mine));
-    expect(mine.said).toBe('You changed those panels while I was writing, so they stay as you made them and nothing was rewritten.');
-    expect(mine.out.message).toContain(mine.said);
+    const why = 'You changed those panels while I was writing, so they stay as you made them and nothing was rewritten.';
+    // The writer did run: the reply says what that cost.
+    expect(mine.said).toBe(`${why} Writing this cost less than $0.01.`);
+    expect(mine.out.message).toContain(why);
     expect(mine.out.message).not.toMatch(/taken out|new words/);
 
     const read = book();

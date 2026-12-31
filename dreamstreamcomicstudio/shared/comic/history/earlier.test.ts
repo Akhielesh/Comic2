@@ -130,7 +130,7 @@ describe('earlierMoments: missing meta says "not recorded"', () => {
     expect(upload).toMatchObject({ by: 'you', label: 'You uploaded art for page 4', missing: [] });
     expect(earlierFacts(upload)).toEqual(['Uploaded by you', 'No AI cost']);
     const board = byPath(moments, `${V4}/board.webp`);
-    expect(board).toMatchObject({ owner: { kind: 'style_board' }, by: 'ai', missing: ['origin', 'cost'], label: 'AI drew the style board' });
+    expect(board).toMatchObject({ owner: { kind: 'style_board' }, by: 'ai', missing: ['origin', 'cost'], label: 'AI drew the look picture' });
     expect(earlierFacts(board)).toContain(`Cost: ${NOT_RECORDED}`);
   });
 
@@ -231,7 +231,7 @@ describe('earlierMoments: the v4-shaped fixture (like f8312c86) and an empty doc
     expect(history.title).toBe(EARLIER_TITLE);
     expect(history.drawings).toBe(16);
     expect(history.owners.map((g) => g.label)).toEqual([
-      'Cover', 'Page 5', 'Page 4', 'Page 3', 'Page 2', 'Page 1', 'BUNNY sheet', 'FROG sheet', 'DUCKLINGS sheet', 'THE KID sheet', 'Style board'
+      'Cover', 'Page 5', 'Page 4', 'Page 3', 'Page 2', 'Page 1', 'BUNNY sheet', 'FROG sheet', 'DUCKLINGS sheet', 'THE KID sheet', 'Look picture'
     ]);
     expect(history.owners.find((g) => g.key === 'page:pg_2')!.moments.map((m) => m.versionN)).toEqual([2, 1]);
     // 22:36–23:43 UTC on 28 Oct: "Yesterday" at 01:06 UTC on 29 Oct …

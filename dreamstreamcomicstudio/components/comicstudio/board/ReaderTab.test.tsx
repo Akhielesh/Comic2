@@ -369,6 +369,30 @@ describe('ReaderTab: the Reader look panel says no price word', () => {
   });
 });
 
+describe('ReaderTab: the End card line of a comic made with all its parts', () => {
+  const whole = (book: Partial<NonNullable<ComicDoc['book']>>): ComicDoc =>
+    makeSampleDoc((d) => (d.book = { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [], ...book }));
+  const open = (doc: ComicDoc) => {
+    render(
+      <FormFactorProvider value={formFactorFor({ w: 1280, h: 800 })}>
+        <ReaderTab studio={makeStudio(doc)} doc={doc} />
+      </FormFactorProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reader look' }));
+  };
+
+  it('shows the automatic credits until the person writes a line', () => {
+    open(whole({ author: 'Mina Vale' }));
+    expect(screen.getByPlaceholderText(/^Story by Mina Vale/)).toBeInTheDocument();
+  });
+
+  it('credits written in the book: says where they are instead of a field that changes nothing', () => {
+    open(whole({ credits: ['For the harbour cats'] }));
+    expect(screen.getByText('The End card shows your credits. Change them in Pages, under Book.')).toBeInTheDocument();
+    expect(screen.queryByText('End card line')).toBeNull();
+  });
+});
+
 // PROGRAM3 B25 / collisions C-15 (RD-A built the one "drawn" definition; DC-1 verifies it on the loop's fixture): the
 // Read tab and the Pages tab badge say the same number on heist-12p (the reader used to say 7 against the badge's 6).
 describe('ReaderTab: the reader and the Pages badge agree on heist-12p', () => {

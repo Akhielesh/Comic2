@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone and iPad app.
+Last updated: 2026-12-31, with the clearer comic chat (the web app comes first now; the iPhone app waits).
 
 ## How work ships
 
@@ -65,6 +65,24 @@ Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone a
 | #367 | The app's sixth and seventh waves (below): every screen looked at again, balloons drawn by the app itself, the reading place on every device, and what was half there works to the end. |
 | #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
+| #374 | Delete my account: a request, thirty days to change one's mind, then the account and its comics are gone (`server/sql/account_deletion.sql`, applied on 2026-12-30). |
+| Comic chat | The chat knows what a book is, and says one thing at a time (below). |
+
+## In this release (the comic chat)
+
+The chat thinks like a book maker, and one card holds the whole decision.
+
+- **One book, one price, one Approve.** From the first story the comic has one Book card: Look, Length, Characters, what
+  is in the book, and the price. It moves into the reply that changed it, waits by itself while something else is asked,
+  and comes back. "Not now" folds it; "Show my book" brings it back, free ([one offer](../features/simple-creation.md)).
+- **A book has parts.** Cover, page numbers, The End with its credits written from the comic itself, and a back cover are
+  there from the start; each is a switch in the card and on the Pages tab, and can be asked for in words.
+- **Looks.** "Page 1 in 4 looks": the same page drawn in each, picked in one tap, and the picture picked becomes page 1,
+  so it is not paid twice.
+- **Replies.** A short answer, one main step and one quiet other; details wait behind a tap. The steps read Story, Look,
+  Pages, Draw, Publish, and say what is happening while pages are written or drawn.
+- **Nothing is lost.** Writing the pages again is its own question with its price, and the old pages come back for free.
+- **Names.** What a book does not print does not travel with a shared copy, and a young person's name stays home.
 
 ## In #372 (the native iPhone and iPad app, wave 9)
 
@@ -194,17 +212,12 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **The native iPhone and iPad app, the rest of M1** (simulator only in CI until the Apple developer account is set
-  up): Block a creator; notifications; links that open the app; and the features that need a signed build (Google and
-  Apple sign-in).
+- **The Library as a film service** that a person can arrange: a featured comic of the day, rows to go on reading, series,
+  styles, and rows shown, hidden and put in order.
+- **After it, in the chat:** each page card's own next step, "Review my comic" from the chat, and panel motion.
 
-The owner's reading (IOS-3): the server gives the app a person's own comic in a published comic's shape, for its owner alone
-and without writing anything ([contract](../ios/README.md#21-the-owners-reading-ios-3)); the app's reader for it is in #372.
-A panel with a picture of its own is sent with the part that shows, so no reader presses the whole picture into the frame,
-and a chapter that opens on a page not drawn yet keeps its name. A published comic gets the first of these with its next publish.
-
-Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12),
-then push notifications (IOS-5).
+**Waiting:** the native iPhone and iPad app (#373 and the wave after it) is paused while the web app comes first. What it
+reads from the server keeps working: no summary key, card type or endpoint it uses changes meanwhile.
 
 ## Next
 
@@ -213,13 +226,12 @@ the Director sees and finishes; finish and feel) were placed inside those releas
 
 **After the customization releases**
 
-- Pages: a "Your book" plan card with a shape picker for each page, and a better board.
+- Pages: a shape picker for each page, and a better board.
 - Components that chain: each page card's footer always shows the next step; balloon and panel actions one tap away;
   a calmer editor.
 - Models: clearer model choice in Settings and a smaller picker in Chat; new comics start on Nano Banana 2.1.
 - Motion: real covers loaded when needed, a hero that plays once with Replay, muted clips with Pause, one pricing
   strip, more hover and info tips.
-- Thinking: one live line while working, then two or three sentences of what was done and why, with detail on tap.
 - Comic Studio alerts (a reply, a question, a plan waiting, a drawing run that finished), live status in the panel,
   and the free whole-comic review with its own screen.
 
@@ -229,8 +241,6 @@ the Director sees and finishes; finish and feel) were placed inside those releas
 - Studio Originals drawn before 2026-11-23 and older Director artwork still sit in the public bucket; moving them to
   private storage is an operator step with no tooling yet.
 - Referral rewards are announced as "coming soon" and wait on the owner's choice of reward.
-- The Pages tab's "Approve & render all" and the chat's plan card still show beside a plan of work that is waiting or
-  running (since release 1); Read the plan already holds back there, and the other two follow in a reviewed change.
 - On the shortest phones (320 x 568), the conversation still gets under half the screen while notes are queued or the
   connection banner shows (38 % and 34 %); the composer work in the customization releases takes this up.
 - Release 3: ten of the Studio Original look crops are worth a second look by eye before the looks are promoted (Harbor

@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { createEmptyDoc, type AssetRef, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import type { FormFactor } from '../mobile/formFactor';
-import { stageFacts } from '../../../shared/comic/stage';
+import { stageFacts, stageView } from '../../../shared/comic/stage';
 import { pageProgress } from '../board/boardModel';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { StageStrip } from './StageStrip';
@@ -57,7 +57,7 @@ afterEach(cleanup);
 describe('StageStrip', () => {
   it('shows the five stages in flow order: done ones with a check, the current one by ink weight', () => {
     mount(drawing(6));
-    expect(steps().map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Story, done', 'Style, done', 'Plan, done', 'Draw', 'Publish']);
+    expect(steps().map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Story, done', 'Look, done', 'Pages, done', 'Draw', 'Publish']);
     const current = steps().filter((b) => b.getAttribute('aria-current') === 'step');
     expect(current).toHaveLength(1);
     expect(current[0]).toHaveTextContent('Draw');
@@ -86,8 +86,8 @@ describe('StageStrip', () => {
     const { onGo } = mount(drawing(6));
     for (const [name, place] of [
       ['Story, done', 'story'],
-      ['Style, done', 'style'],
-      ['Plan, done', 'pages'],
+      ['Look, done', 'style'],
+      ['Pages, done', 'pages'],
       ['Draw', 'pages'],
       ['Publish', 'read']
     ] as const) {
@@ -110,11 +110,50 @@ describe('StageStrip', () => {
     const doc = drawing(0);
     doc.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw', summary: '', estimateUsd: 0.4, imageCount: 12, model: 'm', createdAt: NOW, status: 'open', reason: 'policy' };
     const gated = mount(doc);
-    const review = screen.getByRole('button', { name: 'Next: review the estimate' });
+    const review = screen.getByRole('button', { name: 'Next: check the price' });
     expect(review).toHaveAccessibleDescription('Shows the approval in the conversation');
     fireEvent.click(review);
     expect(gated.onGo).toHaveBeenLastCalledWith('approval');
     expect(strip().textContent).not.toMatch(/\$|¢|\d+\s?%/);
+  });
+
+  it('with the chat on screen an approval or a plan of work is only pointed at, in one row and in the compact one', () => {
+    const doc = createEmptyDoc('c1', 'Night ferry', NOW);
+    doc.brief.premise = 'A ferry.';
+    doc.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw', summary: '', estimateUsd: 0.4, imageCount: 12, model: 'm', createdAt: NOW, status: 'open', reason: 'policy' };
+    const plan = drawing(0);
+    plan.workPlan = { id: 'wp_1', kind: 'run', status: 'proposed', createdAt: NOW, steps: [{ id: 's1', kind: 'pages', label: 'Draw 12 pages', count: 12, usd: 0.4, status: 'todo' }] };
+    for (const waiting of [doc, plan]) {
+      const onGo = vi.fn();
+      const ui = (ff: FormFactor, chatShown: boolean) => (
+        <FormFactorProvider value={ff}>
+          <StageStrip doc={waiting} onGo={onGo} chatShown={chatShown} />
+        </FormFactorProvider>
+      );
+      const view = render(ui(DESK, true));
+      const button = within(strip()).getByRole('button', { name: 'Waiting for your yes in the chat' });
+      expect(within(strip()).queryByText(/^Next:/)).toBeNull();
+      expect(strip().textContent).not.toMatch(/\$/);
+      fireEvent.click(button);
+      expect(onGo).toHaveBeenLastCalledWith('approval');
+      // The chat goes out of sight: the step says what to do again.
+      view.rerender(ui(DESK, false));
+      expect(within(strip()).queryByRole('button', { name: /Waiting/ })).toBeNull();
+      expect(within(strip()).getByRole('button', { name: waiting.gate ? 'Next: check the price' : 'Next: see your book' })).toBeInTheDocument();
+      // Compact: the button's name is its two lines, as they are read.
+      view.rerender(ui(PHONE, true));
+      expect(within(strip()).getByRole('button', { name: `${stageView(stageFacts(waiting)).summary} · Waiting for your yes in the chat` })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('any other next step reads the same beside the chat', () => {
+    render(
+      <FormFactorProvider value={DESK}>
+        <StageStrip doc={drawing(6)} onGo={vi.fn()} chatShown />
+      </FormFactorProvider>
+    );
+    expect(within(strip()).getByRole('button', { name: 'Next: draw the rest' })).toBeInTheDocument();
   });
 
   it('a published comic the server says is behind asks to publish the changes, in the Share sheet', () => {
@@ -187,7 +226,7 @@ describe('StageStrip', () => {
     rerenderWith(drawing(7));
     expect(live.textContent).toBe('');
     rerenderWith(drawing(12));
-    expect(live.textContent).toBe('Ready to publish. Next: read and publish.');
+    expect(live.textContent).toBe('Cover left. Next: make the cover.');
   });
 
   it('uses no hue, spark, wash or art colour (ink only), at any width', () => {
@@ -251,8 +290,8 @@ describe('StageStrip', () => {
     // Every stage by name, what is left in it, and a way there; it opens on the next step.
     expect(within(sheet).getAllByRole('listitem').map((li) => li.querySelector('p')?.textContent)).toEqual([
       'Story · Done',
-      'Style · Done',
-      'Plan · Done',
+      'Look · Done',
+      'Pages · Done',
       'Draw · Now',
       'Publish · Next'
     ]);
@@ -287,7 +326,7 @@ describe('StageStrip', () => {
     mount(drawing(12), SMALL_PHONE);
     fireEvent.click(screen.getByRole('button', { name: 'Stages: Publish, 4 of 5 done' }));
     const rows = within(screen.getByRole('list', { name: 'Stage map' })).getAllByRole('listitem');
-    expect(rows.map((r) => r.querySelector('p')?.textContent)).toEqual(['Story · Done', 'Style · Done', 'Plan · Done', 'Draw · Done', 'Publish · Now']);
+    expect(rows.map((r) => r.querySelector('p')?.textContent)).toEqual(['Story · Done', 'Look · Done', 'Pages · Done', 'Draw · Done', 'Publish · Now']);
     expect(rows[4]).toHaveAttribute('aria-current', 'step');
     for (const row of rows) expect(row.querySelector('.sr-only')).toBeNull();
   });

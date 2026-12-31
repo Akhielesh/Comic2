@@ -9,15 +9,16 @@
 // and sets `render.withheld = 'safety'`. Such a page stays in the reading order as a WITHHELD item
 // (a neutral tile, never fetched) instead of vanishing — the page count and numbering stay true.
 
-import { artModeOf, type AssetRef, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
+import { artModeOf, bookOf, readerShowsParts, type AssetRef, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { canServeToOwner } from '../../../shared/comic/safety';
 import { castPageShown } from '../../../shared/comic/finish';
 import { previouslyText } from '../../../shared/comic/release/set';
-import { bookSequence, isExtrasSlot } from '../../../shared/comic/book';
+import { bookHasCover, bookSequence, isExtrasSlot } from '../../../shared/comic/book';
 
 export type ReaderMode = 'scroll' | 'page' | 'spread';
-/** The software pages a reader shows: Previously…, Meet the cast, and the Extras after the story (PUB-4). */
-export type ReaderPlate = 'cast' | 'previously' | 'extras_covers' | 'extras_sketches' | 'extras_note';
+/** The software pages a reader shows: the title page, Previously…, Meet the cast, the Extras after the story (PUB-4) and
+ *  the back cover. Never The End: the End card is that page. */
+export type ReaderPlate = 'title' | 'back_cover' | 'cast' | 'previously' | 'extras_covers' | 'extras_sketches' | 'extras_note';
 
 export interface ReaderItem {
   key: string;
@@ -46,6 +47,10 @@ export const CAST_PLATE_ITEM: ReaderItem = { key: 'cast', kind: 'plate', plate: 
 /** An issue's Previously… page (PUB-2) as a reader item: the recap of the story so far, before Meet the cast. */
 export const PREVIOUSLY_PLATE_ITEM: ReaderItem = { key: 'previously', kind: 'plate', plate: 'previously', label: 'Previously…' };
 
+/** The title page and the back cover as reader items: in a comic made since books start with all their parts only. */
+export const TITLE_PLATE_ITEM: ReaderItem = { key: 'title', kind: 'plate', plate: 'title', label: 'Title page' };
+export const BACK_COVER_PLATE_ITEM: ReaderItem = { key: 'back_cover', kind: 'plate', plate: 'back_cover', label: 'Back cover' };
+
 /** The placeholder a withheld item carries: no path (nothing to fetch, sign or preload) and a blocked verdict. */
 const withheldAsset = (): AssetRef => ({ path: '', source: 'generated', at: 0, safety: { quarantined: true, by: 'check', at: 0 } });
 
@@ -59,10 +64,19 @@ const artOf = (render: RenderState): { asset: AssetRef; withheld?: true } | null
 export const hasReadablePage = (page: Page): boolean =>
   !!page.render.asset?.path || page.render.withheld === 'safety' || artModeOf(page) === 'panels';
 
+/**
+ * The reading order: the cover, the title page, Previously…, Meet the cast, the pages, the Extras, the back cover (the End
+ * card closes the book after it). The title page and the back cover join only in a comic made since books start with all
+ * their parts (readerShowsParts), and only once a page can be read: an older comic with those switches on had them in its
+ * exports alone, and a published one must not grow pages.
+ */
 export const readerItems = (doc: ComicDoc): ReaderItem[] => {
   const items: ReaderItem[] = [];
-  const cover = artOf(doc.cover.render);
+  const cover = bookHasCover(doc) ? artOf(doc.cover.render) : null;
+  const book = bookOf(doc);
+  const whole = readerShowsParts(doc) && doc.pages.some(hasReadablePage);
   if (cover) items.push({ key: 'cover', kind: 'cover', label: 'Cover', ...cover });
+  if (whole && book.titlePage) items.push(TITLE_PLATE_ITEM);
   // Meet the cast (fn-premiere) opens the book, after the cover; in a public snapshot its pictures are the published crops.
   if (previouslyText(doc)) items.push(PREVIOUSLY_PLATE_ITEM);
   if (castPageShown(doc)) items.push(CAST_PLATE_ITEM);
@@ -78,7 +92,21 @@ export const readerItems = (doc: ComicDoc): ReaderItem[] => {
     if (!isExtrasSlot(s.kind)) continue;
     items.push({ key: s.key, kind: 'plate', plate: s.kind, label: s.label, ...(s.part ? { part: s.part } : {}) });
   }
+  if (whole && book.backCover === 'auto') items.push(BACK_COVER_PLATE_ITEM);
   return items;
+};
+
+/** A software page that closes the book, after its last page (the Extras, the back cover). */
+export const isClosingPlate = (item: ReaderItem): boolean => item.kind === 'plate' && !!item.plate && (isExtrasSlot(item.plate) || item.plate === 'back_cover');
+
+/**
+ * The page number a view stands for (links, the reading place, "finished", reports): its first numbered page, else the
+ * nearest numbered page before it (a back cover, or the End card: the last page), else 0 (the cover, a title page).
+ */
+export const pageNAt = (items: readonly ReaderItem[], viewItems: readonly number[] | undefined): number => {
+  for (const i of viewItems ?? []) if (items[i]?.page) return items[i].page!.n;
+  for (let i = (viewItems?.length ? Math.min(...viewItems) : items.length) - 1; i >= 0; i -= 1) if (items[i]?.page) return items[i].page!.n;
+  return 0;
 };
 
 /** The view that contains an item (when switching modes, stay on the same page). */

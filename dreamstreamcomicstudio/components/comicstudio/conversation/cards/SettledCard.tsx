@@ -210,7 +210,8 @@ export const SettledCard: React.FC<SettledCardProps> = ({ card, summary, onLink,
       data-settled={card.type}
       data-settle-tone={summary.tone}
       aria-live="off"
-      className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 coarse:min-h-11"
+      // Only a link may drop to a line of its own: without one the mark never parts from its words, however narrow.
+      className={cn('flex min-h-7 min-w-0 items-center gap-x-2 gap-y-0.5 coarse:min-h-11', link && 'flex-wrap')}
     >
       <span aria-hidden className="grid size-3.5 shrink-0 place-items-center self-center" data-settle-mark={summary.tone}>
         {summary.tone === 'done' ? (

@@ -1231,7 +1231,7 @@ const lockedRetryStep = (doc: ComicDoc, step: NextStep, byok: boolean): NextStep
         : a.type === 'render_cover'
           ? { kind: 'cover', count: 1 }
           : a.type === 'render_style_options'
-            ? { kind: 'style_option', count: a.directions?.length ?? 0 }
+            ? { kind: a.pageId ? 'page' : 'style_option', count: a.directions?.length ?? 0 }
             : null;
   if (!job || !job.count) return step;
   const usd = estimateJobs([job], doc.settings.quality, { override: doc.settings.imageModelOverride, byok, lock }).usd;

@@ -99,7 +99,10 @@ describe('a plan with story shapes on', () => {
     expect(llm.calls).toHaveLength(1);
     expect(session.doc.pages).toHaveLength(7);
     expect(session.doc.format.pageCount).toBe(7);
-    expect(session.doc.gate!.action).toMatchObject({ type: 'render_pages', pageIds: session.doc.pages.map((p) => p.id) });
+    // The one offer (the Book card) counts the pages the plan really has.
+    expect(session.doc.gate).toBeNull();
+    expect(session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(session.doc.workPlan!.steps.find((s) => s.kind === 'pages')).toMatchObject({ count: 7 });
     expect(out.message).toContain('The story came to 7 pages instead of 6.');
   });
 

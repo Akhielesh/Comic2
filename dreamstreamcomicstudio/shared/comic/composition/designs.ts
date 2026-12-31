@@ -308,13 +308,34 @@ export function designOf(doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format
   };
 }
 
-/** The design as stored for readers: the resolved frame look written down (a public copy has no style read). */
-export const publicPageDesign = (doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format' | 'style'>): PageDesign | undefined => {
+/** The design as stored for readers: the resolved frame look written down (a public copy has no style read), and no
+ *  page number when the person switched numbers off for the whole book. */
+export const publicPageDesign = (doc: Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format' | 'style' | 'book'>): PageDesign | undefined => {
   const d = designOf(doc);
   if (!d) return undefined;
   const { letteringBefore: _studioOnly, ...stored } = d.stored; // the lettering Classic puts back is the studio's own
-  return { ...stored, frames: d.frames };
+  return { ...stored, frames: d.frames, ...(doc.book?.pageNumbers === false ? { folio: 'none' as const } : {}) };
 };
+
+// ── Page numbers ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+type NumberedDoc = Pick<ComicDoc, 'pageDesign' | 'handmade' | 'format' | 'style' | 'book'>;
+
+/** Whether this kind of comic has pages to number: not a webtoon (one scroll), a strip, or a handmade book. */
+export const numberable = (doc: Pick<ComicDoc, 'handmade' | 'format'>): boolean => designable(doc) && doc.format?.kind !== 'strip';
+
+/** Page numbers switched on by the person (or by a new comic's start): they show with or without a page design. */
+const numbersOn = (doc: NumberedDoc): boolean => doc.book?.pageNumbers === true && numberable(doc);
+
+/** Whether the pages show their number now: the book's switch, else what the page design does. */
+export const pageNumbersShown = (doc: NumberedDoc): boolean =>
+  numbersOn(doc) || (doc.book?.pageNumbers !== false && (designOf(doc)?.folio ?? 'none') !== 'none');
+
+/**
+ * Whether the pages are drawn on a plate (plate.ts platePage gives one): a page design, or page numbers on. Every
+ * export asks this, never "is there a page design?", or the number would be missing from the file.
+ */
+export const wearsPlate = (doc: NumberedDoc): boolean => !!designOf(doc) || numbersOn(doc);
 
 /** The colour a resolved design's paper is drawn in: the Original's measured tone, else the swatch. */
 export const paperTone = (d: Pick<DesignEntry, 'paper' | 'tone'>): string => d.tone ?? PAPER_TONES[d.paper] ?? '#ffffff';

@@ -1,6 +1,7 @@
-// The plan card (docs/features/comic-studio-v4.md § One approval): a finished page plan, its price and one Approve, in
-// one card. Every page is there as a wireframe with its one-sentence beat, so what is approved is what was read. It
-// stands in for the page breakdown and the approval the server posts side by side (older clients still show those two).
+// The plan card older comics have (docs/features/comic-studio-v4.md § One approval; a new plan is offered on the Book
+// card, simple/BookCard.tsx): a finished page plan, its price and one Approve, in one card. Every page is there as a
+// wireframe with its one-sentence beat, so what is approved is what was read. It stands in for the page breakdown and the
+// approval the server posts side by side (older clients still show those two).
 //
 // Only for a plan nothing has been drawn from: a budget stop, a redraw and a handmade book keep GateCard's own words.
 // Prices read as they do there (conversation/cost.ts): ink, never tinted, a share of the usage for included plans.
@@ -29,6 +30,19 @@ import { useAction } from './useAction';
 type GateCardData = Extract<Card, { type: 'gate' }>;
 
 const hasPicture = (doc: ComicDoc): boolean => doc.pages.some((p) => !!p.render.asset?.path || !!p.render.history?.length);
+
+/** Under an approval's price: how many pictures it draws, and which model draws them behind Details. */
+export const DrawnBy: React.FC<{ images: number; modelName: string }> = ({ images, modelName }) => (
+  <div className="mt-1 max-w-[16rem] text-[11px] text-[var(--ds-muted)]" data-testid="gate-model">
+    {images > 0 ? <p className="m-0">{plural(images, 'picture')}</p> : null}
+    {modelName ? (
+      <details>
+        <summary className={`tap-target cursor-pointer list-none underline decoration-dotted underline-offset-2 [&::-webkit-details-marker]:hidden ${FOCUS_RING}`}>Details</summary>
+        <p className="m-0 [overflow-wrap:anywhere]">{`Drawn with ${modelName}`}</p>
+      </details>
+    ) : null}
+  </div>
+);
 
 /** Whether this approval is a whole plan's first drawing, shown as the plan card. */
 export const isPlanApproval = (doc: ComicDoc | null | undefined, gateId: string | undefined): boolean => {
@@ -96,8 +110,8 @@ const Pacing: React.FC<{ studio: ComicStudioController; doc: ComicDoc; disabled:
         </Menu>
       </span>
       {repaced && (
-        <GhostButton size="sm" className="tap-target" busy={isPending('replan')} disabled={disabled} onClick={() => void run('replan', { type: 'plan_pages' })}>
-          {`Plan again this way · ${cost.approx(usd)}`}
+        <GhostButton size="sm" className="tap-target" busy={isPending('replan')} disabled={disabled} onClick={() => void run('replan', { type: 'plan_pages', replaces: true, quotedUsd: usd, of: doc.keptPlan?.id ?? '' })}>
+          {`Write the pages again this way · ${cost.approx(usd)}`}
         </GhostButton>
       )}
     </div>
@@ -179,9 +193,7 @@ export const PlanApprovalCard: React.FC<{ card: GateCardData; studio: ComicStudi
             </p>
             <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
               {price}
-              <div className="mt-1 max-w-[16rem] truncate text-[11px] text-[var(--ds-muted)]" title={gate.model || undefined}>
-                {[gate.imageCount > 0 ? plural(gate.imageCount, 'image') : '', modelName].filter(Boolean).join(' · ')}
-              </div>
+              <DrawnBy images={gate.imageCount} modelName={modelName} />
             </div>
           </div>
           <div className="mt-3.5 flex flex-wrap gap-2">

@@ -42,9 +42,9 @@ describe('registry cards in a director reply', () => {
     const studio = makeFakeStudio({ doc });
     const { container } = render(<AssistantMessage msg={reply(card)} studio={studio} />);
     expect(registeredCard(card.type)).toBeDefined();
-    // Not the error boundary, and not the "Done — the board shows the latest." silence fallback.
+    // Not the error boundary, and not the "Done. The board shows the latest." silence fallback.
     expect(container.textContent).not.toMatch(/This card couldn’t be shown/);
-    expect(screen.queryByText('Done — the board shows the latest.')).toBeNull();
+    expect(screen.queryByText('Done. The board shows the latest.')).toBeNull();
     // The card is mounted inside the reply and shows something real.
     const slot = container.querySelector('[data-role="assistant"] [data-card-slot]') as HTMLElement;
     expect(slot).toBeTruthy();

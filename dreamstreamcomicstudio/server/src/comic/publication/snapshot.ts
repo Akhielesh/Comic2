@@ -10,6 +10,8 @@
 import { normalizeCoverBadge, normalizeKicker } from '../../../../shared/comic/release/card.js';
 import crypto from 'node:crypto';
 import {
+  bookName,
+  bookOf,
   COMIC_DOC_VERSION,
   DEFAULT_SETTINGS,
   LAYER_BLENDS,
@@ -22,9 +24,12 @@ import {
   normalizeUnitBox,
   mapAssetRefs,
   pageSourcePaths,
+  readerOf,
+  readerShowsParts,
   type AssetRef,
   type AssetVariant,
   type Balloon,
+  type BookSettings,
   type ComicDoc,
   type ComicKind,
   type Character,
@@ -42,10 +47,12 @@ import {
   type PageMotion,
   type MotionClip,
   type QcReport,
+  type ReaderSettings,
   type SpeakerMark,
   type TextTranslation
 } from '../../../../shared/comic/doc.js';
 import { normalizeAssetLibRef } from '../../../../shared/comic/assets/index.js';
+import { bookHasCover, creditLinesOf, makerLineOf, signsBook } from '../../../../shared/comic/book.js';
 import { publicCoverOf } from '../../../../shared/comic/handmade/publicCover.js';
 import { publicPageDesign } from '../../../../shared/comic/composition/designs.js';
 import { PRO_FLAG_ENV, readerMotionStage } from '../../../../shared/comic/capabilities.js';
@@ -91,6 +98,9 @@ export const kindLabelOf = (kind: ComicKind | undefined): string => KIND_LABEL[k
 /** A page (or cover) whose current art can be published: it has an asset and is not mid-render. */
 export const hasPublishableArt = (render: { status: string; asset?: AssetRef } | undefined): boolean =>
   !!render?.asset?.path && (render.status === 'ready' || render.status === 'stale');
+
+/** The cover goes out with the comic: it is drawn, and the person did not take the cover out of the book. */
+export const coverGoesOut = (doc: Pick<ComicDoc, 'cover' | 'book'>): boolean => bookHasCover(doc) && hasPublishableArt(doc.cover?.render);
 
 /** Pages with art, in reading order. */
 export const drawnPages = (doc: ComicDoc): Page[] => (doc.pages || []).filter((p) => hasPublishableArt(p.render));
@@ -215,7 +225,7 @@ export function planSnapshot(
     if (pageSourcePaths(page, { printOnly: true }).length) Object.assign(paths, extraSourceCopies(doc, page, opts.assetKey, rating, lazyIndex));
   }
   // The cover readers get (a handmade book's with the artist's name hidden; none while that copy is not made).
-  const cover = hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc) : undefined;
+  const cover = coverGoesOut(doc) ? publicCoverOf(doc) : undefined;
   const includeCover = opts.includeCover && !!cover;
   if (includeCover) Object.assign(paths, copiesFor(opts.assetKey, 'cover', withServerVariants(cover!)));
   const castCrops = planCastCrops(doc, opts.assetKey, rating);
@@ -624,6 +634,9 @@ function publicCover(cover: Cover | undefined, plan: SnapshotPlan, art: AssetRef
   if (kicker) out.kicker = kicker;
   const badge = normalizeCoverBadge(cover?.badge);
   if (badge) out.badge = badge;
+  // Who made it and when, as the person had it printed. Left out where the maker's name stays at home (hideAuthor).
+  const byline = plan.hideAuthor ? undefined : bookName(cover?.byline);
+  if (byline) out.byline = byline;
   const asset = plan.includeCover && art ? publicAsset(art, plan) : null;
   if (asset) out.render = { status: 'ready', asset, history: [] };
   return out;
@@ -706,8 +719,13 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
   // resolved here: a public copy carries no style read).
   const design = publicPageDesign(doc);
   if (design) snapshot.pageDesign = design;
-  if (doc.book) snapshot.book = plain(publicBook(doc.book));
-  if (doc.reader) snapshot.reader = plain(doc.reader);
+  if (doc.book) snapshot.book = plain(publishedBookOf(doc, { hideAuthor: plan.hideAuthor }));
+  if (doc.reader) snapshot.reader = plain(plan.hideAuthor ? withoutMaker(doc, doc.reader) : doc.reader);
+  // Apps on people's phones read only the reader's own credits line: they get who made it from there.
+  if (readerShowsParts(doc) && bookOf(doc).endPage && !plan.hideAuthor && !doc.reader?.credits?.trim()) {
+    const maker = makerLineOf(creditLinesOf(doc));
+    if (maker) snapshot.reader = { ...(snapshot.reader ?? plain(readerOf(doc))), credits: maker.text };
+  }
   // PUB-4: the Extras section: the copies made (pub/ paths only, no live path, no verdict), and the notes' mark.
   const extras = publicExtras(plan, pages);
   if (extras) snapshot.extras = extras;
@@ -769,11 +787,46 @@ function publicExtras(plan: SnapshotPlan, pages: readonly Page[]): PublicExtras 
   return out.covers || out.sketches || out.notes ? out : undefined;
 }
 
-/** The book settings readers get: everything but the owner's premiere mark (fn-premiere). */
-function publicBook(book: ComicDoc['book']): ComicDoc['book'] {
-  if (!book || book.premieredAt === undefined) return book;
-  const { premieredAt: _premiered, ...rest } = book;
+/**
+ * A line that says the maker's name, in any case and wherever it stands in the line; in a comic made with all its parts
+ * also one that signs the book ("Story by …") without a name on record: its credits show on the reader's last page.
+ */
+const namesMaker = (doc: Pick<ComicDoc, 'book'>, line: string | undefined): boolean => {
+  if (readerShowsParts(doc) && signsBook(line)) return true;
+  const author = bookName(doc.book?.author)?.toLowerCase();
+  return !!author && !!line?.toLowerCase().includes(author);
+};
+/** The End card's settings without a credits line that says the maker's name (hideAuthor). */
+const withoutMaker = (doc: ComicDoc, reader: ReaderSettings): ReaderSettings => {
+  if (!namesMaker(doc, reader.credits)) return reader;
+  const { credits: _named, ...rest } = reader;
   return rest;
+};
+
+/**
+ * The book settings readers get: everything but the owner's premiere mark (fn-premiere).
+ *
+ * A comic made since books start with all their parts is written down finished: its parts as they are in the whole book
+ * (the copy holds only the drawn pages, so it could not work them out again), its credit lines as words, and an empty
+ * `auto`, the mark of such a comic. An older comic's settings go out exactly as stored.
+ *
+ * What such a comic does not print stays home too: no credit lines with its last page off, and no name with neither that
+ * page nor a title page.
+ *
+ * `hideAuthor`: the maker's name stays out, and every credit line that says it. The person's own copy, their PDF and
+ * their print keep it.
+ */
+export function publishedBookOf(doc: ComicDoc, opts: { hideAuthor?: boolean } = {}): ComicDoc['book'] {
+  const stored = doc.book;
+  if (!stored) return stored;
+  const marked = readerShowsParts(doc);
+  if (!marked && stored.premieredAt === undefined && !opts.hideAuthor) return stored;
+  const { premieredAt: _premiered, ...rest } = marked ? bookOf(doc) : stored;
+  const out: BookSettings = marked ? { ...rest, auto: [], credits: rest.endPage ? creditLinesOf(doc).map((l) => l.text) : [] } : { ...rest };
+  if (marked && !rest.endPage && !rest.titlePage) delete out.author;
+  if (!opts.hideAuthor) return out;
+  const { author: _author, ...unsigned } = out;
+  return { ...unsigned, ...(out.credits ? { credits: out.credits.filter((c) => !namesMaker(doc, c)) } : {}) };
 }
 
 /** Every storage path inside a snapshot (assets + variants), for the reader's url map. */
@@ -825,9 +878,10 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
       doc.cover?.tagline,
       doc.cover?.lettering,
       doc.cover?.titleStyle,
-      hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc)?.path ?? '' : '',
+      coverGoesOut(doc) ? publicCoverOf(doc)?.path ?? '' : '',
       // PUB-1: the kicker and badge readers see on the cover, only when set (older covers keep their fingerprint).
-      ...(doc.cover?.kicker || doc.cover?.badge ? [doc.cover.kicker ?? null, doc.cover.badge ?? null] : [])
+      ...(doc.cover?.kicker || doc.cover?.badge ? [doc.cover.kicker ?? null, doc.cover.badge ?? null] : []),
+      ...(doc.cover?.byline ? [{ byline: doc.cover.byline }] : [])
     ],
     // PUB-1: the link card's design (what the link preview shows), only when the person designed one.
     ...(doc.release?.card ? { releaseCard: doc.release.card } : {}),
@@ -858,8 +912,9 @@ const fingerprintView = (doc: ComicDoc, languages: string[]) => {
     letterStyle: doc.letterStyle,
     // LAY-4: a page design, appended only when the comic has one, so every comic without it keeps its fingerprint.
     ...(publicPageDesign(doc) ? { pageDesign: publicPageDesign(doc) } : {}),
-    // When the owner's premiere played is the owner's own business: never a change since publishing.
-    book: publicBook(doc.book),
+    // When the owner's premiere played is the owner's own business: never a change since publishing. The maker's name
+    // counts here even where the copy leaves it out: the fingerprint does not know the account.
+    book: publishedBookOf(doc),
     reader: doc.reader,
     i18n: publicI18n(i18nOf(doc), editions),
     // Readers hear the cast: the recordings readers would hear, only while it is on (every other comic keeps its

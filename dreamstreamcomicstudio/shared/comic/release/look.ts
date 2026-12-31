@@ -5,8 +5,7 @@
 
 import type { ComicDoc, CoverTitleStyle } from '../doc.js';
 import type { DocOp } from '../ops.js';
-import { clearThird, mastheadBox, mastheadPreset, isMastheadPreset, thirdOf, type MastheadPresetId } from '../lettering/masthead.js';
-import { coverFaces } from '../lettering/coverTitle.js';
+import { clearThird, coverFaces, mastheadBox, mastheadPreset, isMastheadPreset, thirdOf, type MastheadPresetId } from '../lettering/masthead.js';
 import { CARD_TEMPLATE_LABEL, CARD_TONE_LABEL, normalizeCoverBadge, normalizeKicker, normalizeReleaseCard, HEX6, type CoverBadge, type ReleaseCard } from './card.js';
 
 export interface ReleaseLook {

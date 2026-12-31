@@ -296,6 +296,12 @@ export interface StudioState {
   repliesLanded?: { id: string; asked: number; at: number }[];
   /** When the newest message of the person's landed (this browser's clock). */
   askedAt?: number;
+  /**
+   * The revision that last changed each board tab from outside this tab (the Director, a job, a picture landing; never
+   * the person's own edit coming back). useStudio reads it against what the person has opened since: a dot on the tab.
+   * Optional; absent = nothing changed in this visit.
+   */
+  touched?: TabRevs;
   // --- live agent (plan §3 A1; optional so an older state shape stays valid; absent = empty) ---
   queue?: QueueState;
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
@@ -311,6 +317,9 @@ export interface StudioState {
    */
   draftFeeds?: Record<string, string>;
 }
+
+/** A revision per board tab (StudioState.touched). */
+export type TabRevs = Readonly<Partial<Record<BoardTab, number>>>;
 
 export const initialStudioState = (): StudioState => ({
   base: null,
@@ -547,27 +556,31 @@ const tabForOp = (op: DocOp): BoardTab | null => {
   }
 };
 
-/** The board area the most recent meaningful op in a batch touched (null = no switch). */
-export const tabForOps = (ops: DocOp[]): BoardTab | null => {
-  for (let i = ops.length - 1; i >= 0; i -= 1) {
-    const tab = tabForOp(ops[i]);
-    if (tab) return tab;
+/** The board tabs a batch changed, each once (none for a message, a price, a setting). */
+export const tabsChangedBy = (ops: DocOp[]): BoardTab[] => {
+  const tabs = new Set<BoardTab>();
+  for (const op of ops) {
+    const tab = tabForOp(op);
+    if (tab) tabs.add(tab);
   }
-  return null;
+  return [...tabs];
 };
 
 /** Something the Cover page shows: its words, its picture, or the comic's own title, which stands in for a missing one. */
 const showsOnCover = (op: DocOp): boolean => tabForOp(op) === 'cover' || (op.op === 'brief' && !!op.patch && 'title' in op.patch);
 
+/** The page plan landing, or a page being drawn: waiting for its turn, on its way, or its new picture. */
+const makesPages = (op: DocOp): boolean =>
+  op.op === 'pages' || (op.op === 'render' && op.target?.kind === 'page' && (op.patch?.status === 'queued' || op.patch?.status === 'rendering' || !!op.patch?.asset));
+
 /**
- * Where to go to follow a batch of ops from the tab on screen (null: stay). The cover is on two pages, its own and a card
- * in Pages, so a change to it leaves neither; and a batch that changed the pages too is followed to Pages, where both are.
+ * Where a batch brings the board (null: it stays). Only pages being made do, to Pages: any other change leaves the page
+ * the person is on and puts a dot on its own tab (`touched`). The cover is on two pages, its own and a card in Pages, so
+ * a run that draws it with the pages leaves neither.
  */
 export const followTab = (ops: DocOp[], current: BoardTab): BoardTab | null => {
-  const latest = tabForOps(ops);
-  if (current === 'cover' && ops.some(showsOnCover)) return null;
-  const target = latest === 'cover' && (current === 'pages' || ops.some((op) => tabForOp(op) === 'pages')) ? 'pages' : latest;
-  return target === current ? null : target;
+  if (current === 'pages' || !ops.some(makesPages)) return null;
+  return current === 'cover' && ops.some(showsOnCover) ? null : 'pages';
 };
 
 /**
@@ -796,12 +809,17 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   });
   const takesLanded = landedNow.length ? [...(state.takesLanded ?? []).filter((p) => !landedNow.includes(p)), ...landedNow].slice(-MAX_TAKES_LANDED) : state.takesLanded;
 
+  // Our own edit coming back (or another tab of ours): never yank the board for it, and nothing to point out.
+  const echo = origin === 'user' || isEchoOf(event.ops, state.optimistic);
+  const changed = echo ? [] : tabsChangedBy(event.ops);
+
   return withView({
     ...state,
     base: nextBase,
     streams,
     drafts,
     pendingMessage,
+    ...(changed.length ? { touched: { ...state.touched, ...Object.fromEntries(changed.map((tab) => [tab, event.rev])) } } : {}),
     ...(queue !== state.queue ? { queue } : {}),
     behindRev: Math.max(state.behindRev, event.rev),
     syncDue: state.syncDue || droppedClears,
@@ -816,8 +834,7 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
     lastOps: {
       rev: event.rev,
       ops: event.ops,
-      // Our own edit coming back (or another tab of ours): never yank the board for it.
-      echo: origin === 'user' || isEchoOf(event.ops, state.optimistic),
+      echo,
       ...(origin ? { origin } : {}),
       ...(label ? { label } : {})
     },

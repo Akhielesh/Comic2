@@ -146,7 +146,7 @@ describe('set_style {drawings:true} ("like my drawings")', () => {
     empty.style = { status: 'empty', refs: [], options: [] };
     const { session, ctx, call } = toolsFor(empty, ON, [drawing(NEW)]);
     const out = await call({ drawings: true, attachmentRefs: [1] });
-    expect(out).toMatch(/^Style: led by their drawings \(1 in Style\)/);
+    expect(out).toMatch(/^Style: led by their drawings \(1 in Look\)/);
     expect(session.doc.style).toMatchObject({ lead: 'samples', strength: 'exact', status: 'drafted' });
     expect(session.doc.style.refs.map((r) => r.path)).toEqual([NEW]);
     expect(session.doc.style.spec ?? '').toBe('');
@@ -157,7 +157,7 @@ describe('set_style {drawings:true} ("like my drawings")', () => {
 
   it('with no drawing in Style, it says to attach one (nothing changes)', async () => {
     const { session, call } = toolsFor(plannedDoc(), ON);
-    expect(await call({ drawings: true })).toMatch(/^Error: There is no drawing in Style yet/);
+    expect(await call({ drawings: true })).toMatch(/^Error: There is no drawing in Look yet/);
     expect(session.doc.style.lead).toBeUndefined();
   });
 
@@ -193,7 +193,7 @@ describe('use_preset and the library tools while the drawings lead', () => {
     expect(session.doc.style.presetId).toBeUndefined();
     const done = await startAction(ctx, { type: 'use_preset', presetId: 'noir-ink', switchFrom: 'samples' }, { confirmed: true });
     expect(done.outcome.status).toBe('done');
-    expect(done.outcome.message).toContain('Your drawings are kept in Style.');
+    expect(done.outcome.message).toContain('Your drawings are kept in Look.');
     expect(session.doc.style).toMatchObject({ presetId: 'noir-ink' });
     expect(session.doc.style.lead ?? null).toBeNull();
     expect(session.doc.style.refs).toHaveLength(3);
@@ -209,7 +209,7 @@ describe('use_preset and the library tools while the drawings lead', () => {
     expect(session.doc.style.status).not.toBe('locked');
     const done = await startAction(ctx, { type: 'pick_style', optionId: 'opt_1', switchFrom: 'samples' }, { confirmed: true });
     expect(done.outcome.status).toBe('done');
-    expect(done.outcome.message).toContain('Your drawings are kept in Style.');
+    expect(done.outcome.message).toContain('Your drawings are kept in Look.');
     expect(session.doc.style).toMatchObject({ status: 'locked', name: 'Soft wash' });
     expect(session.doc.style.lead ?? null).toBeNull();
     expect(session.doc.style.refs).toHaveLength(3);
@@ -223,16 +223,17 @@ describe('use_preset and the library tools while the drawings lead', () => {
     expect(session.doc.style.presetId).toBe('noir-ink');
   });
 
-  it('suggest_presets / use_preset are not offered over the drawings, and no "Show me 3 styles" chip', () => {
+  it('suggest_presets / use_preset are not offered over the drawings, and no look chip', () => {
     const led = styleDoc();
     led.style.status = 'drafted';
     led.style.spec = '';
     expect(libraryToolGroup.when!(testContext(newSession(led), { caps: ON }), createDirectorTurn({ userText: 'hi' }))).toBe(false);
     expect(libraryToolGroup.when!(testContext(newSession(led), { caps: OFF }), createDirectorTurn({ userText: 'hi' }))).toBe(true);
-    expect(nextStepsFor(led).map((s) => s.label)).not.toContain('Show me 3 styles');
+    const look = (d: Parameters<typeof nextStepsFor>[0]) => nextStepsFor(d).filter((s) => /\blooks?\b/i.test(s.label));
+    expect(look(led)).toEqual([]);
     const notLed = styleDoc(false);
     notLed.style.spec = '';
-    expect(nextStepsFor(notLed).map((s) => s.label)).toContain('Show me 3 styles');
+    expect(look(notLed)).toHaveLength(1);
   });
 });
 
@@ -313,7 +314,7 @@ describe('the drawings card', () => {
     const clean = sanitizePatchOps(base, ops, { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 });
     expect(clean.map((o) => o.op)).toEqual(['ref_transfer', 'style_lead']);
     // Without the drawing in the same batch there is nothing to lead.
-    expect(() => sanitizePatchOps(doc(), [ops[1]], { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 })).toThrow(/Add a drawing to Style first/);
+    expect(() => sanitizePatchOps(doc(), [ops[1]], { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 })).toThrow(/Add a drawing to Look first/);
   });
 
   it('a young creator’s own drawings lead Exactly: Inspired is set to Exactly, but never on published art or a Library look alone', () => {
@@ -381,8 +382,8 @@ describe('the Director and the writer', () => {
       expect(system.includes(JSON.stringify(STYLE_SAMPLES_RULE).slice(1, -1)), `caps ${caps.styleSamples}`).toBe(caps === ON);
       expect(system.includes('STYLE_SAMPLES:'), `caps ${caps.styleSamples}`).toBe(caps === ON);
     }
-    expect(styleSamplesLine(styleDoc())).toMatch(/^STYLE_SAMPLES: led by their own drawings \(2 in Style, exactly like theirs\)/);
-    expect(styleSamplesLine(styleDoc(false))).toMatch(/^STYLE_SAMPLES: 2 drawings in Style, not leading/);
+    expect(styleSamplesLine(styleDoc())).toMatch(/^STYLE_SAMPLES: led by their own drawings \(2 in Look, exactly like theirs\)/);
+    expect(styleSamplesLine(styleDoc(false))).toMatch(/^STYLE_SAMPLES: 2 drawings in Look, not leading/);
   });
 
   it('an unfiled drawing at the end of a turn: asked (flag on) instead of filed; KID-2\'s Picked card (flag off)', async () => {

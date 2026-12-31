@@ -162,7 +162,7 @@ describe('the options go once the conversation has moved on, and one quiet line 
     expect(slot(container, 'q_look')!.querySelectorAll('[data-option-text], input')).toHaveLength(0);
     const rows = container.querySelectorAll('[data-role="assistant"]');
     expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toMatch(/Changed 1 thing/);
+    expect(rows[0].textContent).toMatch(/Now 6 pages/);
   });
 });
 

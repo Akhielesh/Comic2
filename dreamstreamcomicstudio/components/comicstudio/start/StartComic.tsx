@@ -114,18 +114,25 @@ const KeyboardInsetMount: React.FC = () => {
  * lines when it arrives.
  */
 function useIdeaParts(idea: string, onIdea: (idea: string) => void) {
-  const [held, setHeld] = useState(() => ({ ...splitIdea(idea), idea }));
+  const [held, setHeld] = useState((): { words: string; lines: StartLines; idea: string; lengthKnown?: string } => ({ ...splitIdea(idea), idea }));
   let now = held;
   if (idea !== held.idea) {
     now = { ...splitIdea(idea), idea };
     setHeld(now);
   }
-  const set = (words: string, lines: StartLines) => {
+  const set = (words: string, lines: StartLines, lengthKnown = now.lengthKnown) => {
     const next = joinIdea(words, lines);
-    setHeld({ words, lines, idea: next });
+    setHeld({ words, lines, idea: next, lengthKnown });
     if (next !== idea) onIdea(next);
   };
-  return { words: now.words, lines: now.lines, setWords: (words: string) => set(words, now.lines), setLines: (lines: StartLines) => set(now.words, lines) };
+  return {
+    words: now.words,
+    lines: now.lines,
+    /** The count the words asked for when the length was last picked here (startLines.ts lengthAsks). */
+    lengthKnown: now.lengthKnown,
+    setWords: (words: string) => set(words, now.lines),
+    setLines: (lines: StartLines, lengthKnown?: string) => set(now.words, lines, lengthKnown)
+  };
 }
 
 export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onName, onMake, ways, pending, error, young, maxPages = DOC_LIMITS.pages, usual, note, trayDeps }) => {
@@ -135,7 +142,7 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
   const sideways = surface === 'phone' && ff.orientation === 'landscape';
   const phone = surface === 'phone' && !sideways;
   const box = useRef<HTMLTextAreaElement>(null);
-  const { words, lines, setWords, setLines } = useIdeaParts(idea, onIdea);
+  const { words, lines, lengthKnown, setWords, setLines } = useIdeaParts(idea, onIdea);
   const typingOn = useTypingHelpOn();
   const typing = useTypingHelp({ ref: box, enabled: typingOn && !pending, value: words });
   const tray = useDrawingTray(trayDeps);
@@ -153,7 +160,7 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
     if (!canMake) return;
     // Read, not taken: were the start to fail, the same words (and their fixes) go again with the next Make.
     const fixed = typing.peekFixed();
-    const sent = linesToSend(words, lines, { usual, young, maxPages, drawings: tray.ready.length });
+    const sent = linesToSend(words, lines, { usual, young, maxPages, drawings: tray.ready.length, lengthKnown });
     onMake({ text: joinIdea(said, sent), drawings: tray.ready, ...(fixed ? { fixed } : {}) });
   };
   const write = (text: string) => setWords(text.slice(0, STORY_LIMIT));
@@ -303,6 +310,7 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
         words={words}
         lines={lines}
         onLines={setLines}
+        lengthKnown={lengthKnown}
         usual={usual}
         drawings={{ count: tray.ready.length, previewUrl: tray.drawings.find((d) => d.state === 'ready')?.previewUrl }}
         young={young}

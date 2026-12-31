@@ -348,7 +348,7 @@ describe('quotes through the PriceBook (models.md §2.3)', () => {
     expect(session.doc.gate).toMatchObject({ status: 'open', reason: 'policy' });
     expect(session.doc.gate!.estimateUsd).toBeCloseTo(real, 4);
     // staleFrom: the card says the price changed, from the quote on the button.
-    expect(lastMsg(session.doc).text).toContain(`The price changed since that button was shown: page 1 is now ≈ $${real.toFixed(2)} (was $${quotedUsd.toFixed(2)})`);
+    expect(lastMsg(session.doc).text).toContain(`Drawing page 1 now costs ≈ $${real.toFixed(2)}, not $${quotedUsd.toFixed(2)}.`);
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(ctx.billingFake.reserves).toHaveLength(0);
   });
@@ -444,10 +444,10 @@ describe('money-safe preflight (reliability.md §2)', () => {
     const { session, ctx } = setup(drawnDoc('nano-banana-2.1'), { images });
     await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1', 'pg_2'] }, UI);
     const last = lastMsg(session.doc);
-    expect(last.text).toContain(
-      "Google AI Studio is rate-limiting Nano Banana 2.1 right now (OpenRouter · 429 · upstream Google AI Studio). Page 2 wasn't drawn, and you weren't charged for it. Your comic stays on Nano Banana 2.1 so every page matches."
-    );
-    expect(last.text).not.toMatch(/failed —|throttled by its provider/);
+    // Plain words in the message; the service, the model and the provider's own words are on the outage card.
+    expect(last.text).toContain('1 of 2 pages is drawn: page 1.');
+    expect(last.text).toContain("The picture service is very busy right now. Page 2 wasn't drawn, and you weren't charged for it.");
+    expect(last.text).not.toMatch(/Nano|Google|OpenRouter|429|throttled by its provider/);
     const outage = (last.cards || []).filter((c) => c.type === 'model_outage');
     expect(outage).toEqual([
       expect.objectContaining({ modelId: 'nano-banana-2.1', origin: 'mid_run', chargedUsd: 0, blockedAction: expect.objectContaining({ type: 'render_pages', pageIds: ['pg_2'] }), options: [{ kind: 'wait_and_retry' }] })
@@ -500,7 +500,8 @@ describe('replays with the real image client over fake transports', () => {
     expect(t.geminiCalls.every((c) => c.model === 'gemini-nano-banana-2.1')).toBe(true);
     expect(t.geminiCalls.length).toBeGreaterThan(0); // the same model was tried on the other same-payer route
     const last = lastMsg(session.doc);
-    expect(last.text).toContain('stays on Nano Banana 2.1');
+    expect(last.text).toMatch(/^The picture service .*Page 1 wasn't drawn, and you weren't charged for it\./);
+    expect(last.cards?.find((c) => c.type === 'model_outage')).toMatchObject({ modelId: 'nano-banana-2.1' });
     const failedEntries = session.doc.spend.entries.filter((e) => e.outcome === 'failed');
     expect(failedEntries.length).toBeGreaterThan(0);
     expect(failedEntries.every((e) => e.usd === 0 && e.model === 'nano-banana-2.1')).toBe(true);

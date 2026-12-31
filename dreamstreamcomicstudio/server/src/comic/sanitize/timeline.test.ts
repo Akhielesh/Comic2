@@ -163,6 +163,35 @@ describe('page_restore', () => {
 });
 
 describe('book', () => {
+  it('takes page numbers, the maker’s name, the last page’s words and "No cover", and null clears each', () => {
+    const op = run(fixture(), { op: 'book', patch: { pageNumbers: false, author: '  Mina \n Vale ', closing: 'to_be_continued', cover: 'none' } });
+    expect(op).toEqual({ op: 'book', patch: { pageNumbers: false, author: 'Mina Vale', closing: 'to_be_continued', cover: 'none' } });
+    const cleared = { pageNumbers: null, author: null, closing: null, cover: null };
+    expect(run(fixture(), { op: 'book', patch: cleared })).toEqual({ op: 'book', patch: cleared });
+    expect(run(fixture(), { op: 'book', patch: { author: '   ' } })).toEqual({ op: 'book', patch: { author: null } });
+    for (const patch of [{ pageNumbers: 'yes' }, { author: 7 }, { author: 'x'.repeat(61) }, { closing: 'The End' }, { cover: 'auto' }]) rejects(() => run(fixture(), { op: 'book', patch }), 400);
+  });
+
+  it('only a comic that already has the automatic list takes it back (Undo); no patch marks an older comic', () => {
+    rejects(() => run(fixture(), { op: 'book', patch: { auto: ['endPage'] } }), 400);
+    const doc = applyOps(fixture(), [{ op: 'book', patch: { titlePage: false, endPage: true, backCover: 'auto', pageNumbers: true, auto: ['titlePage', 'endPage', 'backCover'] } }]);
+    const ops = sanitizePatchOps(doc, [{ op: 'book', patch: { endPage: false } }], sctx());
+    const off = applyOps(doc, ops);
+    expect(off.book?.auto).toEqual(['titlePage', 'backCover']);
+    const undone = applyOps(off, sanitizePatchOps(off, inverseOps(doc, ops) ?? [], sctx()));
+    expect(undone.book).toEqual(doc.book);
+    expect(run(doc, { op: 'book', patch: { auto: ['endPage', 'secret', 'backCover'] } })).toEqual({ op: 'book', patch: { auto: ['endPage', 'backCover'] } });
+  });
+
+  it('the cover’s name line is one clean line, and empty takes it off', () => {
+    const doc = fixture();
+    expect(sanitizePatchOps(doc, [{ op: 'cover', patch: { byline: ' Mina   Vale, May 2027 ' } }], sctx())).toEqual([{ op: 'cover', patch: { byline: 'Mina Vale, May 2027' } }]);
+    const signed = applyOps(doc, [{ op: 'cover', patch: { byline: 'Mina Vale' } }]);
+    expect(applyOps(signed, sanitizePatchOps(signed, [{ op: 'cover', patch: { byline: '' } }], sctx())).cover.byline).toBeUndefined();
+    expect(applyOps(signed, sanitizePatchOps(signed, [{ op: 'cover', patch: { byline: null } }], sctx())).cover.byline).toBeUndefined();
+    rejects(() => sanitizePatchOps(doc, [{ op: 'cover', patch: { byline: 5 } } as never], sctx()), 400);
+  });
+
   it('keeps only valid keys with bounded text', () => {
     const op = run(fixture(), { op: 'book', patch: { titlePage: true, backCover: 'auto', blurb: '  Big day.  ', credits: ['Story: Maya', '  ', 'Art: AI'], unknown: 1 } });
     expect(op).toEqual({ op: 'book', patch: { titlePage: true, backCover: 'auto', blurb: 'Big day.', credits: ['Story: Maya', 'Art: AI'] } });

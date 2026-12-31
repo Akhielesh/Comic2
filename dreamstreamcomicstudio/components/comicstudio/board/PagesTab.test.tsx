@@ -259,7 +259,7 @@ describe('PagesTab', () => {
       const button = within(header()).getByRole('button', { name: 'Draw 2 pages' });
       const note = document.getElementById(button.getAttribute('aria-describedby')!)!;
       expect(note).toHaveTextContent(`≈ ${formatUsd(quote.usd)}`);
-      expect(note).toHaveTextContent('page 2 is held back — too much text for its panels');
+      expect(note).toHaveTextContent('page 2 is held back: too much text for its panels');
       expect(within(header()).queryByRole('button', { name: /more/ })).toBeNull();
       // The run is the server's Render all (it holds the same page back and offers the free fixes).
       fireEvent.click(button);
@@ -284,7 +284,7 @@ describe('PagesTab', () => {
       expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
       expect(within(header()).queryByRole('button', { name: /^Draw/ })).toBeNull();
       expect(document.getElementById('pages-draw-all-price')).toBeNull();
-      expect(header()).toHaveTextContent('Pages 2, 5 and 6 are held back — too much text for their panels. Fit the words, or draw them anyway from the page.');
+      expect(header()).toHaveTextContent('Pages 2, 5 and 6 are held back: too much text for their panels. Fit the words, or draw them anyway from the page.');
       expect(header().textContent).not.toContain('$');
       fireEvent.click(within(header()).getByRole('button', { name: 'Open page 2' }));
       expect(studio.openPage).toHaveBeenCalledWith('pg_2');
@@ -385,6 +385,14 @@ describe('PagesTab', () => {
       for (const n of [1, 3, 4]) expect(within(card(n)).queryByText(WAITING)).toBeNull();
       unmount();
     }
+  });
+
+  it('"No cover": the pages stand without a cover card, so nothing offers to draw one', () => {
+    const base = gatedDoc(gateFor({ type: 'render_pages' }));
+    const studio = dollarStudio({ ...base, book: { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' } });
+    render(<PagesTab studio={studio} doc={studio.doc!} />);
+    expect(screen.queryByTestId('cover-card')).toBeNull();
+    expect(screen.getByRole('switch', { name: 'No cover' })).toBeChecked();
   });
 
   it('an approval that also draws the cover: the cover card waits too, without its price', () => {
@@ -849,7 +857,7 @@ describe('PagesTab', () => {
     host.remove();
   });
 
-  it('while a plan of work draws the pages, the header says so and offers no draw-all of its own', () => {
+  it('while the comic’s offer waits, or its run draws the pages, the header says so and offers no draw-all of its own', () => {
     const step = { id: 's1', kind: 'pages' as const, label: 'Draw 3 pages', count: 3, usd: 0.2, status: 'todo' as const };
     const withPlan = (status: WorkPlan['status'], kind: 'pages' | 'sheets' = 'pages') =>
       dollarStudio(makeSampleDoc((d) => {
@@ -857,8 +865,13 @@ describe('PagesTab', () => {
         d.workPlan = { id: 'wp_1', kind: 'run', status, createdAt: SAMPLE_NOW, steps: [{ ...step, kind }] };
       }));
     const show = (studio: StudioController) => <PagesTab studio={studio} doc={studio.doc!} />;
-    const view = render(show(withPlan('proposed')));
-    expect(header()).toHaveTextContent('The plan of work draws these pages. Approve it in the chat.');
+    const proposed = withPlan('proposed');
+    const view = render(show(proposed));
+    expect(header()).toHaveTextContent('Your Book card has the price. Approve it in the chat.');
+    fireEvent.click(within(header()).getByRole('button', { name: 'See your book' }));
+    expect(proposed.runClientAction).toHaveBeenCalledWith({ type: 'show_book' });
+    // Approving the plan of pages alone is no second Approve beside the card.
+    expect(within(header()).queryByRole('button', { name: /Approve plan only/ })).toBeNull();
     expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
     expect(header()).not.toHaveTextContent(/\$/);
     // One page can still be drawn on its own, quietly: the plan's Approve is the screen's one primary action.
@@ -872,18 +885,42 @@ describe('PagesTab', () => {
     expect(isPrimary(within(header()).getByRole('button', { name: DRAW_ALL }))).toBe(false);
     view.rerender(show(withPlan('declined')));
     expect(isPrimary(within(header()).getByRole('button', { name: DRAW_ALL }))).toBe(true);
-    expect(header()).not.toHaveTextContent('plan of work');
+    expect(header()).not.toHaveTextContent('Your Book card');
   });
 
   it('the Book section toggles free software pages with an undo', () => {
     const studio = makeStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     const book = screen.getByRole('region', { name: 'Book pages' });
-    expect(book).toHaveTextContent('Free — made by the editor, no AI cost');
+    expect(book).toHaveTextContent('Free, made by the editor');
     fireEvent.click(within(book).getByRole('switch', { name: 'Title page' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'book', patch: { titlePage: true } }], { label: 'Change book pages' });
     fireEvent.click(within(book).getByRole('switch', { name: 'Back cover' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'book', patch: { backCover: 'auto' } }], { label: 'Change book pages' });
+  });
+
+  it('the Book section holds the page numbers, the maker’s name, the last page’s words and No cover', () => {
+    const studio = makeStudio();
+    render(<PagesTab studio={studio} doc={studio.doc!} />);
+    const book = screen.getByRole('region', { name: 'Book pages' });
+    const sent = (patch: object) => expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'book', patch }], { label: 'Change book pages' });
+    fireEvent.click(within(book).getByRole('switch', { name: 'Page numbers' }));
+    sent({ pageNumbers: true });
+    fireEvent.click(within(book).getByRole('switch', { name: 'No cover' }));
+    sent({ cover: 'none' });
+    fireEvent.click(within(book).getByRole('radio', { name: 'To be continued' }));
+    sent({ closing: 'to_be_continued' });
+    const name = within(book).getByLabelText('Your name');
+    fireEvent.change(name, { target: { value: '  Mina   Vale ' } });
+    fireEvent.blur(name);
+    sent({ author: 'Mina Vale' });
+    expect(within(book).queryByText(/A shared link does not show it/)).toBeNull();
+  });
+
+  it('a child reads what a shared link does with a name', () => {
+    const doc = makeSampleDoc();
+    render(<PagesTab studio={makeStudio(doc, { caps: { ...DEFAULT_CAPS, youngCreator: true } })} doc={doc} />);
+    expect(screen.getByLabelText('Your name')).toHaveAccessibleDescription('First name or a pen name. It prints in your book. A shared link does not show it.');
   });
 
   it('offers nothing to draw once every page is drawn (Read is in the studio header)', () => {
@@ -898,11 +935,27 @@ describe('PagesTab', () => {
     expect(document.getElementById('pages-draw-all-price')).toBeNull();
   });
 
-  it('offers to plan when there are no pages', () => {
-    const studio = makeStudio(makeSampleDoc((d) => ((d.pages = []), (d.planStatus = 'none'))));
+  it('offers to write the pages when there are none, with its price on the button, and sends the price it showed', () => {
+    const studio = dollarStudio(makeSampleDoc((d) => ((d.pages = []), (d.planStatus = 'none'))));
     render(<PagesTab studio={studio} doc={studio.doc!} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Plan the pages' }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'plan_pages' });
+    const write = screen.getByRole('button', { name: /^Write the pages · .*\$\d/ });
+    fireEvent.click(write);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'plan_pages', quotedUsd: expect.any(Number) });
     expect(document.querySelector('[data-empty-art="pages"]')).not.toBeNull();
+  });
+
+  it('while the Book card waits, an empty Pages tab points at it and has no price of its own', () => {
+    const studio = dollarStudio(
+      makeSampleDoc((d) => {
+        d.pages = [];
+        d.planStatus = 'none';
+        d.workPlan = { id: 'wp_1', kind: 'book', status: 'proposed', createdAt: SAMPLE_NOW, steps: [{ id: 's0', kind: 'plan', label: 'Write the story', count: 4, usd: 0.02, status: 'todo' }, { id: 's1', kind: 'pages', label: 'Draw 4 pages', count: 4, usd: 0.3, status: 'todo' }] };
+      })
+    );
+    const { container } = render(<PagesTab studio={studio} doc={studio.doc!} />);
+    expect(screen.queryByRole('button', { name: /Write the pages/ })).toBeNull();
+    expect(container.textContent).not.toMatch(/\$/);
+    fireEvent.click(screen.getByRole('button', { name: 'See your book' }));
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'show_book' });
   });
 });

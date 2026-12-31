@@ -4,8 +4,7 @@
 // (a phone at 320, a phone on its side at 852 × 393, a tablet, a desktop) and in either direction; the End card of an
 // Original for a signed-in reader; the Look card when only the Original leads (its crops, its words, its palette and
 // "From: <title>") and when the person's drawings lead too (each trait says where it comes from and swaps, Mix them,
-// Only my drawings); and the Style panel's "Use this look" for the presets with sample art. Each demo is live on a
-// local copy of a synthetic comic: nothing is fetched, adopted or sent, and every comic title but the Original's own is
+// Only my drawings). Each demo is live on a local copy of a synthetic comic: nothing is fetched, adopted or sent, and every comic title but the Original's own is
 // invented. The Original's pictures are its static thumbnail (public/assets/original-looks), the drawings SVG doodles.
 
 import React, { useMemo, useRef, useState } from 'react';
@@ -16,22 +15,18 @@ import { ORIGINAL_STYLE_KITS, originalLookOf } from '../../../shared/comic/origi
 import { STYLE_MEASURES } from '../../../shared/comic/style/fingerprint';
 import { kitRefsOf } from '../../../shared/comic/style/mix';
 import { profileKeyOf } from '../../../shared/comic/style/sampleSet';
-import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { COMIC_STUDIO_VERSION } from '../../../services/studioDeepLink';
 import type { Project } from '../../../types';
 import { Button } from '../../ds/Button';
 import { Segmented } from '../../ds/Segmented';
 import { MUTED, WRAP_TEXT } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
-import { presetOps } from '../board/boardModel';
 import { EndCard } from '../immersive/EndCard';
 import { LOOK_ACTIONS, lookActionHrefs } from '../library/originalLooks';
-import { isSampleLook, sampleThumbnailUrl } from '../library/sampleArt';
 import type { FormFactor } from '../mobile/formFactor';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import type { StudioController } from '../types';
 import { LookCard } from './LookCard';
-import { PresetLookRow } from './PresetLookRow';
 import { UseLookSheet } from './UseLookSheet';
 
 // ── The Original and the person's drawings ─────────────────────────────────────────────────────────────────────
@@ -52,7 +47,6 @@ const OWNER = 'demo-owner';
 const HERE = 'gallery-looks';
 const drawingPath = (i: number) => `u/${OWNER}/p/${HERE}/style/drawing-${i}.png`;
 const cropPath = (i: number) => `u/${OWNER}/p/${HERE}/ref/original-${KIT.key}-${i}.webp`;
-const presetPath = (id: string) => `u/${OWNER}/p/${HERE}/ref/preset-${id}.webp`;
 
 const MINE: RefAsset[] = DOODLES.map((_, i) => ({ path: drawingPath(i), source: 'upload', at: 1, w: 800, h: 800, photo: false }));
 const CROPS: RefAsset[] = KIT.crops.map((c, i) => ({
@@ -68,14 +62,12 @@ const CROPS: RefAsset[] = KIT.crops.map((c, i) => ({
   provenance: { kind: 'original', key: KIT.key, title: KIT.title, item: `original:${KIT.key}` }
 }));
 
-/** Every picture a demo shows, by path: the drawings, the Original's crops (its one static thumbnail), a preset's sample. */
+/** Every picture a demo shows, by path: the drawings, the Original's crops (its one static thumbnail). */
 const pictureFor = (path: string | undefined): string | undefined => {
   if (!path) return undefined;
   const drawing = MINE.findIndex((r) => r.path === path);
   if (drawing >= 0) return DOODLES[drawing];
-  if (path.startsWith(`u/${OWNER}/p/${HERE}/ref/original-`)) return KIT.thumb;
-  const preset = /\/ref\/preset-([a-z-]+)\.webp$/.exec(path)?.[1];
-  return preset && isSampleLook(preset) ? sampleThumbnailUrl(preset) : undefined;
+  return path.startsWith(`u/${OWNER}/p/${HERE}/ref/original-`) ? KIT.thumb : undefined;
 };
 
 const measured = (refs: readonly RefAsset[]): StyleProfile => {
@@ -121,13 +113,6 @@ const mixedDoc = (): ComicDoc => {
   return doc;
 };
 
-/** No drawings, no Library look: the Style panel's presets with sample art offer "Use this look". */
-const presetDoc = (): ComicDoc => {
-  const doc = baseDoc();
-  const heroic = getStylePreset('modern-heroic')!;
-  return applyOps(doc, presetOps(doc, heroic));
-};
-
 // ── A local studio over one synthetic comic ─────────────────────────────────────────────────────────────────────
 
 /** As the server's measure does after a patch: with the Original's crops gone, its look leaves the profile too. */
@@ -142,7 +127,7 @@ const OUTCOME = { gated: false, aborted: false, retryable: false };
 
 /**
  * Ops apply to the copy here. library_use `original:<key>` puts the Original's look back as it was (the Undo of "Only my
- * drawings"); `preset:<id>` sets the preset's words with its sample picture leading at Inspired. Nothing is sent.
+ * drawings"). Nothing is sent.
  */
 const useLocalStudio = (initial: () => ComicDoc, caps: StudioCaps): StudioController => {
   const [doc, setDoc] = useState(initial);
@@ -155,22 +140,7 @@ const useLocalStudio = (initial: () => ComicDoc, caps: StudioCaps): StudioContro
         setDoc(first.current());
         return { ok: true };
       }
-      const presetId = itemId.startsWith('preset:') ? itemId.slice('preset:'.length) : '';
-      const preset = presetId ? getStylePreset(presetId) : undefined;
-      if (!preset) return { ok: false, error: "I can't find that look." };
-      const d = live.current;
-      const ops: DocOp[] = [
-        ...presetOps(d, preset).filter((op) => op.op !== 'style_lead'),
-        ...(d.style.refs ?? []).filter((r) => r.provenance?.kind === 'preset' || r.provenance?.kind === 'original').map((r): DocOp => ({ op: 'ref_remove', owner: { kind: 'style' }, path: r.path })),
-        {
-          op: 'ref_add',
-          owner: { kind: 'style' },
-          ref: { path: presetPath(preset.id), source: 'upload', at: 3, w: 640, h: 640, photo: false, role: 'inspiration', addedBy: 'library', provenance: { kind: 'preset', presetId: preset.id, item: itemId } }
-        } as DocOp,
-        { op: 'style_lead', lead: 'samples', strength: 'inspired' }
-      ];
-      setDoc(applyOps(d, ops));
-      return { ok: true };
+      return { ok: false, error: "I can't find that look." };
     };
     return {
       doc,
@@ -192,7 +162,6 @@ const useLocalStudio = (initial: () => ComicDoc, caps: StudioCaps): StudioContro
 };
 
 const SAMPLES_ON: StudioCaps = { ...DEFAULT_CAPS, styleSamples: true };
-const PRESET_BOARD_ON: StudioCaps = { ...SAMPLES_ON, presetBoard: true };
 
 // ── Demos ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -332,19 +301,6 @@ const LookDemo: React.FC<{ initial: () => ComicDoc; caps?: StudioCaps }> = ({ in
   );
 };
 
-const PresetDemo: React.FC = () => {
-  const studio = useLocalStudio(presetDoc, PRESET_BOARD_ON);
-  const lead = studio.doc?.style.lead === 'samples' ? studio.doc.style.name : undefined;
-  return (
-    <div className="grid max-w-[30rem] min-w-0 gap-2 p-1">
-      <PresetLookRow studio={studio} />
-      <p role="status" className={cn('m-0 text-[12px]', MUTED, WRAP_TEXT)}>
-        {lead ? `The look is ${lead}, with its sample picture in Style.` : 'The look is Modern heroic, in words only.'}
-      </p>
-    </div>
-  );
-};
-
 export function OriginalLooksGallery() {
   return (
     <div className="grid min-w-0 gap-5" data-slot="original-looks-gallery">
@@ -357,9 +313,6 @@ export function OriginalLooksGallery() {
       </Demo>
       <Demo title="Mix with my drawings: each trait says where it comes from and swaps with one tap (free, with Undo); Mix them or Only my drawings." slot="original-mixed">
         <LookDemo initial={mixedDoc} />
-      </Demo>
-      <Demo title="The Style panel’s Use this look for the presets with sample art (COMIC_LIBRARY_PRESET_BOARD): the preset’s words with its picture, free, with Undo." slot="original-presets">
-        <PresetDemo />
       </Demo>
     </div>
   );

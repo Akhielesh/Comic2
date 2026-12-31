@@ -9,7 +9,7 @@
 // overflows. Colours are CONTENT colours (a printed page), not studio chrome: the comic's page design's paper and ink
 // (shared/comic/release/plateTheme.ts), else the plates' own, identical in light/dark themes, on screen and in exports.
 
-import { bookOf, type Box, type ComicDoc } from '../../../shared/comic/doc';
+import { bookName, bookOf, type Box, type ComicDoc } from '../../../shared/comic/doc';
 import { scriptOf, dirOf } from '../../../shared/comic/languages';
 import { graphemes, wrapLines } from '../../../shared/comic/textLayout';
 import { canServeToOwner } from '../../../shared/comic/safety';
@@ -17,7 +17,7 @@ import { aspectRatioOf } from '../../../shared/comic/models';
 import { CAST_FIGURE_ASPECT, castPlateMembers } from '../../../shared/comic/finish';
 import { plateThemeOf, type PlateColors } from '../../../shared/comic/release/plateTheme';
 import { previouslyText, readPublicSeries, titlePlateSeriesLine } from '../../../shared/comic/release/set';
-import { setFrontOf, type SetSlot } from '../../../shared/comic/book';
+import { bookHasCover, closingWords, creditLinesOf, setFrontOf, type SetSlot } from '../../../shared/comic/book';
 import { storiesWord, WRAPPERS } from '../../../shared/comic/release/collection';
 import { EXTRAS_LIMITS, extrasOf } from '../../../shared/comic/release/extras';
 import type { AssetRef } from '../../../shared/comic/doc';
@@ -209,7 +209,10 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind, part = 0): PlateLayo
     rules.push({ x1: W * 0.44, y1: H * 0.57, x2: W * 0.56, y2: H * 0.57 });
     const sub = clean(doc.cover.tagline) || clean(doc.brief.logline);
     texts.push(fitPlateText({ id: 'subtitle', text: sub, box: box(0.14, 0.6, 0.72, 0.18), maxSize: 34, minSize: 22, lineHeight: 1.35, font: 'display', weight: 400, italic: true, tone: 'muted', lang, valign: 'top' }));
-    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt: `Title page: ${series ? `${series}. ` : ''}${title}` };
+    // Who made it, once they give a name.
+    const maker = bookName(book.author);
+    if (maker) texts.push(fitPlateText({ id: 'maker', text: maker, box: box(0.12, 0.84, 0.76, 0.06), maxSize: 32, minSize: 20, lineHeight: 1.2, font: 'body', weight: 600, tone: 'ink', lang }));
+    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt: `Title page: ${series ? `${series}. ` : ''}${title}${maker ? `, by ${maker}` : ''}` };
   }
 
   if (kind === 'previously') {
@@ -226,21 +229,21 @@ export function plateLayout(doc: ComicDoc, kind: PlateKind, part = 0): PlateLayo
   if (kind === 'extras_note') return { ...notesLayout(doc, part, W, H, aspect, lang), colors };
 
   if (kind === 'end') {
-    texts.push(fitPlateText({ id: 'end', text: 'The End', box: box(0.1, 0.26, 0.8, 0.16), maxSize: 96, minSize: 48, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
+    texts.push(fitPlateText({ id: 'end', text: closingWords(doc), box: box(0.1, 0.26, 0.8, 0.16), maxSize: 96, minSize: 48, lineHeight: 1.1, font: 'display', weight: 700, tone: 'ink', lang: 'en' }));
     rules.push({ x1: W * 0.44, y1: H * 0.46, x2: W * 0.56, y2: H * 0.46 });
-    const credits = (book.credits || []).map(clean).filter(Boolean);
+    const credits = creditLinesOf(doc);
     const per = credits.length ? Math.min(0.07, 0.34 / credits.length) : 0;
     credits.forEach((c, i) =>
-      texts.push(fitPlateText({ id: `credit-${i}`, text: c, box: box(0.12, 0.5 + i * per, 0.76, per), maxSize: 30, minSize: 18, lineHeight: 1.3, font: 'body', weight: 400, tone: 'muted', lang }))
+      texts.push(fitPlateText({ id: `credit-${i}`, text: c.text, box: box(0.12, 0.5 + i * per, 0.76, per), maxSize: 30, minSize: 18, lineHeight: 1.3, font: 'body', weight: 400, tone: 'muted', lang: c.lang }))
     );
     texts.push(fitPlateText({ id: 'made-with', text: MADE_WITH, box: box(0.1, 0.9, 0.8, 0.05), maxSize: 20, minSize: 14, lineHeight: 1.2, font: 'body', weight: 400, tone: 'faint', lang: 'en' }));
-    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt: `The End${credits.length ? `. ${credits.join('. ')}` : ''}` };
+    return { kind, width: W, height: H, aspect, texts: texts.filter((t): t is PlateText => !!t), rules, colors, alt: `${closingWords(doc)}${credits.length ? `. ${credits.map((c) => c.text).join('. ')}` : ''}` };
   }
 
   // Back cover: a framed vignette of the cover art (when drawn and allowed), the title, the blurb.
   const cover = doc.cover.render;
   let textTop = 0.14;
-  if (cover.status === 'ready' && cover.asset?.path && canServeToOwner(cover.asset)) {
+  if (bookHasCover(doc) && cover.status === 'ready' && cover.asset?.path && canServeToOwner(cover.asset)) {
     const ratio = cover.asset.w && cover.asset.h ? cover.asset.w / cover.asset.h : aspect;
     let w = W * 0.4;
     let h = w / ratio;
