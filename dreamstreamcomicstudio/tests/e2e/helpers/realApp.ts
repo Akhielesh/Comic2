@@ -38,8 +38,15 @@ export const studioComicRow = (id: string, name: string, at = '2026-11-01T12:00:
 
 const b64url = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-/** Route every request, store the made-up session, then open `/?<query>` on the QA origin. */
-export async function openRealApp(page: Page, baseURL: string, query: string, opts: { projects?: Record<string, unknown>[] } = {}): Promise<void> {
+export interface RealAppOptions {
+  /** What every list of comics answers with. */
+  projects?: Record<string, unknown>[];
+  /** Nobody is signed in. */
+  guest?: boolean;
+}
+
+/** Route every request, store the made-up session (unless the visitor is a guest), then open `/?<query>` on the QA origin. */
+export async function openRealApp(page: Page, baseURL: string, query: string, opts: RealAppOptions = {}): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const token = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: REAL_APP_USER.id, aud: 'authenticated', role: 'authenticated', email: REAL_APP_USER.email, exp: now + 86_400, iat: now })}.local-qa-not-a-signature`;
   const session = { access_token: token, token_type: 'bearer', expires_in: 86_400, expires_at: now + 86_400, refresh_token: 'local-qa', user: REAL_APP_USER };
@@ -63,7 +70,7 @@ export async function openRealApp(page: Page, baseURL: string, query: string, op
     if (url.origin === origin) return json(503, { error: { message: 'Local QA: no backend', code: 'UNAVAILABLE' } });
     return route.abort('blockedbyclient');
   });
-  await page.addInitScript((s) => {
+  if (!opts.guest) await page.addInitScript((s) => {
     try {
       localStorage.setItem('dreamstream_auth_token', JSON.stringify(s));
     } catch {

@@ -5,7 +5,7 @@
 //                                                      than a Library pick, one not out yet), the preview beside it
 //                                                      from 768 px paging through the collection as it prints
 //                                     &view=page       the collection's public page (cover, contents, editor's note)
-//                                     &view=shelves    the Library's Series and Collections & magazines shelves
+//                                     &view=shelves    the Library's Series and collections shelf
 //
 // Nothing reaches the network: the studio's reads and writes are local stand-ins, the shelves are handed their rows, and
 // the covers are the app's own sample art. Synthetic comics only.

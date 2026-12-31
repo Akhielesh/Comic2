@@ -135,3 +135,44 @@ describe('the Library column and the side safe areas', () => {
     }
   });
 });
+
+describe('the featured comic is the largest cover on the page', () => {
+  /** A length of this stylesheet at a page width: px, vw, or a clamp of them. */
+  const px = (value: string, width: number): number => {
+    const clamp = /^clamp\((.+?), (.+?), (.+?)\)$/.exec(value);
+    if (clamp) return Math.min(Math.max(px(clamp[1], width), px(clamp[2], width)), px(clamp[3], width));
+    return /vw$/.test(value) ? (parseFloat(value) * width) / 100 : parseFloat(value);
+  };
+  /** The last declaration that applies at this width. */
+  const at = (selector: string, prop: string, width: number): string | undefined =>
+    rules(selector).filter(({ media }) => Array.from(media.matchAll(/\((min|max)-width: (\d+)px\)/g)).every(([, edge, limit]) => (edge === 'min' ? width >= +limit : width <= +limit))).map((rule) => rule.decls[prop]).filter(Boolean).pop();
+  const columns = (value: string): number => +(/^repeat\((\d+),/.exec(value)?.[1] ?? 1);
+  /** An all-2:3 grid cover's height: the column's share of the page, without the gaps (so never too small). */
+  const gridCover = (width: number, perRow: number) => (Math.min(width - 2 * Math.min(Math.max(20, width * 0.04), 64), 1460) / perRow) * 1.5;
+
+  it.each([[768], [820], [1023], [1024], [1280], [1440], [1920]])('at %i px, for every cover size', (width) => {
+    const usual = px(at('.library-featured', '--featured-art', width)!, width);
+    const large = px(at("[data-covers='large'] .library-featured", '--featured-art', width)!, width);
+    const medium = columns(at('.library-grid', 'grid-template-columns', width)!);
+    expect(usual).toBeGreaterThan(gridCover(width, medium) - 24);
+    expect(large).toBeGreaterThan(gridCover(width, columns(at("[data-covers='large'] .library-grid", 'grid-template-columns', width)!)) - 40);
+    expect(large).toBeGreaterThanOrEqual(usual);
+  });
+
+  it('its height is there before the picture, whatever the cover’s shape', () => {
+    expect(top('.library-featured-frame')).toMatchObject({ height: 'var(--featured-art)', 'aspect-ratio': 'var(--featured-shape, 2/3)' });
+  });
+});
+
+describe('a small Library fills its rows', () => {
+  it('five and six comics are one row on a wide page, nine and ten two rows of five, seven rows of four on a tablet', () => {
+    const wide = /min-width: 1024px/;
+    const own = (count: number) => `[data-covers='medium'] .library-grid[data-count='${count}']`;
+    const five = CSS.match(/\[data-covers='medium'\] \.library-grid:is\(([^)]*)\) \{ grid-template-columns: repeat\(5,/);
+    expect(five?.[1].match(/\d+/g)).toEqual(['5', '9', '10']);
+    expect(inMedia(own(6), wide)['grid-template-columns']).toMatch(/^repeat\(6,/);
+    expect(inMedia(own(7), /max-width: 1023px/)['grid-template-columns']).toMatch(/^repeat\(4,/);
+    // On a phone two to a row, as ever.
+    expect(inMedia(own(7), /max-width: 639px/)['grid-template-columns']).toMatch(/^repeat\(2,/);
+  });
+});
