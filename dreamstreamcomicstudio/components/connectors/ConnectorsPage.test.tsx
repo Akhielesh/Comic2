@@ -156,6 +156,35 @@ describe('Connector settings', () => {
       }
     });
 
+    it('no longer says that the window can be finished once the person has refused in it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        await atGoogle();
+        await act(async () => void (await vi.advanceTimersByTimeAsync(3 * 60_000)));
+        expect(screen.getByText(/You can still finish in the window that opened/)).toBeTruthy();
+        await act(async () => void window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', error: 'access_denied' }, source: popup as unknown as Window })));
+        await waitFor(() => expect(screen.queryByText(/You can still finish in the window that opened/)).toBeNull());
+        expect(api.completeSignIn).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('says that another tab has finished it when a copy of this one came first, and shows what is connected now', async () => {
+      const request = async (_name: string, ...rest: unknown[]) => (rest.at(-1) as (lock: unknown) => unknown)(rest.length > 1 ? null : {});
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
+      try {
+        await atGoogle();
+        api.fetchConnections.mockResolvedValue([{ ...octocat, id: 'gm-1', connectorId: 'gmail', accountLabel: 'reader@example.invalid' }]);
+        await finished();
+        expect(await screen.findByText('Another tab has finished this sign-in and says how it went.')).toBeTruthy();
+        expect(screen.getByText('reader@example.invalid')).toBeTruthy();
+        expect(screen.queryByText(/Couldn't connect/)).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('leaves the window and its secret alone when the settings are closed', async () => {
       const page = await atGoogle();
       page.unmount();
@@ -219,6 +248,25 @@ describe('GitHub in Connector settings', () => {
     await act(async () => void (await finishSignInReturn({ grant: 'g'.repeat(43), mine: { secret: 's'.repeat(43), provider: 'github', at: Date.now() } }, true)));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('octocat')).toBeTruthy();
+  });
+
+  it('keeps its dialog and the window it waits for when a Google sign-in ends meanwhile, or a GitHub one ends in a refusal', async () => {
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    api.connectConnector.mockResolvedValue({ mode: 'redirect', authorizationUrl: 'https://github.com/login/oauth/authorize' });
+    api.completeSignIn.mockResolvedValue({ ok: true, connected: ['gmail'] });
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Connect GitHub' }));
+    await waitFor(() => expect(popup.location.href).toBe('https://github.com/login/oauth/authorize'));
+    api.fetchConnections.mockResolvedValue([{ ...octocat, id: 'gm-1', connectorId: 'gmail', accountLabel: 'reader@example.invalid' }]);
+    const late = (provider: 'google' | 'github') => ({ secret: 's'.repeat(43), provider, at: Date.now() });
+    await act(async () => void (await finishSignInReturn({ grant: 'g'.repeat(43), mine: late('google') }, true)));
+    expect(await screen.findByText('reader@example.invalid')).toBeTruthy();
+    await act(async () => void (await finishSignInReturn({ error: 'access_denied', mine: late('github') }, true)));
+    expect(screen.getByRole('dialog', { name: 'Connect GitHub' })).toBe(dialog);
+    expect(within(dialog).getByText('Finish signing in to GitHub in the window that opened.')).toBeTruthy();
+    expect(popup.close).not.toHaveBeenCalled();
+    expect(keptSecrets()).toHaveLength(1);
   });
 
   it('connects through its own dialog: the window only opens from the button in it', async () => {

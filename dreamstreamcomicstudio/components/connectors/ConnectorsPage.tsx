@@ -42,7 +42,7 @@ import {
 } from '../../services/connectorsApi';
 import { appStatus } from '../../services/appStatus';
 import { GITHUB_CONNECTOR_ID } from '../../shared/github';
-import { connectedName, mayBeLinked, onSignInReturned, openSignIn, signInProblem, stillOpen, type SignInAttempt } from '../../services/connectorSignIn';
+import { FINISHED_ELSEWHERE, connectedName, mayBeLinked, onSignInReturned, openSignIn, signInProblem, stillOpen, type SignInAttempt } from '../../services/connectorSignIn';
 
 /** `stays`: until it is dismissed, or the next sign-in comes to something. */
 type Toast = { id: number; tone: 'success' | 'error' | 'info'; message: string; stays?: boolean };
@@ -97,9 +97,9 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
   // App.tsx, which also says how it went.
   useEffect(
     () =>
-      onSignInReturned(() => {
-        setDialogEntry((open) => (open && isGithubEntry(open) ? null : open));
-        setToasts((t) => t.filter((x) => !x.stays));
+      onSignInReturned(({ provider, linked }) => {
+        if (provider === 'google') setToasts((t) => t.filter((x) => !x.stays)); // they are about Google's window
+        else if (linked) setDialogEntry((open) => (open && isGithubEntry(open) ? null : open));
         void refreshConnections();
       }),
     [refreshConnections]
@@ -120,6 +120,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
       if (end.kind === 'timed_out') pushToast('info', stillOpen('google'), true);
       // Also after a closed window: the services switched off before it opened are gone.
       const now = await refreshConnections();
+      if (end.kind === 'elsewhere') pushToast('info', FINISHED_ELSEWHERE);
       if (end.kind !== 'answered') return;
       // When nobody said how it ended, what works now and did not before was connected by it.
       const added = mayBeLinked(end.error) ? (now ?? []).filter((c) => works(c) && !before.has(c.id)).map((c) => c.connectorId) : [];

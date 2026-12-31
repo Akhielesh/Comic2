@@ -19,7 +19,7 @@ import {
   waitForAnswer,
   type SignInReturn,
 } from '@/services/signInSecret';
-import { apiCall, closeQuietly, DRIVE_CONNECTOR_ID, DriveError, driveErrorMessage, errorFromApi, freshStatus, requireToken, sayLateFailure, type DriveStatus } from './driveUpload';
+import { apiCall, closeQuietly, DRIVE_CONNECTOR_ID, DriveError, driveErrorMessage, errorFromApi, freshStatus, getDriveStatus, requireToken, sayLateFailure, type DriveStatus } from './driveUpload';
 
 const isGoogleConsentUrl = (url: string) => {
   try {
@@ -130,6 +130,10 @@ export async function connect(popup: Window, opts: { signal?: AbortSignal; timeo
 /** What the server says when the sign-in is finished: Drive is connected, or why not. */
 interface Finished {
   connected?: boolean;
+  /** It connected other Google services: the app started it in this tab, and it was not about Drive. */
+  other?: boolean;
+  /** A copy of this tab has finished it, and says how it went. */
+  elsewhere?: boolean;
   error?: string;
   /** The request itself failed. The answer may have been lost on its way back, so the status decides. */
   failed?: unknown;
@@ -139,8 +143,11 @@ async function finishConsent(grant: string, secret: string): Promise<Finished> {
   try {
     const { status, data } = await apiCall(await requireToken(), '/api/connectors/oauth/complete', { method: 'POST', body: { grant, secret } });
     if (status !== 200) throw errorFromApi(status, data);
+    const linked: unknown[] = Array.isArray(data?.connected) ? data.connected : [];
+    const connected = linked.includes(DRIVE_CONNECTOR_ID);
     return {
-      connected: Array.isArray(data?.connected) && data.connected.includes(DRIVE_CONNECTOR_ID),
+      connected,
+      other: !connected && linked.length > 0,
       error: typeof data?.error === 'string' ? data.error : undefined,
     };
   } catch (failed) {
@@ -153,8 +160,12 @@ async function finishConnect(back: SignInReturn, secret: string): Promise<DriveS
   forgetSecret(secret);
   // Null: a copy of this tab has finished it, and says how it went. Here the status decides.
   const end: Finished | null = 'error' in back ? { error: back.error } : await inOneTab(secret, () => finishConsent(back.grant, secret));
+  if (end?.other) {
+    endAttempt(secret, { connected: true, title: 'Google connected' });
+    return getDriveStatus();
+  }
   try {
-    const status = await connectedStatus(end ?? {});
+    const status = await connectedStatus(end ?? { elsewhere: true });
     endAttempt(secret, { connected: true, title: 'Google Drive connected' });
     return status;
   } catch (e) {
@@ -164,7 +175,7 @@ async function finishConnect(back: SignInReturn, secret: string): Promise<DriveS
 }
 
 /** The status after an answer, or the reason why Drive is not connected. */
-async function connectedStatus({ connected, error, failed }: Finished): Promise<DriveStatus> {
+async function connectedStatus({ connected, elsewhere, error, failed }: Finished): Promise<DriveStatus> {
   const s = await freshStatus(connected);
   if (s.connected && !s.expired) return s;
   if (s.connected && s.expired) {
@@ -175,6 +186,7 @@ async function connectedStatus({ connected, error, failed }: Finished): Promise<
     throw new DriveError('reconnect', 'Google Drive needs permission to save files. Connect again and leave the Drive box ticked on Google’s screen.');
   }
   if (error) throw new DriveError(/access_denied/i.test(error) ? 'consent_declined' : 'server', error === 'no_credentials' ? new DriveError('unavailable').message : undefined);
+  if (elsewhere) throw new DriveError('server', 'Another tab has finished this sign-in and says how it went.');
   throw new DriveError('server', 'Google answered, but whether Drive is connected could not be checked. Try again in a moment.');
 }
 

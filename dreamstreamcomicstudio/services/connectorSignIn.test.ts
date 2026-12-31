@@ -374,7 +374,7 @@ describe('coming back in the page itself', () => {
     const stop = onSignInReturned(heard);
     expect(await finishSignInReturn({ grant: GRANT }, true)).toEqual({ connected: true, title: 'GitHub connected', message: undefined });
     expect(await signInChallenge(api.completeSignIn.mock.calls[0][1])).toBe(challenge);
-    expect(heard).toHaveBeenCalledOnce();
+    expect(heard).toHaveBeenCalledExactlyOnceWith({ provider: 'github', linked: true });
     expect(sessionStorage).toHaveLength(0);
     expect(await finishSignInReturn({ grant: GRANT }, true)).toMatchObject({ connected: false });
     expect(api.completeSignIn).toHaveBeenCalledOnce();
@@ -386,7 +386,12 @@ describe('coming back in the page itself', () => {
     await leave();
     expect(await finishSignInReturn({ grant: GRANT }, false)).toMatchObject({ connected: false, message: expect.stringContaining('Sign in') });
     await leave();
+    const heard = vi.fn();
+    const stop = onSignInReturned(heard);
     expect(await finishSignInReturn({ error: 'access_denied' }, true)).toEqual({ connected: false, title: 'Nothing was connected', message: 'You cancelled the consent screen.' });
+    // A page that said "you can still finish" hears that it is over.
+    expect(heard).toHaveBeenCalledExactlyOnceWith({ provider: 'github', linked: false });
+    stop();
     expect(api.completeSignIn).not.toHaveBeenCalled();
     expect(sessionStorage).toHaveLength(0);
   });

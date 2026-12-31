@@ -8,7 +8,8 @@ const api = vi.hoisted(() => ({ fetchCatalog: vi.fn(), fetchConnections: vi.fn()
 vi.mock('../../services/connectorsApi', () => api);
 
 import { finishSignInReturn, openSignIn } from '../../services/connectorSignIn';
-import { signInChallenge } from '../../services/signInSecret';
+import { keptSecrets, signInChallenge } from '../../services/signInSecret';
+import { tellSignInReturned } from '../../services/signInReturns';
 import { githubLogin, pickGithubLink, useGithubConnect } from './useGithubConnect';
 
 const entry = { id: 'github', displayName: 'GitHub', authType: 'user_oauth', configured: true, oauthReady: true } as CatalogEntry;
@@ -145,7 +146,7 @@ describe('the sign-in window', () => {
     await waitFor(() => expect(result.current.link.state).toBe('linked'));
   });
 
-  it('stops waiting when asked, and closes the window when its place goes away', async () => {
+  it('stops waiting when asked, and leaves the window to the person when its place goes away: what is finished there links the account', async () => {
     const { result, unmount } = await mount();
     act(() => void result.current.connect());
     await waitFor(() => expect(popup.location.href).toBe(AUTHORIZE));
@@ -157,7 +158,37 @@ describe('the sign-in window', () => {
     act(() => void result.current.connect());
     await waitFor(() => expect(popup.location.href).toBe(AUTHORIZE));
     unmount();
-    expect(popup.close).toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
+    expect(keptSecrets()).toHaveLength(1);
+    await answer({ grant: GRANT });
+    await waitFor(() => expect(api.completeSignIn).toHaveBeenCalledOnce());
+    expect(keptSecrets()).toEqual([]);
+  });
+
+  it('a copy of this tab finished it: the account that works is taken as it is, and without one that is no failure either', async () => {
+    // The Web Locks of a browser in which the copy came first.
+    const request = async (_name: string, ...rest: unknown[]) => (rest.at(-1) as (lock: unknown) => unknown)(rest.length > 1 ? null : {});
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
+    try {
+      api.fetchConnections.mockResolvedValue([account()]);
+      const { result } = await mount();
+      const signIn = async () => {
+        popup.location.href = '';
+        let ended!: Promise<ConnectionSummary | null>;
+        act(() => void (ended = result.current.connect()));
+        await waitFor(() => expect(popup.location.href).toBe(AUTHORIZE));
+        await answer({ grant: GRANT });
+        return ended;
+      };
+      await expect(signIn()).resolves.toMatchObject({ id: 'a' });
+      await waitFor(() => expect(result.current).toMatchObject({ busy: null, error: null, notice: null, link: { state: 'linked' } }));
+      api.fetchConnections.mockResolvedValue([]);
+      await expect(signIn()).resolves.toBeNull();
+      await waitFor(() => expect(result.current).toMatchObject({ busy: null, error: null, notice: 'Another tab has finished this sign-in and says how it went.' }));
+      expect(api.completeSignIn).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says that a cancelled sign-in connected nothing, also while the server has not given the address yet', async () => {
@@ -184,9 +215,24 @@ describe('the sign-in window', () => {
     vi.useRealTimers();
     expect(result.current).toMatchObject({ busy: null, error: null, notice: expect.stringContaining('You can still finish in the window that opened') });
     expect(popup.close).not.toHaveBeenCalled();
+    act(() => tellSignInReturned({ provider: 'google', linked: true }));
+    expect(result.current.notice).toContain('You can still finish');
     api.fetchConnections.mockResolvedValue([account()]);
     await answer({ grant: GRANT });
     await waitFor(() => expect(result.current).toMatchObject({ link: { state: 'linked' }, notice: null }));
+  });
+
+  it('no longer says that the window can be finished once the person has refused in it', async () => {
+    const { result } = await mount();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    act(() => void result.current.connect());
+    await waitFor(() => expect(popup.location.href).toBe(AUTHORIZE));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)));
+    vi.useRealTimers();
+    expect(result.current.notice).toContain('You can still finish');
+    await answer({ error: 'access_denied' });
+    await waitFor(() => expect(result.current).toMatchObject({ link: { state: 'off' }, busy: null, notice: null }));
+    expect(api.completeSignIn).not.toHaveBeenCalled();
   });
 
   it('never opens an address that is not GitHub’s', async () => {

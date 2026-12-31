@@ -29,7 +29,7 @@ export interface GithubConnect {
   /** `window`: the sign-in window is open. `token`: a token was sent. `leaving`: the account is being unlinked. */
   busy: 'window' | 'token' | 'leaving' | null;
   error: string | null;
-  /** How the last sign-in ended when that is not an error: it was cancelled, or this page stopped waiting for the window. */
+  /** How the last sign-in ended when that is not an error: it was cancelled, another tab finished it, or this page stopped waiting. */
   notice: string | null;
   /** Call it inside the click: it opens a window. Resolves with the linked account, or null when nothing was linked. */
   connect: () => Promise<ConnectionSummary | null>;
@@ -125,7 +125,8 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
       if ((e as CustomEvent).detail !== sender.current) void refresh();
     };
     window.addEventListener(LINK_CHANGED, onChange);
-    const stop = onSignInReturned(() => {
+    const stop = onSignInReturned(({ provider }) => {
+      if (provider !== GITHUB_CONNECTOR_ID) return;
       setNotice(null);
       void refresh();
     });
@@ -135,8 +136,8 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
     };
   }, [enabled, refresh]);
 
-  // The window belongs to the place that opened it, and goes with it.
-  useEffect(() => () => attempt.current?.cancel(), []);
+  // One click leaves the place that opened the window: the person may still be at work in it, and the app finishes its answer.
+  useEffect(() => () => attempt.current?.leave(), []);
 
   const linked = useCallback((connection: ConnectionSummary): ConnectionSummary => {
     working.current = new Set([...working.current, connection.id]);
@@ -169,7 +170,7 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
       run('window', 'The GitHub sign-in could not be opened. Try again in a moment.', async () => {
         const before = working.current;
         // Here by now: GithubConnectPanel.tsx, which has the button, brings it along. The account page goes without it until then.
-        const { mayBeLinked, openSignIn, signInProblem, stillOpen } = loaded.signIn!;
+        const { mayBeLinked, openSignIn, signInNotice, signInProblem } = loaded.signIn!;
         const mine = openSignIn('github');
         attempt.current = mine;
         try {
@@ -180,16 +181,16 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
             mine.go(started.authorizationUrl);
           }
           const end = await mine.result;
-          // Without the window's answer nothing is linked. One that still comes is finished by the app, and `refresh` hears of it.
-          if (end.kind === 'timed_out') setNotice(stillOpen('github'));
-          if (end.kind === 'cancelled' && !mine.blocked) setNotice('Sign-in cancelled. Nothing was connected.');
-          if (end.kind !== 'answered') return null;
-          if (!end.error || mayBeLinked(end.error)) {
+          const error = end.kind === 'answered' && end.error;
+          if (end.kind === 'elsewhere' || (end.kind === 'answered' && (!error || mayBeLinked(error)))) {
             const now = accept(await fetchConnections(), before);
-            // When nobody said how it ended, only an account that was not working before counts.
-            if (now.state === 'linked' && (!end.error || !before.has(now.connection.id))) return linked(now.connection);
+            // When the server did not say how it ended, only an account that was not working before counts.
+            if (now.state === 'linked' && (!error || !before.has(now.connection.id))) return linked(now.connection);
           }
-          const why = end.error && signInProblem(end.error, 'github');
+          // Without the window's answer nothing is linked. One that still comes is finished by the app, and `refresh` hears of it.
+          if (!mine.blocked) setNotice(signInNotice(end, 'github'));
+          if (end.kind !== 'answered') return null;
+          const why = error && signInProblem(error, 'github');
           setError(why ? `Couldn’t connect: ${why}` : 'GitHub answered, but the account is not linked yet. Try again.');
           return null;
         } finally {

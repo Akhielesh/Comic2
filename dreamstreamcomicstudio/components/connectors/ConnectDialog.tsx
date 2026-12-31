@@ -3,7 +3,7 @@
 // connectors show a key field (optional when a platform key is configured). GitHub has its
 // own body: the sign-in window or a token, the same panel its cards in chat show.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X, ShieldCheck, KeyRound, ExternalLink, Loader2 } from 'lucide-react';
 import { ModalPortal } from '../modals/ModalPortal';
 import { ConnectorIcon } from './connectorIcons';
@@ -36,7 +36,8 @@ interface GithubBodyProps {
 const GithubBody: React.FC<GithubBodyProps> = ({ entry, connections, onConnected, onBusy }) => {
   const github = useGithubConnect({ known: { oauthReady: signInReady(entry), connections } });
   const busy = github.busy !== null;
-  useEffect(() => onBusy(busy), [busy, onBusy]);
+  // Before the paint: the dialog is free as soon as its words say that the sign-in is over.
+  useLayoutEffect(() => onBusy(busy), [busy, onBusy]);
   return <GithubConnectPanel github={github} onConnected={onConnected} />;
 };
 
@@ -50,7 +51,7 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
   const locked = submitting || githubBusy;
 
   useEffect(() => dialogRef.current?.querySelector<HTMLElement>('button, input')?.focus(), []);
-  // Escape is for this dialog alone: one that it stands on would close with it, and with that the sign-in window.
+  // Escape is for this dialog alone: one that it stands on would close with it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;

@@ -6,6 +6,7 @@ import { holdsRepoContent, recentRepoWork, repoTurn } from './chatIntent.js';
 type Turn = 'work' | 'maybe' | null;
 const u = (content: string) => ({ role: 'user', content });
 const a = (content: string, connectorData = true) => ({ role: 'assistant', content, ...(connectorData ? { connectorData } : {}) });
+const MARA = ['mara/bakery-site', 'mara/quiz-night', 'mara/inventory'];
 const NINA = ['nina/shop', 'nina/portfolio-2026', 'nina/api'];
 const KAI = ['kai/ledger-lite', 'kai/bird-atlas', 'kai/tide-clock', 'kai/notes'];
 
@@ -88,6 +89,36 @@ describe('after finished repository work', () => {
   });
 });
 
+describe('after finished work on an everyday subject', () => {
+  const RECIPES = [
+    u('add a print button to the recipe page in mara/recipe-box'),
+    a('Done. The recipe page now has a print button. It is on dreamstream/print, and draft pull request #9 is open.')
+  ];
+
+  it('the words of the work itself are no other subject', () => {
+    reads(
+      RECIPES,
+      MARA,
+      ['merge it, the recipe page looks great', 'undo the change to the recipe page', 'fix the recipe page', 'the recipe page crashes now', 'put the button above the recipe', 'also print the recipe title', 'the recipes do not print'],
+      'about it'
+    );
+  });
+
+  it('everyday talk about the same subject is an ordinary turn', () => {
+    reads(RECIPES, MARA, ['what is a good pasta recipe', 'recipe for lentil soup', 'find me a recipe with leeks', 'what should i cook tonight', 'translate this recipe to french'], null);
+  });
+
+  it('a statement that something went wrong is about the work', () => {
+    reads(
+      FINISHED,
+      NINA,
+      ['there is a bug: the last answer is not counted', 'there is an error in the console', "there's still a bug", 'it crashes when i press start', 'TypeError: x is not a function', 'i keep getting error 503', 'still broken', 'the app crashes'],
+      'about it'
+    );
+    reads(FINISHED, NINA, ['my car crashed into a fence', 'trial and error quote', 'bug spray for camping', 'the bank made an error on my statement'], null);
+  });
+});
+
 describe('after repository work that was cut off', () => {
   it('everyday questions and thanks are ordinary turns', () => {
     reads(CUT_OFF, NINA, ['will it rain tomorrow', 'how far is the moon', 'what time is it in tokyo', 'how tall is the eiffel tower', 'is it a bank holiday on monday', 'who won the match yesterday', 'thank you so much', 'thanks man', 'leave it for now', 'sing me something'], null);
@@ -96,6 +127,32 @@ describe('after repository work that was cut off', () => {
   it('what goes on with it is work', () => {
     reads(CUT_OFF, NINA, ['please finish the reminders', 'carry on please', 'keep on going', 'do the rest', 'sorry i closed my laptop in the middle of it, is it all still there? please go on from where you were with the reminders'], 'work');
     reads(CUT_OFF, NINA, ['what happened?', 'so?', 'how far did you get?', 'why did the run fail', 'and send them at 7'], 'about it');
+  });
+
+  it('it is work whatever else the message is about', () => {
+    const cut = (first: string, repo: string) => [u(`${first} in ${repo}`), a(`Stopped before finishing. Work so far in ${repo}: branch dreamstream/next (from main), commit 9f8e7d6.`)];
+    const trip = cut('show a map of the trip', 'mara/trip-planner');
+    reads(
+      trip,
+      MARA,
+      [
+        'continue with the trip map',
+        'keep going with the hotel list',
+        'carry on with the flights page',
+        'resume the work on the trip page',
+        'please continue, the hotel page is not needed',
+        'sorry, dinner was ready. please go on',
+        'finish the hotels page',
+        "let's continue with the hotel page",
+        'can we continue with the hotel page',
+        'alright, thanks, continue with the hotel page',
+        'i want you to continue with the hotel page'
+      ],
+      'work'
+    );
+    reads(cut('add a print button', 'mara/recipe-box'), MARA, ['continue with the recipe page'], 'work');
+    reads(cut('list the students', 'mara/school-portal'), MARA, ['continue with the students table', 'go on with the homework page please'], 'work');
+    reads(trip, MARA, ['book a hotel in rome', 'best hotels in lisbon', 'what is missing in my diet', 'recommend a restaurant', "let's go on holiday in june"], null);
   });
 });
 
@@ -161,6 +218,105 @@ describe('the answer to "which repository?"', () => {
     for (const [first, question, answers] of asked) reads([u(first), a(question)], NINA, answers, 'work');
   });
 
+  it('is found in a list however its names are marked', () => {
+    const shown: ((repo: string) => string)[] = [
+      (repo) => `**${repo}**`,
+      (repo) => `*${repo}*`,
+      (repo) => `_${repo}_`,
+      (repo) => `\`${repo}\``,
+      (repo) => `[${repo}](https://github.com/${repo})`,
+      (repo) => `**[${repo}](https://github.com/${repo})** - a site`,
+      (repo) => `[**${repo.split('/')[1]}**](https://github.com/${repo})`,
+      (repo) => `<https://github.com/${repo}>`
+    ];
+    for (const show of shown) {
+      for (const question of ['Which one should I change?', 'Let me know which one to change.']) {
+        const list = MARA.map((repo, i) => `${i + 1}. ${show(repo)}`).join('\n');
+        const history = [u('the opening hours are wrong on the contact page'), a(`You have a few that could fit:\n\n${list}\n\n${question}`)];
+        reads(history, MARA, ['third one', 'the last one', 'bakery', 'quiz night', 'both', '1', 'mara/inventory'], 'work');
+        reads(history, MARA, ['thanks', 'will it rain tomorrow'], null);
+      }
+    }
+    const headings = [u('the opening hours are wrong'), a('### mara/bakery-site\nA bakery.\n\n### mara/quiz-night\nA quiz.\n\n**Which one is it?**')];
+    reads(headings, MARA, ['the second', 'quiz night'], 'work');
+    // Named without the owner, they are known as the ones that were allowed.
+    const short = [u('the opening hours are wrong'), a('It could be **bakery-site** or **quiz-night**. Which one?')];
+    for (const text of ['the first one', 'quiz night']) expect(repoTurn({ text, history: short, linked: true, known: MARA }), text).toBe('work');
+  });
+
+  it('is an answer also where the question has no question mark', () => {
+    for (const question of [
+      'Tell me which repository it is.',
+      'Let me know which of your repositories holds it.',
+      'I need the name of the repository first.',
+      'Give me the owner/name.',
+      '**Please share the repository** (`owner/name`).',
+      'Send me the name of the repo and I will start.',
+      'Point me at the right repo.'
+    ]) {
+      reads([u('the footer year is wrong, fix it'), a(question)], NINA, ['trip planner', 'nina/shop', 'the shop one'], 'work');
+    }
+  });
+
+  it('a report that speaks of a repository asks for none', () => {
+    for (const report of [
+      'Done. The shop can now send a receipt by mail after every order, and the code is on main in your repository. All 31 tests pass.',
+      'Done. Let me know what else you would like changed in this repository.',
+      'The names in the menu now match the repository.',
+      'You can share the repository with your team.',
+      'Done. Tell me when you want the old folder removed from the repository.',
+      'Done. You can send the link to the repository to your team.',
+      'Done. To let others see it, share the repository link with your choir.',
+      'Next steps:\n1. Open the repository on GitHub\n2. Send the repository link to your choir'
+    ]) {
+      const history = [u('send a receipt by mail after every order in my shop repo'), a(report)];
+      reads(history, NINA, ['bitcoin price', 'capital of france', 'cheap flights to rome', 'translate good morning to french', 'muchas gracias', 'happy new year'], null);
+    }
+  });
+
+  it('an offer to do something in a repository is answered with yes or no', () => {
+    const offer = [u('send a receipt by mail after every order in my shop repo'), a('Done, on main. Shall I open a pull request in the repository?')];
+    reads(offer, NINA, ['yes', 'yes please', 'sounds good'], 'work');
+    reads(offer, NINA, ['no', 'thanks'], null);
+    for (const text of ['bitcoin price', 'red wine stain on carpet']) expect(repoTurn({ text, history: offer, linked: true, known: NINA }), text).not.toBe('work');
+    reads([u('make a page that counts down to my wedding'), a('What should I call the repository?')], NINA, ['wedding countdown', 'our big day'], 'work');
+  });
+
+  it('is a name also when the question comes with an offer', () => {
+    const asked = u('make a page that counts down to my wedding');
+    for (const question of [
+      'Do you want me to create a new repository for it? If so, what should I call it?',
+      'Want me to create a repository? What should it be called?',
+      'Shall I create a repository for it? What name would you like?',
+      'Should I look in a specific repository?'
+    ]) {
+      reads([asked, a(question)], NINA, ['wedding countdown', 'our big day'], 'work');
+    }
+  });
+
+  it('is a name also when it starts like something to do', () => {
+    const texts = ['text to speech', 'text to speech app', 'it is called text to speech', 'email to slack bridge', 'order for pickup'];
+    reads([u('the voice is too fast, make it slower'), a('Which repository should I look in?')], ['leo/text-to-speech', 'leo/email-to-slack'], texts, 'work');
+  });
+
+  it('is not the pick from a list about something else', () => {
+    const picks = ['2', 'the second one', 'both', 'yes', 'comedy', 'pasta', 'joplin'];
+    for (const [question, list] of [
+      ['recommend me a film for tonight', '1. **Action/Adventure**, big and loud\n2. **Sci-Fi/Fantasy**, other worlds\n3. **Comedy/Drama**, warm\n\nWhich one sounds good?'],
+      ['what should i cook tonight', '- **Rice/quinoa bowl** with beans\n- **Chicken/tofu curry**\n- **Pasta**\n\nWhich one would you like the recipe for?'],
+      ['what are good open source note taking apps', '- [joplin](https://github.com/laurent22/joplin)\n- [logseq](https://github.com/logseq/logseq)\n\nWhich one sounds closest to what you need?']
+    ]) {
+      reads([u(question), a(list, false)], NINA, picks, null);
+    }
+  });
+
+  it('is not thanks, a good wish, an errand or a sum', () => {
+    const texts =
+      'merci beaucoup|muchas gracias|vielen dank|much appreciated|happy new year|take care|sweet dreams|good luck|good evening|fair enough|olvídalo|laisse tomber|vergiss es|translate good morning to french|2+2|perfect, that is all|remind me to water the beans tomorrow';
+    reads(which, NINA, texts.split('|'), null);
+    reads(which, NINA, ['order tracker', 'play store clone', 'book list'], 'work');
+  });
+
   it('is not a change of mind, a refusal or another question', () => {
     reads(which, NINA, ['actually never mind', 'none for now, thanks', 'thanks', 'whats for dinner', 'when does the sun set today'], null);
     for (const text of ['add eggs to my shopping list', 'make it a double espresso', "let's talk about something else"]) {
@@ -179,6 +335,27 @@ describe('a yes to a plan', () => {
     const plan = [u('i want the shop to send receipts by mail'), a('Plan for nina/shop: 1. a template 2. a mail service 3. tests. Shall I start?')];
     reads(plan, NINA, ['yes', 'sounds good', 'lgtm', 'perfect', 'ok go ahead', 'yes but skip the third step', 'only do 1 and 2 for now', 'yes, but use resend instead of sendgrid'], 'work');
     reads(plan, NINA, ['no', 'never mind', 'how tall is the eiffel tower'], null);
+  });
+
+  it('is work also when the plan names the repository without its owner, or in bold', () => {
+    const asked = u('customers should be able to order cakes online');
+    const steps = '1. an order page 2. a mail to you 3. tests. Shall I start?';
+    for (const answer of [`I looked at your bakery-site repository. The plan: ${steps}`, `Plan for **mara/bakery-site**: ${steps}`, `### Plan for [mara/bakery-site](https://github.com/mara/bakery-site)\n${steps}`]) {
+      reads([asked, a(answer)], MARA, ['yes', 'sounds good', 'lgtm', 'go', 'please do', 'start with the first'], 'work');
+    }
+  });
+
+  it('answers "is that the one?" as well', () => {
+    const found = [u('customers should be able to order cakes online'), a('I found **mara/bakery-site**. Is that the one?')];
+    reads(found, MARA, ['yes', 'correct', 'exactly', 'that one', "that's it", 'yes, that is the one', 'no, mara/inventory', 'no, the quiz one'], 'work');
+    reads(found, MARA, ['no', 'thanks', 'never mind', 'how long do i boil an egg'], null);
+    reads(
+      [u('any important mails today'), a('Two stand out:\n1. **GitHub**, a notice about your repository\n2. **Landlord**, heating on Friday\n\nShall I draft a reply to the landlord?')],
+      MARA,
+      ['yes', 'ok', 'go ahead', 'yes please'],
+      null
+    );
+    reads([u('any mail from the landlord'), a('The heating is fixed on Friday. Is that the one you mean?')], MARA, ['yes', 'exactly', "that's it"], null);
   });
 });
 
@@ -202,6 +379,8 @@ help me understand my github bill
 access github without a vpn
 link github to jira
 connect github to slack
+integrate github with notion
+connect my github to our trello
 i put my homework on github, will my teacher see it
 is github down
 make a powershell script that clones every repo in an org
@@ -215,7 +394,14 @@ create a new repo called tide-clock and put a readme in it
 push this to github please
 please open a pull request with this fix on kai/ledger-lite
 can you look at the code in my repo and tell me why the login fails
-there's a bug in my repo`.split('\n');
+there's a bug in my repo
+connect github to push my code
+link github to get started
+connect github to build an app
+connect my github to push this
+connect github to fix the bug in my repo
+please connect github to create a repo for my blog
+connect github with one click`.split('\n');
     for (const text of asked) expect(repoTurn({ text, linked: false }), text).toBe('work');
   });
 
@@ -237,7 +423,7 @@ describe('long messages', () => {
   // Goal: under 50 ms on a machine with nothing else to do.
   const LIMIT_MS = 1_000;
 
-  it.each(['a-', 'a', 'ok ', 'yes, ', 'go with ', 'shop ', 'octo/shop-0 ', 'a/b ', 'my repo ', '\n', 'a\n', '2024-12-31 12:00 GET /shop 200\n', '```', '"a', '“a ', 'github.com/a/', 'which repo? ', 'create a repo in the ', 'The shop is slow. '])(
+  it.each(['a-', 'a', 'ok ', 'yes, ', 'go with ', 'shop ', 'octo/shop-0 ', 'a/b ', 'my repo ', '\n', 'a\n', '2024-12-31 12:00 GET /shop 200\n', '```', '"a', '“a ', 'github.com/a/', 'which repo? ', 'create a repo in the ', 'The shop is slow. ', '[a](', '[a](https://github.com/a/b) ', '**a', '_a', '`a', '# ', 'the recipe ', 'tell me the ', 'bug '])(
     'a conversation of %j is read quickly with 200 allowed repositories',
     (unit) => {
       const history = Array.from({ length: 12 }, (_, i) => (i % 2 ? a(fill(unit, ' Which one?')) : u(fill(unit))));

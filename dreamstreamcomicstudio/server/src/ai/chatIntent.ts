@@ -190,8 +190,9 @@ const NOT_ASKED_RE =
 /** "A command to commit all files", "a script that pushes to a repo": the request is for the program. */
 const OF_A_PROGRAM_RE =
   /\b(?:write|make|create|build|give|generate|code|need|want|show)\b[^.?!\n]{0,40}\b(?:commands?|scripts?|tools?|functions?|programs?|bots?|cli|macros?|alias|snippet|one-?liner)\s+(?:that|which|to)\s+(?:(?!and\b|then\b)[\w'/-]+\s+){0,6}$/i;
-/** GitHub joined to another service. */
-const ELSEWHERE_RE = /\b(?:connect|link|integrate|hook(?: up)?|sync)\b[^.?!\n]{0,30}\bgithub\s+(?:up\s+)?(?:to|with)\s+(?!(?:this|the|a|an|you|your|my|our|it|here|chat|dream\w*)\b|[\w-]+\/)/i;
+/** GitHub joined to another service. "Connect GitHub to push my code" names none. */
+const ELSEWHERE_RE =
+  /\b(?:connect|link|integrate|hook(?: up)?|sync)\b[^.?!\n]{0,30}\bgithub\s+(?:up\s+)?(?:to|with)\s+(?:(?:my|our|the)\s+)?(?:jira|slack|notion|vercel|netlify|linear|linkedin|discord|trello|figma|asana|clickup|confluence|zapier|heroku|gitlab|bitbucket|azure|aws|google (?:drive|docs|sheets|calendar|chat|cloud)|(?:microsoft )?teams|telegram|jenkins|vs ?code|xcode)\b/i;
 
 /** Their own code. "My boss wants a GitHub account" is about somebody else. */
 const OWN_RE = new RegExp(
@@ -259,7 +260,7 @@ const hasCode = (text: string): boolean => hasHardCode(text) || SOFT_CODE_RE.tes
 
 /** Something of everyday life the message is about. */
 const OTHER_TOPIC_RE =
-  /\b(?:weather|forecast|temperature|umbrella|recipes?|cook(?:ing)?|dinner|lunch|breakfast|meals?|food|groceries|restaurants?|caf[eé]s?|coffee|milk|bread|poems?|haikus?|stor(?:y|ies)|songs?|jokes?|lyrics|movies?|films?|music|flights?|hotels?|trips?|travel|vacation|holiday|stock (?:price|market)|bitcoin|news|headlines|football|soccer|basketball|marathon|workouts?|diet|doctor|blood|medical|health(?! checks?\b)|biology|chemistry|physics|history|geography|maths?|algebra|exams?|homework|essays?|grammar|stud(?:y|ying)|revis(?:e|ion)|teachers?|students?|school|lecture|bank|bakery|office|landlord|boss|neighbou?rs?|wedding|birthday|gifts?|garden|stairs|wobbles?|furniture|gaming pc|pc parts|economist|magazine|newspaper|press(?!\s+(?:the|an?|on|it|submit|enter|escape|save|send|cancel|\w+\s+(?:button|key))\b)|journalists?|capital of|president|translate)\b/i;
+  /\b(?:weather|forecast|temperature|umbrella|recipes?|cook(?:ing)?|dinner|lunch|breakfast|meals?|food|groceries|restaurants?|caf[eé]s?|coffee|milk|bread|poems?|haikus?|stor(?:y|ies)|songs?|jokes?|lyrics|movies?|films?|music|flights?|hotels?|trips?|travel|vacation|holiday|stock (?:price|market)|bitcoin|news|headlines|football|soccer|basketball|marathon|workouts?|diet|doctor|blood|medical|health(?! checks?\b)|biology|chemistry|physics|history|geography|maths?|algebra|exams?|homework|essays?|grammar|stud(?:y|ying)|revis(?:e|ion)|teachers?|students?|school|lecture|bank|bakery|office|landlord|boss|neighbou?rs?|wedding|birthday|gifts?|garden|stairs|wobbles?|furniture|gaming pc|pc parts|economist|magazine|newspaper|(?<!\b(?:i|you|we|they|users?|people|to)\s)press(?!\s+(?:the|an?|on|it|submit|enter|escape|save|send|cancel|\w+\s+(?:button|key))\b)|journalists?|capital of|president|translate)\b/i;
 
 /** A piece of writing or a picture, unless it is the name of a program ("a quiz app"). */
 const PROSE_RE = new RegExp(
@@ -338,6 +339,7 @@ const askIn = (text: string): string => {
  * name whose words are in a text.
  */
 interface KnownRepo {
+  repo: string;
   words: string[];
   shapes: () => { full: RegExp; spoken: RegExp; exact?: RegExp; place: RegExp };
 }
@@ -349,6 +351,7 @@ const knownRepo = (repo: string): KnownRepo => {
   const alone = (shape: string) => new RegExp(`(?:^|[^\\w/-])${shape}(?![\\w-])`, 'i');
   let made: ReturnType<KnownRepo['shapes']> | undefined;
   return {
+    repo,
     words: (several ? parts : [name]).map((part) => part.toLowerCase()),
     shapes: () =>
       (made ??= {
@@ -532,9 +535,13 @@ const GO_ON_RE = new RegExp(
 /** More ways to say it, read only with an account linked: "pls continue", "resume", "keep going with the checkout", "what's next?". */
 const RESUME_RE = new RegExp(
   '^\\s*(?:(?:please|pls|plz|can|could|would|will|you|hey|hi|hello|yes|yeah|sure|great|ok(?:ay)?|so|and|now|just|then|go ahead and)[\\s,.!-]+)*' +
-    '(?:continue|resume(?! (?:tips|templates?|writing|for|formats?|examples?|help|review|builder)\\b)|carry on(?! (?:luggage|baggage|bags?|size)\\b)|keep (?:on )?(?:going|at it|working)|go on(?! an?\\b)|proceed|do the rest|try (?:it )?(?:once more|one more time)|pick (?:it|this)? ?up (?:where|from)|finish(?: (?:it|this|that|up|off|the (?:job|work|rest|task)|what you (?:started|were doing)))|next steps?|what(?:\'?s| is| else is) (?:next|left|missing))\\b[^?!\\n]{0,60}[.!?\\s]*$',
+    '(?:continue|resume(?! (?:tips|templates?|writing|for|formats?|examples?|help|review|builder)\\b)|carry on(?! (?:luggage|baggage|bags?|size)\\b)|keep (?:on )?(?:going|at it|working)|go on(?! (?:an?|holidays?|vacation|tour|strike)\\b)|proceed|do the rest|try (?:it )?(?:once more|one more time)|pick (?:it|this)? ?up (?:where|from)|finish(?: (?:it|this|that|up|off|the (?:job|work|rest|task)|what you (?:started|were doing)))|next steps?|what(?:\'?s| is| else is) (?:next|left|missing))\\b[^?!\\n]{0,60}[.!?\\s]*$',
   'i'
 );
+/** Of these, the ones that carry on with something that was begun. "What is missing in my diet" is not one. */
+const STILL_GOING_RE = /\b(?:continue|resume|(?:go|carry|keep) on|keep (?:going|at it|working)|proceed|pick)\b/i;
+/** What may stand before it once work was cut off: "alright, let's continue", "can we continue". */
+const LETS_RE = /^\s*(?:(?:thanks|thank you|alright|all right|right|fine|good|cool|perfect|let'?s|let us|i(?:'d| would) like you to|i (?:want|need) you to|(?:can|could|shall|should) we)[\s,.!-]+)+/i;
 /** They pick GitHub for what was just planned: "great, github please". */
 const ON_GITHUB_RE =
   /^(?:(?:yes|yep|yeah|sure|ok(?:ay)?|great|good|nice|cool|perfect|alright|fine|let'?s|and|then|do it|go|use|in|on|via|through|with|to|my|the|please|pls|plz)\b[\s,.!-]*)*github(?: it is)?[\s,.!]*(?:(?:please|pls|plz|then|repo|now|thanks|sounds good|is fine|is good|works)\b[\s,.!]*)*$/i;
@@ -543,7 +550,7 @@ const SEND_IT_RE =
   /^(?:(?:yes|yep|yeah|sure|ok(?:ay)?|great|good|nice|cool|perfect|alright|and|then|now|go ahead and|please|pls|plz)\b[\s,.!-]*)*(?:push|commit|ship|upload|deploy|publish)\s+(?:it|this|that|them|everything|all(?: of it)?)(?:\s+(?:up|now|then|please|pls|plz|for me|too))*[\s.!]*$/i;
 const PROGRAM_RE = /\b(?:app|web ?app|web ?site|bot|program|browser extension|plugin|cli|calculator|game)\b/i;
 const NEVER_MIND_RE =
-  /^(?:(?:oh|ok(?:ay)?|no|nope|nah|actually|sorry)[\s,]+)*(?:never ?mind|forget (?:it|that|about it)|no,? thanks?(?: you)?|leave it|nothing|none|not (?:now|yet|today)|that(?:'?s| is| was|'?ll be| will be) (?:it|all))(?:[\s,]+(?:for now|right now|now|today|at the moment|thanks|thank you))*[\s.!]*$/i;
+  /^(?:(?:oh|ok(?:ay)?|no|nope|nah|actually|sorry|perfect|great|good|nice|cool|fine|alright|thanks|thank you)[\s,.!]+)*(?:never ?mind|forget (?:it|that|about it)|olv[ií]dalo|laisse tomber|vergiss es|no,? thanks?(?: you)?|leave it|nothing|none|not (?:now|yet|today)|that(?:'?s| is| was|'?ll be| will be) (?:it|all))(?:[\s,]+(?:for now|right now|now|today|at the moment|thanks|thank you))*[\s.!]*$/i;
 /** The words these patterns are for are short. A longer message is read by its beginning, or not at all. */
 const SHORT_CHARS = 300;
 
@@ -554,12 +561,13 @@ const wordsOf = (text: string): string[] => text.toLowerCase().replace(/['’]/g
 const THANKS = listOf(
   `thanks thank thx ty tysm cheers merci danke gracias obrigado obrigada grazie bedankt awesome amazing wow whoa super lovely yay excellent brilliant
   quick fast wonderful fantastic sweet neat perfect great nice cool good right well beautiful impressive lol haha hehe hm hmm hmmm huh uh um oh ah goodnight goodbye
-  bye cya night sleep love congrats bravo kudos no nope nah nein non later tomorrow soon really wait lmao omg yo hello hi hey`
+  bye cya night sleep love congrats bravo kudos no nope nah nein non later tomorrow soon really wait lmao omg yo hello hi hey dank appreciated happy luck care
+  enough`
 );
 const BESIDE_THANKS = listOf(
   `you very much so a lot that thats was is it its all for now then the best man dude mate bro buddy guys folks again i im me my am done job work works
   worked helps helped one not today tonight everything anything else ok okay k yes yeah yep and but friend are youre will be day have too here this looks
-  see ya talk to off with your help just what how nice`
+  see ya talk to off with your help just what how nice muchas beaucoup vielen new year dreams take fair`
 );
 const isSmallTalk = (text: string): boolean => {
   const words = wordsOf(text);
@@ -567,8 +575,8 @@ const isSmallTalk = (text: string): boolean => {
   return words.some((word) => THANKS.has(word)) && words.every((word) => THANKS.has(word) || BESIDE_THANKS.has(word));
 };
 /** "Yes" and "continue". "Great" and "perfect" are a yes only to a question. */
-const goesOnWith = (said: string, asked: boolean): boolean =>
-  said.length <= SHORT_CHARS && (GO_ON_RE.test(said) || RESUME_RE.test(said)) && (asked || !isSmallTalk(said)) && !OTHER_TOPIC_RE.test(said);
+const goesOnWith = (said: string, asked: boolean, work: WorkWords = NO_WORK): boolean =>
+  said.length <= SHORT_CHARS && (GO_ON_RE.test(said) || RESUME_RE.test(said)) && (asked || !isSmallTalk(said)) && !hasOtherTopic(said, work);
 
 /** What an answer says after it worked in a repository: its branch, its pull request, or the line below. */
 const REPO_ANSWER_RE =
@@ -597,6 +605,25 @@ const usedRepoTools = (m: Record<string, unknown>): boolean => {
   );
 };
 
+/** The links that tell what an answer worked on. */
+const GITHUB_LINK_RE = /^https?:\/\/(?:github\.(?:com|dev)|codespaces\.new)\//i;
+/**
+ * An answer as the page shows it, without the marks for bold, headings, links and code in a line. Fences of code stay.
+ * So do links to GitHub, and one to a repository is its `owner/name`.
+ */
+const plainOf = (text: string): string =>
+  text
+    .replace(/\[([^\][\n]{1,300})\]\(([^\s()]{1,500})(?:\s[^()\n]{0,200})?\)/g, (_, words: string, to: string) => (GITHUB_LINK_RE.test(to) ? `${words} ${to}` : words))
+    .replace(/<?https?:\/\/(?:www\.)?github\.com\/((?!(?:settings|features|topics|orgs|apps|marketplace)\/)[\w-]{1,39}\/[\w.-]{1,100}?)(?:\.git)?\/?>?(?=$|[\s),;:!?*_`"']|\.(?:\s|$))/gim, '$1')
+    .replace(/^[ \t]{0,8}#{1,6}[ \t]+/gm, '')
+    .replace(/\*+|~~|(?<!`)`{1,2}(?!`)/g, '')
+    .replace(/(?<!\w)_{1,3}(?=\w)|(?<=[^\W_])_{1,3}(?!\w)/g, '');
+/** Does an answer say this, as it was written or as it is shown? */
+const says = (re: RegExp, content: unknown): boolean => {
+  const text = textOf(content);
+  return re.test(text) || re.test(plainOf(text));
+};
+
 /** An earlier message, clipped once. */
 interface Said {
   by?: 'user' | 'assistant';
@@ -614,10 +641,10 @@ const saidIn = (history: readonly unknown[]): Said[] =>
     const by = m.role === 'user' || m.role === 'assistant' ? m.role : undefined;
     return {
       by,
-      text: clipped(textOf(m.content)),
+      text: clipped(by === 'assistant' ? plainOf(textOf(m.content)) : textOf(m.content)),
       marked: m.connectorData === true,
       used: usedRepoTools(m),
-      reports: by === 'assistant' && REPO_ANSWER_RE.test(textOf(m.content))
+      reports: by === 'assistant' && says(REPO_ANSWER_RE, m.content)
     };
   });
 
@@ -627,15 +654,30 @@ const saidIn = (history: readonly unknown[]): Said[] =>
 const REPO_ASKED = "(?:repos?\\b|repositor(?:y|ies|ios?)\\b|repositórios?\\b|dépôts?\\b|repozytori|репозитори|リポジトリ|仓库|倉庫|저장소)";
 /** "Anything else?" at the end of a report asks for nothing in particular. */
 const CLOSING_OFFER_RE = /\b(?:(?:any|some)thing (?:else|more)|what else|(?:any|other|more|further) questions)\b[^?\n]{0,80}\?/gi;
-/** An answer that asks which repository is meant. */
+/** What may stand between "tell me" and the repository: "the name and owner of your". */
+const WHICH_WORDS = '(?:(?:which|what|the|your|this|that|its|an?|one|of|at|to|for|and|or|know|first|full|exact|right|correct|names?|owner|links?|url|address|git|github)\\s+){0,10}';
+/**
+ * An answer that asks which repository is meant. Without a question mark it has to ask the person for it: "tell me which
+ * repository", "I need its name".
+ */
 const ASKS_WHICH_RES: RegExp[] = [
-  new RegExp(`\\b(?:which(?! (?:is|are|was|has) (?:in|on|at|now|already|still)\\b)|whose|names?|tell me|let me know|share|send|give me|point me|need(?! to (?!know))|provide|paste)\\b(?! (?:if|when|whether)\\b)[^.?!\\n]{0,80}\\b(?:${REPO_ASKED}|owner/(?:name|repo)\\b)`, 'i'),
-  new RegExp(`${REPO_ASKED}[^.?!\\n？]{0,160}[?？]`, 'i')
+  // "Shall I merge it in the repository?" is answered with yes or no, "what should I call the repository?" is not.
+  new RegExp(`(?<!(?<!\\b(?:what|which|where|how)\\s)\\b(?:shall i|should i|(?:want|like) me to)\\b[^.?!\\n]{0,160})${REPO_ASKED}[^.?!\\n？]{0,160}[?？]`, 'i'),
+  new RegExp(
+    "(?:\\b(?:tell me|let me know|give me|send me|point me|i(?:'ll|'d| will| would)?(?: (?:just|only|still|first|also))* need)|(?:^|[.,;:!?\\n]|\\b(?:please|just|or|can you|could you))\\s*(?:share|send|provide|paste|specify|choose|pick|reply with))\\s+" +
+      `${WHICH_WORDS}${REPO_ASKED}(?!\\s+(?:(?:links?|url|address)\\s+)?(?:with (?!me\\b)|to (?:be|have|your|them|an?)\\b))`,
+    'i'
+  ),
+  new RegExp(`\\bwhich\\s+(?:(?:one|of|your|the|these|those|git|github)\\s+)*${REPO_ASKED}|(?<![\\w/.-])owner/(?:name|repo)\\b`, 'i')
 ];
-/** "Which one?", which needs a list or a word about repositories before it. */
-const WHICH_ONE_RE = /\b(?:which|one of|any of|or|cu[áa]l(?:es)?|qual|quale|lequel|laquelle|welche[snrm]?|welke)\b[^.!\n]{0,120}[?？]/i;
+const REPO_WORD_RE = new RegExp(`\\b${REPO_ASKED}`, 'i');
+/** "Which one?" or "let me know which one", which needs a list or a word about repositories before it. */
+const WHICH_ONE_RE =
+  /\b(?:which|one of|any of|or|cu[áa]l(?:es)?|qual|quale|lequel|laquelle|welche[snrm]?|welke)\b[^.!\n]{0,120}[?？]|\b(?:tell me|let me know) which (?:one|of (?:them|these|those)|it is|you mean)\b/i;
 /** An offer to put something into a repository, with a question after it. */
 const OFFERS_REPO_RE = new RegExp(`\\b(?:i can|i could|i will|i'll|shall i|should i|want me to|let me|we can|we could)\\b[^?\\n]{0,160}\\b${REPO_ASKED}[^?\\n]{0,160}\\?`, 'i');
+/** The offer asks which one, or for a name: "Want me to create a repository? What should it be called?" */
+const NAMES_IT_RE = /\b(?:named?|call(?:ed| it)|which|specific|particular)\b/i;
 /** An answer that asks for the name of something the person spoke of, or which of their projects it is. */
 const ASKS_NAME_RE = /\b(?:which|what) (?:project|app|site|code ?base)\b[^.!\n]{0,60}\?|\bwhat(?:'s| is| do you call| would you call)\b[^.?!\n]{0,40}\b(?:called|names?|call it)\b[^.!\n]{0,20}\?/i;
 
@@ -652,7 +694,7 @@ const PICKS_RE =
 /** By its place in a list: "2", "2)", "no 2", "number two", "2 and 3". */
 const NUMBER = '#?\\s*(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\\b\\s*[.):]?';
 const PICKS_NUMBER_RE = new RegExp(
-  `^(?:(?:the|no|nr|num|number|option|repo(?:sitory)?)\\b[\\s.:]*){0,3}${NUMBER}(?:\\s*(?:,|&|\\+|and|or)\\s*${NUMBER}){0,9}(?:[\\s,]*\\b(?:please|pls|plz|thanks|thx|then|i think|i guess))?[\\s.!]*$`,
+  `^(?:(?:the|no|nr|num|number|option|repo(?:sitory)?)\\b[\\s.:]*){0,3}${NUMBER}(?:\\s*(?:,|&|and|or)\\s*${NUMBER}){0,9}(?:[\\s,]*\\b(?:please|pls|plz|thanks|thx|then|i think|i guess))?[\\s.!]*$`,
   'i'
 );
 
@@ -670,11 +712,22 @@ const ONE_THAT_RE = /^(?:the|that|this)\s+(?:(?:one|repo|repository|project|app|
 /** "Book a table", "call me": something to do, where "book tracker" is a name. */
 const TO_DO_RE = /^[a-z]+\s+(?:me|us|him|her|them|it|this|that|these|those|an?|the|my|your|our|some|all|\d+)\b|^(?:add|remove|delete|move|change|fix|update|convert|recommend|suggest|give|tell|find|make|buy|send|write|cancel|put|check)\s+\S+\s+\S/i;
 
+/** Everyday things people ask to be done, and some that can also be done to code. With no word about the work they are no answer to a question about it. */
+const ERRANDS = 'book|order|call|help me|remind|play|buy|convert|schedule|sing|e-?mail|text|tell|recommend|suggest|plan|cook|cancel|speak|translate';
+const EVERYDAY_ERRAND_RE = new RegExp(`${POLITE}(?:${ERRANDS})\\b`, 'i');
+const ERRAND_RE = new RegExp(`${POLITE}(?:${ERRANDS}|write|give|find|read|add|move|remove|draw|set|send|open|what|who|when|where|how)\\b`, 'i');
+/** "Order pizza for two", or a sum. "Order tracker" and "text to speech" are names. */
+const isErrand = (part: string): boolean =>
+  TRANSLATE_RE.test(part) ||
+  ARITHMETIC_ASK_RE.test(part) ||
+  (PURE_ARITHMETIC_RE.test(part) && /[+*/×÷%^]/.test(part)) ||
+  (EVERYDAY_ERRAND_RE.test(part) && /^\s*\S+\s+(?!(?:for|at|in|to|with|on|from|by)\b).*\b(?:for|at|in|to|with|on|from|by|today|tonight|tomorrow)\b/i.test(part));
+
 /** Is this the name of a repository, as far as the words tell: "trip planner", "the X one", "my recipe site"? */
 const soundsLikeName = (part: string): boolean => {
   const name = part.replace(BEFORE_NAME_RE, '').replace(AFTER_NAME_RE, '').trim();
   const words = wordsOf(name);
-  if (!words.length || words.length > 12 || name.length > 80 || isSmallTalk(name)) return false;
+  if (!words.length || words.length > 12 || name.length > 80 || isSmallTalk(name) || isErrand(name)) return false;
   if (ONE_THAT_RE.test(name)) return true;
   return words.length <= 6 && !/^(?:an?|some|any|another)\s/i.test(name) && !NO_NAME.has(words[0]) && !words.some((word) => OF_A_SENTENCE.has(word)) && !TO_DO_RE.test(name);
 };
@@ -683,6 +736,7 @@ const soundsLikeName = (part: string): boolean => {
 const saysWhich = (said: string): boolean => {
   const start = said.slice(0, SHORT_CHARS);
   if (repoNamesIn(start).length) return !HOW_TO_RE.test(said);
+  if (TRIVIAL_CHAT_RE.test(start)) return false;
   if (start.length <= 60 && PICKS_NUMBER_RE.test(start)) return true;
   if (PICKS_RE.test(start)) return true;
   for (const part of start.split(/(?<=[.,;:!?\n])\s+|\s+[-–—]\s+|\n/)) {
@@ -736,10 +790,16 @@ const ON_SCREEN_RE = /\b(?:legend|charts?|columns?|rows?|labels?|dropdowns?|icon
 
 const SOFT_CODE_WORDS_RE = new RegExp(SOFT_CODE_RE.source, 'gi');
 
-const singular = (word: string): string => (word.length > 4 ? word.replace(/(?:es|s)$/, '') : word);
+/** "Recipe" and "recipes", "story" and "stories" are one word. */
+const singular = (word: string): string => (word.length > 3 ? word.replace(/(?<!s)s$/, '').replace(/e$/, '').replace(/y$/, 'i') : word);
 const WORK_REPORT_WORDS = listOf('dreamstream draft github pull request repo repository branch commit main tests press button create created stopped finishing');
 /** The words of the last work in these messages. `names`: only as part of a repository's name. */
-const wordsOfWork = (messages: readonly Said[]): { said: Set<string>; names: Set<string> } => {
+interface WorkWords {
+  said: Set<string>;
+  names: Set<string>;
+}
+const NO_WORK: WorkWords = { said: new Set(), names: new Set() };
+const wordsOfWork = (messages: readonly Said[]): WorkWords => {
   const said = new Set<string>();
   const names = new Set<string>();
   for (const { text } of messages) {
@@ -754,6 +814,10 @@ const wordsOfWork = (messages: readonly Said[]): { said: Set<string>; names: Set
   }
   return { said, names };
 };
+const TOPIC_WORDS_RE = new RegExp(OTHER_TOPIC_RE.source, 'gi');
+/** Is there a topic other than the work? In a recipe app "the recipe page" is none. */
+const hasOtherTopic = (t: string, { said, names }: WorkWords): boolean =>
+  (t.match(TOPIC_WORDS_RE) || []).some((topic) => !wordsOf(topic).every((word) => said.has(singular(word)) || names.has(singular(word))));
 const POINTING = listOf('the those these that this its our all each every more both other');
 
 /** "It" that stands for nothing: "is it going to snow", "is it safe to …", "what time is it". */
@@ -765,12 +829,17 @@ const POINTS_BACK_RE = /\b(?:it|them|(?:this|that|these|those)(?=\s*(?:$|[.,;!?]
 const NAMED_BEFORE_RE = /\b(?:the|my|an?|our|his|her|their|\d+|(?:this|that)(?! (?:and|then|so)\b))\s+[\w-]+|[,;.!?]/i;
 /** A few words that only make sense after others: "and in spanish", "what about mobile?", "a bit larger". */
 const FRAGMENT_RE = /^(?:and|also|or|but|what about|how about|a (?:bit|little)|more|less|only|except|without)\b(?!.*\b(?:i|i'?m|my|me|mum|dad)\b)/i;
+/** "There's still a bug", "TypeError: x is not a function". "Trial and error" tells of nothing that went wrong. */
+const WENT_WRONG_RE = /\b(?:bugs?|errors?|exceptions?|crash(?:es|ed|ing)?)\b/i;
+const TOLD_RE = /\b(?:there|it|i|we|the|this|that|still|another|now)\b|[:\d]/i;
+const ERROR_NAME_RE = /\w(?:Error|Exception)\b/;
+const STILL_WRONG_RE = /\b(?:still (?:broken|failing|wrong)|(?:not|doesn'?t|didn'?t|won'?t) work(?:ing)?)\b/i;
 /** What became of the work, or how it stands: "what happened?", "are you done?". */
 const RECAP_RE = /\b(?:what (?:happened|changed|went wrong|is wrong|broke)|(?:did|have) you|(?:are|were) you (?:done|finished|ready|still|sure|stuck)|did (?:it|that)|you (?:stop|change|do|add|fix|finish)(?:ped|ed|d)?)\b|^so\s*\?/i;
 
 /** Words of the code just worked on. "Test", "build", "issue" and the like need to be the ones at hand: "the tests", "add a test". */
 const AT_HAND_RE =
-  /\b(?:(?:add|write|fix|update|run|re-?run|more|unit|failing|last|latest)\s+(?:(?:a|an|the|some|more|unit|all|new|last|latest|failing)\s+){0,2}|(?:the|this|that|these|those|its|your)\s+(?:(?:some|more|unit|all|new|last|latest|failing)\s+){0,2})(?:commits?|branch(?!\s+(?:office|manager))|builds?(?! (?:quality|up|order))|tests?|issues?(?! (?:between|with|in))|codes?|pull request|pr(?=\s*(?:$|[.,;:!?#\d]|(?:and|to|for (?:it|that|this))\b))|diff|changes?|fix|function|files?)\b(?!\s+(?:of|results?|scores?|drive|kit|with (?:my|the|a)|on (?:my|the)|in (?:my|the)|at|from|is|was|were|are)\b)|^(?:[\w']+[\s,.!]+){0,3}(?:merge|squash|rebase|revert|deploy|ship)(?:\s+(?:it|this|that|now|please|pls|then))*[\s.!]*$|\bcover\b[^.?!\n]{0,60}\btests?\b|\b(?:open|create|file|close)\s+(?:an?|the|another)\s+(?:new\s+)?(?:issue(?! (?:between|with|in))|pull request)\b/i;
+  /\b(?:(?:add|write|fix|update|run|re-?run|more|unit|failing|last|latest)\s+(?:(?:a|an|the|some|more|unit|all|new|last|latest|failing)\s+){0,2}|(?:the|this|that|these|those|its|your)\s+(?:(?:some|more|unit|all|new|last|latest|failing)\s+){0,2})(?:commits?|branch(?!\s+(?:office|manager))|builds?(?! (?:quality|up|order))|tests?|issues?(?! (?:between|with|in))|codes?|pull request|pr(?=\s*(?:$|[.,;:!?#\d]|(?:and|to|for (?:it|that|this))\b))|diff|changes?|fix|function|files?)\b(?!\s+(?:of|results?|scores?|drive|kit|with (?:my|the|a)|on (?:my|the)|in (?:my|the)|for my|at|from|is|was|were|are)\b)|^(?:[\w']+[\s,.!]+){0,3}(?:merge|squash|rebase|revert|deploy|ship)(?:\s+(?:it|this|that|now|please|pls|then))*[\s.!]*$|\bcover\b[^.?!\n]{0,60}\btests?\b|\b(?:open|create|file|close)\s+(?:an?|the|another)\s+(?:new\s+)?(?:issue(?! (?:between|with|in))|pull request)\b/i;
 /** Words of git and of code that also have an everyday sense. */
 const EVERYDAY_WORDS_RE = /\b(?:github|repos?|repositor(?:y|ies)|commit(?:s|ted)?|branch(?:es)?|builds?|tests?|issue|code|ci|pull requests?)\b/gi;
 const GIT_WORDS_RE = new RegExp(`\\b(?:github|pull requests?|commits|(?:an?|the|last|git|every|good) commit|commit messages?|${REPO})\\b`, 'i');
@@ -793,7 +862,7 @@ const isQuestion = (t: string): boolean =>
  * that point to it; null for everyday talk, whatever article it has: "what is the function of the liver".
  * `direct`: the work is what the last answer was about, so "it" and "a bit larger" speak of it.
  */
-const aboutWork = (t: string, work: ReturnType<typeof wordsOfWork>, direct: boolean): 'work' | 'maybe' | null => {
+const aboutWork = (t: string, work: WorkWords, direct: boolean): 'work' | 'maybe' | null => {
   const plain = t.replace(OTHER_SENSE_RE, ' ');
   const code = plain.replace(EVERYDAY_WORDS_RE, ' ');
   const hard = HARD_CODE_RE.test(code) || FILE_RE.test(t) || GIT_WORDS_RE.test(plain);
@@ -801,7 +870,7 @@ const aboutWork = (t: string, work: ReturnType<typeof wordsOfWork>, direct: bool
   const question = isQuestion(t);
   const changes = CHANGE_RE.test(t);
   // Another subject, a text to write, something new, or code in general rather than "the" code.
-  const aside = OTHER_TOPIC_RE.test(t) || PROSE_RE.test(t) || FROM_NOTHING_RE.test(t);
+  const aside = hasOtherTopic(t, work) || PROSE_RE.test(t) || FROM_NOTHING_RE.test(t);
   const general = HOW_TO_RE.test(t) && !/\b(?:the|this|that|it|our|you|we|them|they)\b/i.test(t);
   const pointing = /\b(?:the|this|that|it|its|our)\b/i.test(t);
   const words = wordsOf(t);
@@ -821,7 +890,10 @@ const aboutWork = (t: string, work: ReturnType<typeof wordsOfWork>, direct: bool
   if ((soft.size > 1 && /\b(?:the|our)\b/i.test(t)) || shared) return 'maybe';
   if (!left.length && soft.size && pointing) return 'maybe';
   if (!direct || EMPTY_IT_RE.test(t)) return null;
-  if (left.length ? left.length < 2 && RECAP_RE.test(t) && words.some((word) => CODE_WORDS_RE.test(word)) : pointing || RECAP_RE.test(t)) return 'maybe';
+  // "There is an error in my form", but not "my car crashed".
+  const wrong = ERROR_NAME_RE.test(t) || (WENT_WRONG_RE.test(t) && TOLD_RE.test(t));
+  if (!question && wrong && (soft.size > 1 || !/\b(?:my|his|her|their)\b/i.test(t))) return 'maybe';
+  if (left.length ? left.length < 2 && RECAP_RE.test(t) && words.some((word) => CODE_WORDS_RE.test(word)) : pointing || RECAP_RE.test(t) || STILL_WRONG_RE.test(t)) return 'maybe';
   if (!question && left.length < 3 && ON_SCREEN_RE.test(t)) return 'maybe';
   if (/\b(?:in|into|to|on|with|for|of) my\b/i.test(t)) return null;
   const from = t.replace(/^(?:(?:ok(?:ay)?|nice|great|cool|perfect|good|thanks|thank you|no|yes|hm+|wait|and|but|now|then|so|also|please|pls)\b[\s,.!]*)+/i, '');
@@ -831,13 +903,17 @@ const aboutWork = (t: string, work: ReturnType<typeof wordsOfWork>, direct: bool
 };
 
 /** After work that was cut off: a word that goes on with it anywhere in the message, or one for a part of it. */
-const ABOUT_CUT_WORK_RE = /\b(?:continue|keep going|(?:go|carry) on(?=\s*(?:$|[.,!?]|from\b|with\b|please\b|now\b|where\b))|resume|pick (?:it )?up|start over|finish (?:the|it|that)|(?:the|that|this|last) (?:run|build|branch|commit|deploy|pr|pull request|tests?|checks?)(?! (?:of|for|in|at|on|is|was|results?|scores?|drive)\b))\b/i;
-/** Everyday things people ask to be done, and some that can also be done to code. With no word about the work they are no answer to a question about it. */
-const ERRANDS = 'book|order|call|help me|remind|play|buy|convert|schedule|sing|e-?mail|text|tell|recommend|suggest|plan|cook|cancel|speak|translate';
-const EVERYDAY_ERRAND_RE = new RegExp(`${POLITE}(?:${ERRANDS})\\b`, 'i');
-const ERRAND_RE = new RegExp(`${POLITE}(?:${ERRANDS}|write|give|find|read|add|move|remove|draw|set|send|open|what|who|when|where|how)\\b`, 'i');
+const ABOUT_CUT_WORK_RE = /\b(?:continue|keep going|(?:go|carry) on(?=\s*(?:$|[.,!?]|from\b|with\b|please\b|now\b|where\b))|(?<!\b(?:my|an?|the|your) )resume(?! (?:for|tips)\b)|pick (?:it )?up|start over|finish (?:the|it|that)|(?:the|that|this|last) (?:run|build|branch|commit|deploy|pr|pull request|tests?|checks?)(?! (?:of|for|in|at|on|is|was|results?|scores?|drive)\b))\b/i;
+/** "That one", "exactly", and "that's it" to a question whether it is. */
+const CONFIRMS_RE =
+  /^(?:(?:yes|yep|yeah|yup|ok(?:ay)?|oh|exactly|correct)[\s,.!]+)*(?:correct|exactly|indeed|(?:that|this) one|(?:that|this)(?:'?s| is)? (?:it|right|correct|the (?:right )?one))(?:[\s,.!]+(?:please|pls|thanks|thank you))*[\s.!]*$/i;
+/** A request about another connected account. */
+const OTHER_ACCOUNT_RE = /\b(?:e-?mails?|mails?|inbox|calendar|meetings?|drive|sheets?)\b/i;
+const IS_THAT_RE = /\b(?:is (?:that|this|it)|(?:do|did) you mean)\b[^?\n]{0,160}\?/i;
+/** "No, the shop one". */
+const NOT_THAT_RE = /^(?:no|nope|nah)\b[\s,.]*(?:it'?s |i mean(?:t)? )?the\s+(?:[\w-]+\s+){1,3}(?:one|repo|repository|project|app|site)\b/i;
 /** "Yes, but skip the third step", "only do 1 and 2". */
-const YES_BUT_RE = /^(?:(?:ok(?:ay)?|hm+|oh|great|perfect|cool|nice|and)[\s,.!]+)*(?:yes|yep|yeah|yup|sure|please do|go ahead|go for it|do (?:it|that)|only|just|skip|s[ií]|oui|sim|ja)(?![\w-])/i;
+const YES_BUT_RE = /^(?:(?:ok(?:ay)?|hm+|oh|great|perfect|cool|nice|and)[\s,.!]+)*(?:yes|yep|yeah|yup|sure|please do|go ahead|go for it|do (?:it|that)|only|just|skip|start with|s[ií]|oui|sim|ja)(?![\w-])/i;
 
 /**
  * What a message that says little by itself means after the ones before it, with an account linked: the answer to
@@ -859,27 +935,44 @@ const inContext = (text: string, before: readonly Said[], reading: Reading): 'wo
   const latest = intents[asked.map((t) => !onlyNames(t, reading) && !goesOnWith(spelled(t), true)).lastIndexOf(true)] || null;
   const ofCode = asked.some(hasCode);
   const goesOn = goesOnWith(said, asks);
+
+  // The repositories the answer names, an allowed one also without its owner.
+  const allowed = mayName(answer, reading.known).filter((repo) => repo.shapes().full.test(answer) || repo.shapes().exact?.test(answer));
+  const named = new Set([...repoNamesIn(answer), ...allowed.map(({ repo }) => repo)].map((repo) => repo.toLowerCase()));
+  const ofRepo = REPO_WORD_RE.test(answer);
+  // Mail and calendars are connected content too, and may speak of a repository.
+  const marked = last.marked && !OTHER_ACCOUNT_RE.test(asked[asked.length - 1] || '');
+  // "Action/Adventure" is written like a repository too: something else has to say that this is about code.
+  const ofTheirs = ofCode || last.marked || latest !== null;
+  // A question about a repository, where they may have spoken of their code.
+  const offers = asks && ((named.size > 0 && ofTheirs) || (ofRepo && marked) || OFFERS_REPO_RE.test(asking));
+  const isThat = offers && IS_THAT_RE.test(asking);
+  if (offers && CONFIRMS_RE.test(said) && (isThat || !NEVER_MIND_RE.test(said))) return 'work';
   if (said.length <= SHORT_CHARS && (NEVER_MIND_RE.test(said) || (isSmallTalk(said) && !goesOn))) return null;
 
-  const pairs = new Set(repoNamesIn(answer));
-  const namesOne = pairs.size > 0 || mayName(answer, reading.known).some((repo) => repo.shapes().full.test(answer));
-  const which = ASKS_WHICH_RES.some((re) => re.test(asking)) || ((pairs.size > 1 || new RegExp(`\\b${REPO_ASKED}`, 'i').test(answer)) && WHICH_ONE_RE.test(asking));
+  const which =
+    ASKS_WHICH_RES.some((re) => re.test(asking)) ||
+    (OFFERS_REPO_RE.test(asking) && NAMES_IT_RE.test(asking)) ||
+    (((named.size > 1 && (allowed.length > 0 || ofTheirs)) || ofRepo) && WHICH_ONE_RE.test(asking));
   if (which && saysWhich(said)) return 'work';
   const name = onlyNames(said, reading);
+  if (isThat && (name === 'pair' || name === 'known' || NOT_THAT_RE.test(said))) return 'work';
   if (name === 'pair' && (intents.some(Boolean) || ofCode || (asks && !ENGLISH_RE.test(answer)))) return 'work';
   // "Shop" and "recipes" are also words of a page or a quiz.
   if (name === 'known' && (intents.some(Boolean) || asked.some(hasHardCode) || (ofCode && ASKS_NAME_RE.test(answer)))) return 'work';
   if (name && intents.some(Boolean) && ASKS_NAME_RE.test(asking)) return 'work';
 
-  const other = OTHER_TOPIC_RE.test(said) || PROSE_RE.test(said);
+  const work = wordsOfWork(recent);
+  const other = hasOtherTopic(said, work) || PROSE_RE.test(said);
+  const cut = CUT_OFF_RE.test(answer);
+  // "Sorry, dinner was ready. Please continue": what goes on with cut-off work is work, whatever else is in it.
+  const carriesOn = (part: string): boolean => (RESUME_RE.test(part.replace(LETS_RE, '')) && (!other || STILL_GOING_RE.test(part))) || (/\bfinish the\b/i.test(part) && hasCode(part));
+  if (cut && said.length <= SHORT_CHARS && said.split(/[.,;:!?\n]+|\b(?:and|but|so)\b/i).some(carriesOn)) return 'work';
   // "Yes" to a question: work when the question is about a repository, perhaps when it is about what may be their code.
-  const offers = asks && ((namesOne && (ofCode || last.marked || latest !== null)) || OFFERS_REPO_RE.test(asking));
   if (asks && !other && (which || offers) && (goesOn || (said.length <= 200 && YES_BUT_RE.test(said)))) return 'work';
   if (asks && !other && latest && goesOn) return 'maybe';
 
   const t = askIn(text);
-  const work = wordsOfWork(recent);
-  const cut = CUT_OFF_RE.test(answer);
   const about = aboutWork(t, work, true);
   if (cut && said.length <= SHORT_CHARS && !other) {
     if (goesOn || (ABOUT_CUT_WORK_RE.test(said) && !FROM_NOTHING_RE.test(said))) return 'work';
@@ -925,7 +1018,7 @@ export const holdsRepoContent = (history: readonly unknown[], linked: boolean): 
   history.some((message) => {
     const m = message && typeof message === 'object' ? (message as Record<string, unknown>) : null;
     if (!m) return false;
-    return usedRepoTools(m) || (m.role === 'assistant' && (linked ? REPO_ANSWER_RE : CUT_OFF_RE).test(textOf(m.content)));
+    return usedRepoTools(m) || (m.role === 'assistant' && says(linked ? REPO_ANSWER_RE : CUT_OFF_RE, m.content));
   });
 
 /**
@@ -952,12 +1045,15 @@ export const repoTurn = (turn: { text: string; history?: readonly unknown[]; lin
   if (goesOn || !isTrivialChat(text)) {
     const recent = before.slice(-HISTORY_LOOKBACK);
     const at = workIn(before, true, reading).slice(-HISTORY_LOOKBACK).lastIndexOf(true);
-    if (at >= 0 && goesOn) return 'work';
-    const direct = at >= recent.length - 2;
-    const about = at >= 0 ? aboutWork(askIn(text), wordsOfWork(recent.slice(0, at + 1)), direct) : null;
-    if (about) return about;
-    // "API_BASE_URL": the detail it asked for.
-    if (at >= 0 && direct && asked && !/[?？]\s*$/.test(text) && !OTHER_TOPIC_RE.test(text) && soundsLikeName(text)) return 'maybe';
+    if (at >= 0) {
+      const work = wordsOfWork(recent.slice(0, at + 1));
+      if (goesOnWith(spelled(text), asked, work)) return 'work';
+      const direct = at >= recent.length - 2;
+      const about = aboutWork(askIn(text), work, direct);
+      if (about) return about;
+      // "API_BASE_URL": the detail it asked for.
+      if (direct && asked && !/[?？]\s*$/.test(text) && !hasOtherTopic(text, work) && soundsLikeName(text)) return 'maybe';
+    }
   }
   return intent === 'maybe' || context === 'maybe' ? 'maybe' : null;
 };

@@ -4,7 +4,7 @@
 
 import type { ReceivedSignIn } from './connectorSignIn';
 import { holdAnswers, keepsSignIn } from './signInKept';
-import type { SignInReturn, SignInWords } from './signInSecret';
+import type { KeptSecret, SignInReturn, SignInWords } from './signInSecret';
 
 /** Read what a sign-in left in the address, once: it leaves the address bar at once, before anything is done with it. */
 export const takeSignInReturn = (): SignInReturn | null => {
@@ -16,10 +16,40 @@ export const takeSignInReturn = (): SignInReturn | null => {
   return { ...(grant ? { grant } : { error: error! }), ...(attempt ? { attempt } : {}) };
 };
 
-/** What this page came back with, until it is known whose it is. Outside the call: the app may be set up twice. */
+/** Where the answer waits in this tab, for a page that loads itself again because a part of it did not come. */
+const BROUGHT_KEY = 'ds.connectorSignIn.answer';
+/** The server takes a grant no longer than this. */
+const BROUGHT_FOR_MS = 5 * 60_000;
+const answerBefore = (): SignInReturn | null => {
+  try {
+    const { back, at } = JSON.parse(sessionStorage.getItem(BROUGHT_KEY) || '{}');
+    return Math.abs(Date.now() - at) < BROUGHT_FOR_MS ? back : null;
+  } catch {
+    return null;
+  }
+};
+
+/** What this page came back with, until it is finished or belongs to another tab. Outside the call: the app may be set up twice. */
 let brought: SignInReturn | null = null;
-export const broughtBack = (): SignInReturn | null => (brought ??= takeSignInReturn());
-export const broughtIsKnown = (): void => void (brought = null);
+export const broughtBack = (): SignInReturn | null => {
+  const back = takeSignInReturn();
+  brought = back ?? brought ?? answerBefore();
+  try {
+    if (back) sessionStorage.setItem(BROUGHT_KEY, JSON.stringify({ back, at: Date.now() }));
+    else if (!brought) sessionStorage.removeItem(BROUGHT_KEY); // it was too old
+  } catch {
+    /* no storage: then this page alone has it */
+  }
+  return brought;
+};
+export const broughtIsKnown = (): void => {
+  brought = null;
+  try {
+    sessionStorage.removeItem(BROUGHT_KEY);
+  } catch {
+    /* no storage, so nothing in it */
+  }
+};
 
 type Finish = (back: ReceivedSignIn) => void;
 let finishLate: Finish | null = null;
@@ -34,7 +64,7 @@ type SignInCode = typeof import('./connectorSignIn');
  * The sign-in code, once it is here (it puts itself in). A window has to open inside the click, so whoever draws the button
  * imports connectorSignIn.ts, and what only passes the click on (useGithubConnect.ts) finds it here.
  */
-export const loaded: { signIn?: Pick<SignInCode, 'mayBeLinked' | 'openSignIn' | 'signInProblem' | 'stillOpen'> } = {};
+export const loaded: { signIn?: Pick<SignInCode, 'mayBeLinked' | 'openSignIn' | 'signInNotice' | 'signInProblem'> } = {};
 
 /** An answer does not come twice, so a download that fails is tried once more. */
 const signInCode = () => {
@@ -62,9 +92,7 @@ export const watchSignIns = (origins: readonly string[], finish: Finish, say: (w
         handOn();
       },
       () => {
-        if (!on || !back) return;
-        broughtIsKnown();
-        finish(back); // which says that it did not load
+        if (on && back) finish(back); // which says that it did not load
       }
     );
   }
@@ -78,13 +106,19 @@ export const watchSignIns = (origins: readonly string[], finish: Finish, say: (w
 export const finishReturn = (back: ReceivedSignIn, signedIn: boolean): Promise<SignInWords | null> =>
   signInCode().then(
     ({ finishSignInReturn }) => finishSignInReturn(back, signedIn),
-    () => NOT_LOADED
+    () => (broughtIsKnown(), NOT_LOADED)
   );
 
+/** The end of a sign-in that no page waited for. `linked`: it linked an account, or may have. */
+export interface ReturnedSignIn {
+  provider: KeptSecret['provider'];
+  linked: boolean;
+}
 const RETURNED = 'dreamstream:connector-sign-in-returned';
-export const tellSignInReturned = (): void => void window.dispatchEvent(new CustomEvent(RETURNED));
-/** Hear that a sign-in no page waited for has linked an account. Returns the unsubscribe. */
-export const onSignInReturned = (listener: () => void): (() => void) => {
-  window.addEventListener(RETURNED, listener);
-  return () => window.removeEventListener(RETURNED, listener);
+export const tellSignInReturned = (detail: ReturnedSignIn): void => void window.dispatchEvent(new CustomEvent(RETURNED, { detail }));
+/** Hear that a sign-in no page waited for is finished, whichever way it went. Returns the unsubscribe. */
+export const onSignInReturned = (listener: (end: ReturnedSignIn) => void): (() => void) => {
+  const hear = (e: Event) => listener((e as CustomEvent<ReturnedSignIn>).detail);
+  window.addEventListener(RETURNED, hear);
+  return () => window.removeEventListener(RETURNED, hear);
 };

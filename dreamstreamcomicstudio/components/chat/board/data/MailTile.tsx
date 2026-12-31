@@ -75,7 +75,7 @@ const Live: React.FC<PersonalTileProps> = (props) => {
     return () => document.removeEventListener('visibilitychange', back);
   }, [load, who]);
   // A sign-in the tile no longer waits for (services/connectorSignIn.ts) has linked an account.
-  useEffect(() => onSignInReturned(() => void load(true)), [load]);
+  useEffect(() => onSignInReturned(({ provider, linked }) => void (provider === 'google' && linked && load(true))), [load]);
   const connect = useConnectGmail(() => load(true));
   return <MailView {...props} state={state} busy={busy || connect.busy} onRead={() => load(true)} onConnect={connect.start} />;
 };
@@ -102,7 +102,7 @@ const useConnectGmail = (onDone: () => Promise<boolean> | void) => {
       const unsure = end.kind === 'answered' && mayBeLinked(end.error);
       if (end.kind === 'timed_out') {
         const note = (stillOpenNote.current = toast({ title: 'Gmail is not connected yet', message: stillOpen('google'), tone: 'attention', duration: 0 }));
-        const stop = onSignInReturned(() => (stop(), note.dismiss()));
+        const stop = onSignInReturned(({ provider }) => void (provider === 'google' && (stop(), note.dismiss())));
       } else if (end.kind === 'answered' && end.error && !unsure) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'attention' });
       if (!(await done.current()) && unsure) unreachable();
     } catch {

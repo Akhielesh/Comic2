@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createDataset, listDatasets, loadDatasets, removeDataset, resetDatasetsForTests } from '../../../../services/board/datasets';
 import { clearLocalOwner, setLocalOwner } from '../../../../services/localOwner';
+import { tellSignInReturned } from '../../../../services/signInReturns';
 import { blankData } from '../../../../shared/board/data/shapes';
 import { addDays, dayOf } from '../../../../shared/board/data/dates';
 import { newCard } from '../../../../shared/board/data/study';
@@ -200,8 +201,10 @@ describe('tiles that hold the person\u2019s own data', () => {
       await act(async () => void (await vi.advanceTimersByTimeAsync(3 * 60_000)));
       expect(await screen.findByText(/You can still finish in the window that opened/)).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeEnabled();
-      // The words go once the account is there.
-      act(() => void window.dispatchEvent(new CustomEvent('dreamstream:connector-sign-in-returned')));
+      // The words go once the account is there. A GitHub sign-in that ends meanwhile says nothing about Google's window.
+      act(() => tellSignInReturned({ provider: 'github', linked: true }));
+      expect(screen.getByText(/You can still finish in the window that opened/)).toBeTruthy();
+      act(() => tellSignInReturned({ provider: 'google', linked: true }));
       await waitFor(() => expect(screen.queryByText(/You can still finish in the window that opened/)).toBeNull());
       popup.location.href = '';
       fireEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
@@ -219,7 +222,7 @@ describe('tiles that hold the person\u2019s own data', () => {
     show('important_mail', 'list');
     await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 });
     const reads = fetchConnections.mock.calls.length;
-    act(() => void window.dispatchEvent(new CustomEvent('dreamstream:connector-sign-in-returned')));
+    act(() => tellSignInReturned({ provider: 'google', linked: true }));
     await waitFor(() => expect(fetchConnections.mock.calls.length).toBe(reads + 1));
   });
 

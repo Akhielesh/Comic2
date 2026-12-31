@@ -145,6 +145,35 @@ describe('connectDrive', () => {
     await vi.waitFor(() => expect(say).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'reconnect' })));
   });
 
+  it('finishes a sign-in for other Google services that the app started in this tab, and calls it no failure of Drive', async () => {
+    const say = vi.fn();
+    resumeConsents(say);
+    const { done } = await started();
+    popup.closed = true;
+    window.dispatchEvent(new Event('focus'));
+    await expect(done).rejects.toMatchObject({ code: 'consent_closed' });
+    const told: { type: string; words?: unknown }[] = [];
+    const tabs = new BroadcastChannel('ds.connector-sign-in');
+    tabs.onmessage = (e: MessageEvent) => void told.push(e.data);
+    finish = () => ({ status: 200, body: { ok: true, connected: ['gmail', 'google_calendar'], error: 'missing_permissions' } });
+    answer({ type: 'connector-oauth-result', grant: GRANT });
+    await vi.waitFor(() => expect(told.find(({ type }) => type === 'ended')?.words).toEqual({ connected: true, title: 'Google connected' }));
+    tabs.close();
+    expect(completions()).toHaveLength(1);
+    expect(keptSecrets()).toEqual([]);
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it('when a copy of this tab finished it and Drive is not connected, says that the other tab knows why', async () => {
+    // The Web Locks of a browser in which the copy came first.
+    const request = async (_name: string, ...rest: unknown[]) => (rest.at(-1) as (lock: unknown) => unknown)(rest.length > 1 ? null : {});
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
+    const { done } = await started();
+    answer({ type: 'connector-oauth-result', grant: GRANT });
+    await expect(done).rejects.toThrow('Another tab has finished this sign-in and says how it went.');
+    expect(completions()).toEqual([]);
+  });
+
   it('finishes nothing after a refusal or a closed window', async () => {
     const declined = await started();
     answer({ type: 'connector-oauth-result', error: 'access_denied' });

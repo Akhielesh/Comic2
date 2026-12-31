@@ -2,9 +2,9 @@
 // loses no answer while that is on its way, and says so when it does not come.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ loaded: vi.fn() }));
+const api = vi.hoisted(() => ({ loaded: vi.fn(), completeSignIn: vi.fn() }));
 // Only the sign-in code asks for this one.
-vi.mock('./connectorsApi', () => (api.loaded(), { completeSignIn: vi.fn(), fetchConnections: vi.fn() }));
+vi.mock('./connectorsApi', () => (api.loaded(), { completeSignIn: api.completeSignIn, fetchConnections: vi.fn() }));
 
 import { broughtBack, broughtIsKnown, finishReturn, passOn, watchSignIns } from './signInReturns';
 import { keepSecret, newSignInSecret, signInChallenge } from './signInSecret';
@@ -59,6 +59,54 @@ describe('watchSignIns', () => {
     stop();
     stop = watchSignIns(ORIGINS, finish, say);
     expect(broughtBack()).toEqual({ grant: GRANT });
+  });
+
+  /** The page loads itself again: everything it held in memory is gone. */
+  const reload = () => (vi.resetModules(), import('./signInReturns'));
+  /** This tab went to GitHub itself and came back with the answer, but the code did not come before the page loaded itself again. */
+  const backTooEarly = async () => {
+    vi.doMock('./connectorSignIn', () => new Promise(() => undefined));
+    keepSecret({ secret: newSignInSecret(), provider: 'github', at: Date.now(), whole: true });
+    window.history.replaceState(null, '', `/?view=chat#connector_grant=${GRANT}`);
+    const before = await reload();
+    before.watchSignIns(ORIGINS, finish, say);
+    expect(window.location.hash).toBe('');
+    vi.doUnmock('./connectorSignIn');
+    return reload();
+  };
+
+  it('keeps the answer over a reload of the page until it is finished, once', async () => {
+    api.completeSignIn.mockReset().mockResolvedValue({ ok: true, connected: ['github'] });
+    const page = await backTooEarly();
+    stop = page.watchSignIns(ORIGINS, finish, say);
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledExactlyOnceWith({ grant: GRANT, mine: expect.objectContaining({ whole: true }) }));
+    stop();
+    // Also when it goes once more before the person is known.
+    const again = await reload();
+    stop = again.watchSignIns(ORIGINS, finish, say);
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledTimes(2));
+    expect(window.location.hash).toBe('');
+    let kept: number | undefined;
+    api.completeSignIn.mockImplementation(async () => ((kept = sessionStorage.length), { ok: true, connected: ['github'] }));
+    await expect(again.finishReturn(finish.mock.calls[1][0], true)).resolves.toMatchObject({ connected: true, title: 'GitHub connected' });
+    expect(kept).toBe(0); // nothing is left to send twice from the moment it is sent
+    stop();
+    const after = await reload();
+    expect(after.broughtBack()).toBeNull();
+    stop = after.watchSignIns(ORIGINS, finish, say);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(finish).toHaveBeenCalledTimes(2);
+    expect(api.completeSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an answer no longer than the server does', async () => {
+    const page = await backTooEarly();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 5 * 60_000);
+    expect(page.broughtBack()).toBeNull();
+    clock.mockReturnValue(now);
+    expect(page.broughtBack()).toBeNull();
+    clock.mockRestore();
   });
 
   it('loses no answer that comes while the code is on its way', async () => {

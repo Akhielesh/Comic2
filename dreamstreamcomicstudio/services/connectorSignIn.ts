@@ -60,6 +60,8 @@ const PROVIDERS: Record<SignInProvider, Provider> = {
 export type SignInResult =
   /** The sign-in came to an end. `error` can come with `connected`: some services were linked, some were not. */
   | { kind: 'answered'; connected?: string; error?: string }
+  /** A copy of this tab has finished it and says how it went. The list of connections is up to date by now. */
+  | { kind: 'elsewhere' }
   /** The window looks closed and has not answered. An answer that still comes is finished all the same, see onSignInReturned. */
   | { kind: 'closed' }
   /** The page has waited long enough. The window is still there and can be finished, which the page says (`stillOpen`). */
@@ -69,7 +71,7 @@ export type SignInResult =
 
 type Answered = Extract<SignInResult, { kind: 'answered' }>;
 
-/** Nobody said here how it ended: the server did not answer, or a copy of this tab finished it. */
+/** Nobody said how it ended: the server did not answer. */
 export const NO_ANSWER = 'no_answer';
 /**
  * The account may be linked all the same, and only the list of connections knows. That is so for an "expired" answer too in a
@@ -94,6 +96,9 @@ export interface SignInAttempt {
 
 /** The one request that links the account. Its answer is the only word on how the sign-in went. */
 const finishWithServer = async (grant: string, secret: string): Promise<Answered> => {
+  // Until now a page that loads again could finish it. From now on it has nothing left to send twice.
+  forgetSecret(secret);
+  broughtIsKnown();
   try {
     const { connected, error } = await completeSignIn(grant, secret);
     return { kind: 'answered', ...(connected.length ? { connected: connected.join(',') } : {}), ...(error ? { error } : {}) };
@@ -105,9 +110,8 @@ const finishWithServer = async (grant: string, secret: string): Promise<Answered
 
 /** Finish the sign-in with the answer it got, and end the attempt. Null: a copy of this tab has done it. */
 const finishAttempt = async (back: SignInReturn, { secret, provider }: KeptSecret): Promise<Answered | null> => {
-  forgetSecret(secret);
   const end: Answered | null = 'error' in back ? { kind: 'answered', error: back.error } : await inOneTab(secret, () => finishWithServer(back.grant, secret));
-  if (end) endAttempt(secret, wordsFor(end, provider));
+  endAttempt(secret, end ? wordsFor(end, provider) : undefined);
   return end;
 };
 
@@ -155,7 +159,7 @@ export const openSignIn = (provider: SignInProvider): SignInAttempt => {
     closePopup();
     if (over) return finishLate({ ...back, mine });
     settle();
-    void finishAttempt(back, mine).then((end) => resolve(end ?? { kind: 'answered', error: NO_ANSWER }));
+    void finishAttempt(back, mine).then((end) => resolve(end ?? { kind: 'elsewhere' }));
   });
   /** The caller has waited long enough. The secret stays, for an answer that is still on its way. */
   const letGo = (end: SignInResult) => {
@@ -252,8 +256,8 @@ export const receiveSignIns = (origins: readonly string[], finish: (back: Receiv
   if (back) {
     void attemptOf(back).then((mine) => {
       if (!on) return;
+      if (mine) return finish({ ...back, mine }); // still kept here, until it is finished
       broughtIsKnown();
-      if (mine) return finish({ ...back, mine });
       // Once this window has said how it went it is an ordinary page of the app, and the person may be working in it.
       let said = false;
       let linked = false;
@@ -288,6 +292,7 @@ export const receiveSignIns = (origins: readonly string[], finish: (back: Receiv
 /** Finish a sign-in that no page waited for, and say in plain words how it went. Null: a copy of this tab did, and says so. */
 export const finishSignInReturn = async (back: ReceivedSignIn, signedIn: boolean): Promise<SignInWords | null> => {
   const mine = back.mine ?? (await attemptOf(back));
+  if (!mine || !signedIn) broughtIsKnown(); // nothing will be sent
   if ('grant' in back && !(mine && signedIn)) {
     const message = mine ? 'You are signed out here. Sign in, then connect again.' : 'This tab did not start the sign-in. Connect again from where you started.';
     const words = { connected: false, title: NOTHING_CONNECTED, message };
@@ -296,7 +301,8 @@ export const finishSignInReturn = async (back: ReceivedSignIn, signedIn: boolean
   }
   if (!mine) return wordsFor({ kind: 'answered', error: 'error' in back ? back.error : undefined });
   const end = await finishAttempt(back, mine);
-  if (!end || end.connected || mayBeLinked(end.error)) tellSignInReturned();
+  broughtIsKnown();
+  tellSignInReturned({ provider: mine.provider, linked: !end || !!end.connected || mayBeLinked(end.error) });
   if (!end) return null;
   if (end.error !== NO_ANSWER && mayBeLinked(end.error)) {
     const now = (await fetchConnections().catch(() => [])).filter(
@@ -319,6 +325,13 @@ const NOTHING_CONNECTED = 'Nothing was connected';
 /** What a page says when it stops waiting for a window that is still open. */
 export const stillOpen = (provider: SignInProvider): string =>
   `This page has stopped waiting for ${PROVIDERS[provider].name}. You can still finish in the window that opened, and the account is connected then.`;
+
+/** What a page says when a copy of its tab has finished the sign-in. */
+export const FINISHED_ELSEWHERE = 'Another tab has finished this sign-in and says how it went.';
+
+/** What is said beside the button when its sign-in ended without an answer there. */
+export const signInNotice = ({ kind }: SignInResult, provider: SignInProvider): string | null =>
+  kind === 'timed_out' ? stillOpen(provider) : kind === 'elsewhere' ? FINISHED_ELSEWHERE : kind === 'cancelled' ? 'Sign-in cancelled. Nothing was connected.' : null;
 
 /** How a sign-in ended, for a notice. */
 const wordsFor = ({ connected, error }: Answered, provider?: SignInProvider): SignInWords => {
@@ -349,4 +362,4 @@ export const signInProblem = (code: string, provider?: SignInProvider): string =
   }
 };
 
-loaded.signIn = { mayBeLinked, openSignIn, signInProblem, stillOpen };
+loaded.signIn = { mayBeLinked, openSignIn, signInNotice, signInProblem };

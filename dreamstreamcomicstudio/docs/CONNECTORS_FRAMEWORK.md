@@ -271,21 +271,27 @@ only when it comes from the window that the attempt itself opened.
   again to a tab that loads later.
 - **`popup.closed` is a hint.** A window that is cut off reads as closed while the person is still in it.
   So the page hears `closed` and is free again, but the tab goes on waiting: an answer that still comes is
-  finished, with a notice, and the lists read themselves again (`onSignInReturned`).
+  finished, with a notice, and the pages hear whose it was and whether it may have linked something
+  (`onSignInReturned`): the lists read themselves again, "you can still finish" goes from that provider's
+  place whichever way it ended, and only GitHub's own answer closes GitHub's dialog.
 - **No timer and no click beside it closes a window**: the person may be typing a password in it. A page waits three
   minutes for Google and five for GitHub (the server keeps an attempt for ten), then is free again and
   says that the window can still be finished. GitHub's connect dialog stays while its window is open: "Stop
-  waiting" is what cancels, and it says so (`cancel()`). Leaving the settings or the board leaves Google's
-  window open and its answer to the app (`leave()`); GitHub's window closes together with the card or the
-  page it was opened from.
+  waiting" is what cancels, and it says so (`cancel()`). Leaving the settings, the board, the account page or a
+  card in the chat leaves the window open and its answer to the app (`leave()`), for Google and GitHub alike.
 - **The page was reloaded**, or a phone dropped the tab. It finds the secret in `sessionStorage`, listens
   again and asks for an answer that came meanwhile (`watchSignIns` in `App.tsx`; Stream Studio's
   `resumeConsents` does the same for its Drive window, and says why when a late answer did not connect
-  Drive).
+  Drive; a sign-in for other Google services that comes back there is finished too, and is no failure of Drive).
+- **The page that has the answer is reloaded**, by the person or because a part of it did not load. The answer
+  is out of the address by then and waits in this tab's `sessionStorage`, for five minutes at most, until it is
+  finished or turns out to be another tab's. It goes together with the secret as the request that finishes the
+  sign-in leaves, so it is never sent twice.
 - **The tab was copied**, and its secret with it. Both tabs hear the answer, and one of them finishes
   (`inOneTab`, a Web Lock named after the challenge). The other one waits for that and reads the lists
-  again. In a browser without locks, a page that hears "expired" looks at the connections before it says that
-  nothing was connected.
+  again: it takes the account that works now, or says that another tab has finished it (`elsewhere`), which
+  is not the same as a server that did not answer. In a browser without locks, a page that hears "expired"
+  looks at the connections before it says that nothing was connected.
 
 The sign-in code is not part of the first load of either page. A page loads it when its address has an
 answer, when its tab keeps a secret, or with the button that opens a window; the window itself always opens
