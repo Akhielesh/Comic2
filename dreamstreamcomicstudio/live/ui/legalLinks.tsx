@@ -1,4 +1,5 @@
 import React from 'react';
+import { SUPPORT_EMAIL } from '@/components/legal/contacts';
 import { mainAppUrl } from '@/services/liveLink';
 import { cx } from './primitives';
 
@@ -6,7 +7,7 @@ import { cx } from './primitives';
 export const LIVE_LEGAL_LINKS = [
   { label: 'Privacy', href: mainAppUrl('/?view=privacy') },
   { label: 'Terms', href: mainAppUrl('/?view=terms') },
-  { label: 'Support', href: 'mailto:contact@dreamstream.com?subject=Stream%20Studio%20support' },
+  { label: 'Support', href: `mailto:${SUPPORT_EMAIL}?subject=Stream%20Studio%20support` },
 ] as const;
 
 type LiveLegalLinksProps = {

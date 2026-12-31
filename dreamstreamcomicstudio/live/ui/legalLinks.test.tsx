@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { SUPPORT_EMAIL } from '@/components/legal/contacts';
 import { LiveLegalLinks } from './legalLinks';
 
 describe('LiveLegalLinks', () => {
@@ -13,7 +14,7 @@ describe('LiveLegalLinks', () => {
     expect(within(nav).getByRole('link', { name: /terms/i })).toHaveAttribute('href', '/?view=terms');
     expect(within(nav).getByRole('link', { name: /support/i })).toHaveAttribute(
       'href',
-      'mailto:contact@dreamstream.com?subject=Stream%20Studio%20support'
+      `mailto:${SUPPORT_EMAIL}?subject=Stream%20Studio%20support`
     );
   });
 });
