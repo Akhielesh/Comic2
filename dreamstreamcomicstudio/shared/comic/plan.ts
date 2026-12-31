@@ -14,7 +14,6 @@
 import {
   castKindOf,
   consistencyOf,
-  coverSpecHash,
   isPageStale,
   thumbOf,
   type Box,
@@ -69,6 +68,7 @@ import { lintContinuity, resolveContinuity, type ContinuityIssueKind } from './c
 import { lintDirections, type DirectionIssueKind } from './directions.js';
 import { lockOf, type PriceBook } from './modelLock.js';
 import { checkPagePlan, fitBoxesFor, heldBackOf, renderAllDraws, splitHeldBack } from './pagePlanCheck.js';
+import { coverMoved } from './pictureFreshness.js';
 import { PLAN_POLICY, RECURRING, textUnitFor } from './panelRules.js';
 import { safetyStatusOf, type ContentRating, type SafetyStatus } from './safety.js';
 
@@ -106,13 +106,14 @@ export function missingSheetsFor(doc: ComicDoc, pages: Page[]): Character[] {
 }
 
 /** The cover has no art, failed, or was drawn from an older title/style/cast (never while busy). A book the person wants
- *  without a cover ("No cover") needs none. */
+ *  without a cover ("No cover") needs none, and an earlier cover they went back to stays: it is never drawn over at
+ *  their cost (pictureFreshness.ts). */
 export function coverNeedsDraw(doc: ComicDoc): boolean {
   if (doc.book?.cover === 'none') return false;
   const r = doc.cover.render;
   if (isBusy(r)) return false;
   if (r.status !== 'ready') return true;
-  return !!r.specHash && r.specHash !== coverSpecHash(doc);
+  return coverMoved(doc);
 }
 
 /**
@@ -931,7 +932,7 @@ export function summarizeBook(
   return {
     pages,
     cover: {
-      status: statusOf(doc.cover.render, doc.cover.render.status === 'ready' && !!doc.cover.render.specHash && doc.cover.render.specHash !== coverSpecHash(doc)),
+      status: statusOf(doc.cover.render, doc.cover.render.status === 'ready' && coverMoved(doc)),
       title: doc.cover.title ?? doc.brief.title,
       ...(coverQuote !== undefined ? { quoteUsd: coverQuote } : {}),
       ...(coverAsset ? { thumbPath: thumbOf(coverAsset, 320)?.path } : {}),

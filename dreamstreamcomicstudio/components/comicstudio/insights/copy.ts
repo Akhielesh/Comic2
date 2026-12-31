@@ -22,7 +22,7 @@ export const NOT_ENOUGH_DATA_COPY = 'Not enough data yet';
 export const SAVED_BY_SOFTWARE_COPY = 'Free — done by the editor, no AI cost.';
 
 /** models.md §3.6 A — the lock line. */
-export const lockedLine = (model: string): string => `Drawn with ${model} · locked for this comic`;
+export const lockedLine = (model: string): string => `Drawn with ${model} · used for every picture in this comic`;
 export const unlockedLine = (model: string): string => `Will draw with ${model} · locks when the first image is drawn`;
 export const LOCK_ICON_LABEL = 'Model locked so every page matches';
 export const CHANGE_MODEL_LINK = 'Change…';

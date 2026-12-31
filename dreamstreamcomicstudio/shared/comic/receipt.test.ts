@@ -225,7 +225,7 @@ describe('buildReceipt — one golden item per tool kind', () => {
       ]
     })!;
     expect(r.items).toEqual([
-      { id: 'draw:new', kind: 'drawing', target: 'Drawing', label: 'Page 2, the cover and Arjun’s character sheet', undoable: false, draw: { targets: [{ kind: 'page', id: 'pg_2' }, { kind: 'cover' }, { kind: 'sheet', id: 'ch_arjun' }] } },
+      { id: 'draw:new', kind: 'drawing', target: 'Drawing', label: 'Page 2, the cover and the picture of Arjun', undoable: false, draw: { targets: [{ kind: 'page', id: 'pg_2' }, { kind: 'cover' }, { kind: 'sheet', id: 'ch_arjun' }] } },
       { id: 'draw:page:pg_1', kind: 'drawing', target: 'Drawing', label: 'New version of page 1', undoable: false, draw: { targets: [{ kind: 'page', id: 'pg_1' }], prev: 'u/proj/pages/p1.png' } }
     ]);
   });
@@ -233,7 +233,7 @@ describe('buildReceipt — one golden item per tool kind', () => {
   it('drawWords compresses page runs', () => {
     const d = sample();
     expect(drawWords(d, ['pg_1', 'pg_2', 'pg_3', 'pg_4', 'pg_6'].map((id) => ({ kind: 'page' as const, id })))).toBe('Pages 1–4, 6');
-    expect(drawWords(d, [{ kind: 'sheet', id: 'ch_maya' }, { kind: 'sheet', id: 'ch_arjun' }])).toBe('2 character sheets');
+    expect(drawWords(d, [{ kind: 'sheet', id: 'ch_maya' }, { kind: 'sheet', id: 'ch_arjun' }])).toBe('2 character pictures');
   });
 
   it('steps: repeats merge (a failure among them is kept); a receipt with only steps that finished is none', () => {
@@ -292,7 +292,7 @@ describe('buildReceipt — one golden item per tool kind', () => {
     t.director([{ op: 'panel', pageId: 'pg_2', id: 'pg_2_p2', patch: { action: 'Maya hides the tin.' } }]);
     t.director([{ op: 'render', target: { kind: 'sheet', id: 'ch_arjun' }, patch: { status: 'queued' } }]);
     const r = buildReceipt({ commits: t.commits, doc: t.doc, voice: 'young', draws: [{ target: { kind: 'sheet', id: 'ch_arjun' } }] })!;
-    expect(r.items.map((i) => i.label)).toEqual(['Picture 2 changed', 'Arjun’s character picture']);
+    expect(r.items.map((i) => i.label)).toEqual(['Picture 2 changed', 'The picture of Arjun']);
     // Balanced keeps the studio's words.
     expect(buildReceipt({ commits: t.commits, doc: t.doc })!.items[0].label).toBe('Panel 2 changed');
   });

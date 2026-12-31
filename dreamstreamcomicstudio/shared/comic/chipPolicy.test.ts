@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_CAPS, chipPolicy, FIX_A_PAGE, isBlockingCard, isOwnNoteStep, opensPages, READ_THE_PAGES, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
-import type { Card, Gate, NextStep, WorkPlan } from './doc.js';
+import { asset, makeSampleDoc } from '../../components/comicstudio/board/__fixtures__/sampleDoc';
+import { CHIP_CAPS, chipPolicy, comicDone, DRAW_COVER_AGAIN, FIX_A_PAGE, fixStepOf, isBlockingCard, isOwnNoteStep, opensPages, pageFault, READ_THE_PAGES, REDRAW_CHANGED, REVIEW_MY_COMIC, SHARE_IT, UNREAD_CHECK, voiceSteps, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
+import { coverSpecHash, pageSpecHash, type Card, type ComicDoc, type Gate, type NextStep, type WorkPlan } from './doc.js';
 
 const chips = ['a', 'b', 'c', 'd', 'e', 'f'];
 const gate = (status: Gate['status']): Gate => ({
@@ -112,5 +113,132 @@ describe('what stays beside a card that waits', () => {
 
   it('“Fix a page” opens the pages for free', () => {
     expect(FIX_A_PAGE).toEqual({ label: 'Fix a page', client: { type: 'open_tab', tab: 'pages' } });
+  });
+});
+
+describe('page 1 in four looks, beside the Book card', () => {
+  const book: Card = { type: 'work_plan', id: 'c4', planId: 'wp1', kind: 'book', steps: [] };
+  const looks: NextStep = { label: 'See page 1 in 4 looks', action: { type: 'render_style_options', pageId: 'pg_1', presetIds: ['a', 'b', 'c', 'd'], quotedUsd: 0 } as NextStep['action'], usd: 0.28 };
+  const view = (style: Partial<ComicDoc['style']> = {}) => ({ gate: null, workPlan: plan('proposed'), style: { status: 'drafted', refs: [], options: [], ...style } as ComicDoc['style'] });
+  const offered = [looks, READ_THE_PAGES, WHAT_WOULD_YOU_CHANGE, { label: 'Read it', client: { type: 'open_reader' as const } }];
+
+  it('takes the seat of Read the pages while no look was chosen, in every voice; never both', () => {
+    for (const voice of ['young', 'simple', 'balanced', 'detailed'] as const) {
+      expect(chipPolicy(offered, { voice, cards: [book], doc: view() }), voice).toEqual([looks, WHAT_WOULD_YOU_CHANGE]);
+      expect(chipPolicy(offered, { voice, cards: [book], doc: view({ chosen: true }) }), voice).toEqual([READ_THE_PAGES, WHAT_WOULD_YOU_CHANGE]);
+      expect(chipPolicy(offered, { voice, cards: [book], doc: view({ status: 'locked' }) }), voice).toEqual([READ_THE_PAGES, WHAT_WOULD_YOU_CHANGE]);
+    }
+  });
+
+  it('never stands beside a question, and an older reply stops offering it once a look is chosen', () => {
+    const asked: Card = { type: 'options', id: 'c1', question: 'Which?', choices: [{ id: 'o1', label: 'A' }] };
+    expect(chipPolicy(offered, { voice: 'balanced', cards: [asked], doc: view() })).toEqual([]);
+    expect(chipPolicy([looks, READ_THE_PAGES], { voice: 'balanced', doc: view({ chosen: true }) })).toEqual([READ_THE_PAGES]);
+    // Trying one look again after it failed is another step: it stays.
+    const again: NextStep = { label: 'Try Noir again', action: { type: 'render_style_options', pageId: 'pg_1', directions: [{ name: 'Noir', spec: 'x' }] } as NextStep['action'], usd: 0.07 };
+    expect(chipPolicy([again], { voice: 'balanced', doc: view({ chosen: true }) })).toEqual([again]);
+  });
+});
+
+describe('a finished book', () => {
+  /** Every page and the cover drawn from the comic as it is. */
+  const finished = (patch: (d: ComicDoc) => void = () => undefined): ComicDoc => {
+    const doc = makeSampleDoc((d) => {
+      d.gate = null;
+      d.pages.forEach((p) => (p.render = { status: 'ready', history: [], asset: asset(`u/proj/pages/${p.id}.png`) }));
+      d.cover.render = { status: 'ready', history: [], asset: asset('u/proj/cover.png') };
+      patch(d);
+    });
+    doc.pages.forEach((p) => (p.render.specHash = pageSpecHash(doc, p)));
+    doc.cover.render.specHash = coverSpecHash(doc);
+    return doc;
+  };
+  const note = (text: string, severity: 'major' | 'minor' = 'minor') => ({ score: 0.9, checkedAt: 7, issues: [text], findings: [{ id: 'fd_1', kind: 'staging', panel: 0, severity, note: text, fix: { kind: 'redraw' } }] }) as never;
+
+  it('is not done while the cover shows the old title, look or clothes; without a cover it is', () => {
+    const doc = finished();
+    expect(comicDone(doc)).toBe(true);
+    const renamed: ComicDoc = { ...doc, cover: { ...doc.cover, title: 'Another title altogether' } };
+    renamed.cover.render = { ...renamed.cover.render, specHash: 'an-older-cover' };
+    expect(comicDone(renamed)).toBe(false);
+    expect(comicDone({ ...renamed, book: { ...renamed.book, cover: 'none' } as ComicDoc['book'] })).toBe(true);
+    expect(comicDone({ ...doc, cover: { ...doc.cover, render: { status: 'none', history: [] } } })).toBe(false);
+  });
+
+  it('is not done while the safety check holds a page or the cover back: it is on show to nobody', () => {
+    const held = { assessed: 'X', at: 1 } as const;
+    expect(comicDone(finished((d) => (d.pages[1].render.asset!.safety = held)))).toBe(false);
+    expect(comicDone(finished((d) => (d.cover.render.asset!.safety = held)))).toBe(false);
+  });
+
+  it('an older reply stops offering a redraw whose reason is gone, and the next real step takes its seat', () => {
+    const doc = finished();
+    const cover: NextStep = { label: DRAW_COVER_AGAIN, action: { type: 'render_cover', quotedUsd: 0.06 }, usd: 0.06 };
+    const pages: NextStep = { label: REDRAW_CHANGED, action: { type: 'render_pages', quotedUsd: 0.2 }, usd: 0.2 };
+    const some: NextStep = { ...pages, label: 'Redraw 2 pages (page 3 held back)' };
+    const read: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+    const shown = (steps: NextStep[], d: ComicDoc) => chipPolicy(steps, { voice: 'balanced', doc: d }).map((s) => s.label);
+    expect(shown([cover, read, SHARE_IT], doc)).toEqual(['Read it', 'Share it']);
+    expect(shown([pages, some, read], doc)).toEqual(['Read it']);
+    // Still out of date: offered.
+    const renamed: ComicDoc = { ...doc, cover: { ...doc.cover, title: 'Another title' } };
+    expect(shown([cover, read], renamed)).toEqual([DRAW_COVER_AGAIN, 'Read it']);
+    const changed: ComicDoc = { ...doc, pages: doc.pages.map((p, i) => (i ? p : { ...p, panels: p.panels.map((x) => ({ ...x, action: 'They run for the roof' })) })) };
+    expect(shown([pages, read], changed)).toEqual([REDRAW_CHANGED, 'Read it']);
+    // The young and the simple voice get the finished comic's own chips back.
+    const voiced = (voice: 'young' | 'simple', d: ComicDoc) => chipPolicy(voiceSteps([cover, read], voice, d), { voice, doc: d }).map((s) => s.label);
+    expect(voiced('young', doc)).toEqual(['Read to me', 'Read it', 'Make another']);
+    expect(voiced('simple', doc)).toEqual(['Read it', 'Read to me', 'Make another']);
+    expect(voiced('young', renamed)[0]).toBe(DRAW_COVER_AGAIN);
+    // Another take of a picture that is right is the person's to ask for.
+    expect(shown([{ ...cover, label: 'Try again' }, { ...pages, label: 'Redraw page 1', action: { type: 'render_pages', pageIds: [doc.pages[0].id], force: true } }], doc)).toEqual(['Try again', 'Redraw page 1']);
+    // A comic without its pages at hand (the reply gallery) is left alone.
+    expect(chipPolicy([cover], { voice: 'balanced' })).toEqual([cover]);
+  });
+
+  it('offers Review my comic in the seat of Fix a page when a check noted something', () => {
+    expect(fixStepOf(finished())).toEqual(FIX_A_PAGE);
+    const noted = finished((d) => (d.pages[2].render.qc = note('The boat has nobody steering it.')));
+    expect(fixStepOf(noted)).toEqual({ label: 'Review my comic', say: 'Review my comic' });
+    // Set aside, unread or still being drawn: Fix a page, as before.
+    const aside = structuredClone(noted);
+    aside.pages[2].render.qc!.findings![0].dismissed = true;
+    expect(fixStepOf(aside)).toEqual(FIX_A_PAGE);
+    expect(fixStepOf(finished((d) => (d.pages[2].render.qc = { score: 0.5, checkedAt: 7, issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`] })))).toEqual(FIX_A_PAGE);
+    const drawing = structuredClone(noted);
+    drawing.pages[0].render = { status: 'none', history: [] };
+    expect(fixStepOf(drawing)).toEqual(FIX_A_PAGE);
+  });
+
+  it('the review keeps a seat in every voice but the young one, never a third chip', () => {
+    const doc = finished((d) => (d.pages[2].render.qc = note('The map is missing.')));
+    const read: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+    const steps = [read, REVIEW_MY_COMIC, SHARE_IT];
+    const shown = (voice: 'young' | 'simple' | 'balanced' | 'detailed') => chipPolicy(voiceSteps(steps, voice, doc), { voice, doc }).map((s) => s.label);
+    expect(shown('balanced')).toEqual(['Read it', 'Review my comic']);
+    expect(shown('detailed')).toEqual(['Read it', 'Review my comic']);
+    expect(shown('simple')).toEqual(['Read it', 'Review my comic', 'Make another']); // Make another is quiet, outside the two
+    expect(shown('young')).toEqual(['Read to me', 'Read it', 'Make another']);
+  });
+
+  it('Share it opens Share, also where an older reply kept only its words', () => {
+    expect(SHARE_IT).toEqual({ label: 'Share it', client: { type: 'open_share' } });
+    const open = finished();
+    open.pages[0].render = { status: 'none', history: [] };
+    expect(voiceSteps([{ label: 'Share it' }], 'balanced', open)[0].client).toEqual({ type: 'open_share' });
+  });
+
+  it('says why a page is worth a look in everyday words, and never a safety note', () => {
+    const doc = finished();
+    const says = (text: string) => {
+      const d = structuredClone(doc);
+      d.pages[0].render.qc = note(text, 'major');
+      return pageFault(d, d.pages[0]);
+    };
+    expect(says('The boat has nobody steering it.')).toMatchObject({ text: 'the boat has nobody steering it', major: true });
+    expect(says('The coat does not match the character sheet.')?.text).toBe('the coat does not match the character picture');
+    expect(says('A bed sheet hangs from the mast.')?.text).toBe('a bed sheet hangs from the mast');
+    expect(says('Held back by a safety check.')).toBeNull();
+    expect(pageFault(doc, doc.pages[0])).toBeNull();
   });
 });

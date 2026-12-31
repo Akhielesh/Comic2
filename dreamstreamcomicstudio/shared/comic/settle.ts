@@ -256,6 +256,7 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
     case 'finishing':
     case 'look':
     case 'style_check':
+    case 'review':
       return card.type;
     case 'refs':
       return `refs:${ownerKey(card.owner)}`;
@@ -331,6 +332,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
   structure_change: { kind: 'status', settles: 'moved past (its Undo stays on the card and on the receipt)', staysLive: 'while it is the newest proposal and its pages are as it shows them' },
   variations: { kind: 'view', settles: 'a newer card for the same page, or moved past' },
+  review: { kind: 'view', settles: 'a newer review, or the person’s next message (a line whose fault is gone leaves it by itself)' },
   ideas: { kind: 'status', settles: 'moved past (Not now keeps an idea away until its pages change)' },
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
   release_look: { kind: 'status', settles: 'moved past (its Undo stays while the comic still has the look it made; its line names the look)' },
@@ -606,6 +608,10 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       // drawing starts (their look is decided then, chosen or not).
       if (!latest) return settled('newer');
       return ctx.pending || ctx.lastUser > msgIndex || drewAfter(ctx, msgIndex) ? settled('passed') : LIVE;
+    case 'review':
+      // Its own buttons post what they did (a panel drawn again): the rest of the list stays open to work through.
+      if (!latest) return settled('newer');
+      return ctx.pending || ctx.lastUser > msgIndex ? settled('passed') : LIVE;
     case 'finishing':
       // "While it draws": Skip settles it at once; so does the premiere (the book is finished). Otherwise a live view.
       if (card.skipped === true) return settled('skipped');
@@ -1321,6 +1327,11 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'variations':
       return { text: `${plural(card.takes.length, 'version')} of page ${card.n}`, tone: 'plain', link: BOARD_LINK };
+    case 'review': {
+      // What it found when it was posted: a count, never "still to do" (some of it may be fixed by now).
+      const n = Array.isArray(card.lines) ? card.lines.length : 0;
+      return { text: n ? `Review · found ${plural(n, 'thing')}` : 'Review · nothing noted', tone: 'quiet', link: BOARD_LINK };
+    }
     case 'ideas':
       return { text: card.ideas.length === 1 ? `Idea · ${clip(str(card.ideas[0]?.title), 180)}` : `${card.ideas.length} ideas for the pages`, tone: 'quiet' };
     case 'layout_change': {

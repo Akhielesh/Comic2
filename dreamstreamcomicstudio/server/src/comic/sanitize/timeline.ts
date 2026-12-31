@@ -392,8 +392,8 @@ const renderUse: OpSanitizer<Op<'render_use'>> = {
         throw bad('Use “Use for page” in Media to put that image on a page.');
       }
     }
-    // `adopt` is a UI confirmation only: stripped. The server stamps the time.
-    return { op: 'render_use', target, path: op.path, at: ctx.now };
+    // `adopt` is a UI confirmation only: stripped. The server stamps the time. `kept` travels with an Undo of the cover.
+    return { op: 'render_use', target, path: op.path, at: ctx.now, ...(target.kind === 'cover' && typeof op.kept === 'boolean' ? { kept: op.kept } : {}) };
   }
 };
 

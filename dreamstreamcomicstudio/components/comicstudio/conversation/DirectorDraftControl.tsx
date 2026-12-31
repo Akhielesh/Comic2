@@ -110,7 +110,7 @@ export function DraftingSheet({ studio, readComposerDraft, open, onClose, anchor
           <p className="text-[var(--ds-muted)]">This book’s story is the words in it. Its storyboard is made on the Book bench, from every one of them, in order.</p>
           <GhostButton onClick={openBench}>Open the Book bench</GhostButton>
         </> : canStart ? <>
-          <p className="text-[var(--ds-muted)]">The Director turns your idea into a page plan. Approve one estimate for the pages, character sheets and cover. Then the Director draws your comic.</p>
+          <p className="text-[var(--ds-muted)]">The Director turns your idea into a page plan. Approve one price for the pages, your characters’ pictures and the cover. Then the Director draws your comic.</p>
           <label htmlFor={field} className="block font-medium">Idea for the Director</label>
           <textarea id={field} value={value} rows={3} onChange={e => setIdea(e.target.value)}
             className={`block w-full resize-y rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-3 text-base ${FOCUS_RING}`}

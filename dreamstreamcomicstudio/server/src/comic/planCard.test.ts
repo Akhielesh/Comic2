@@ -169,7 +169,7 @@ describe('no plan is drawn without an Approve', () => {
 });
 
 describe('the pages come with the one card', () => {
-  it('is one message: the pages and the Book card, the price on the card alone, and only free chips beside it', async () => {
+  it('is one message: the pages and the Book card, the price on the card alone, and beside it only free chips and page 1 in four looks, which says its price', async () => {
     const { ctx } = start(story({ confirm: 'big' }));
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
     expect(cardTypes(ctx)).toEqual(['breakdown', 'work_plan']);
@@ -178,7 +178,9 @@ describe('the pages come with the one card', () => {
     expect(said.text).toMatch(/3 pages/);
     // The price is on the card and its button, never said a second time in the words (what the writing cost is, once).
     expect(said.text.replace(/ Writing this cost [^.]*\.\d\d\./, '')).not.toMatch(/\$\d/);
-    expect((said.nextSteps ?? []).every((s) => !s.action || s.action.type === 'patch')).toBe(true);
+    const paid = (said.nextSteps ?? []).filter((s) => s.action && s.action.type !== 'patch');
+    expect(paid.map((s) => s.label)).toEqual(['See page 1 in 4 looks']);
+    expect(paid[0].usd).toBeGreaterThan(0);
   });
 
   it('a plan made again replaces its card: one is open, at the price of the new plan', async () => {

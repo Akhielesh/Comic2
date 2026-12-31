@@ -2,6 +2,7 @@ import { get, post } from './apiClient';
 import { emitBillingSummaryRefresh } from './billing';
 import { downloadBlob } from './download';
 import { getModelSpecificKey } from './appSettings';
+import { photoDataUrl } from './photoPrivacy';
 import type { ImageGenerateRequest, ImageGenerateResponse } from '../apiTypes';
 import {
   MAX_REF_BYTES, REF_MIME_TYPES, type WorkspaceSize, type StandaloneRoute,
@@ -39,12 +40,7 @@ export async function loadReference(file: File): Promise<{ name: string; data: s
   if (!REF_MIME_TYPES.includes(file.type) || !file.size || file.size > MAX_REF_BYTES) {
     throw new Error(`${file.name}: choose a JPEG, PNG or WebP up to 2 MB.`);
   }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ name: file.name, data: String(reader.result) });
-    reader.onerror = () => reject(new Error(`Could not read ${file.name}. Choose the file again.`));
-    reader.readAsDataURL(file);
-  });
+  return { name: file.name, data: await photoDataUrl(file) };
 }
 
 export async function reopenStandalone(image: SavedStandaloneImage) {

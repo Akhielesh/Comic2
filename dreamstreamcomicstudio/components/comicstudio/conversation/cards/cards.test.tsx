@@ -264,7 +264,7 @@ describe('PlanCard', () => {
 
   it('renders the page breakdown ABOVE the kept approve-all button (decisions-final #3)', async () => {
     const studio = renderCard(card);
-    const breakdown = screen.getByRole('region', { name: 'Page breakdown' });
+    const breakdown = screen.getByRole('region', { name: 'Your pages' });
     const filmstrip = within(breakdown).getByRole('list', { name: /Pages in this book/ });
     const approve = within(breakdown).getByRole('button', { name: /Approve and draw/ });
     // the filmstrip comes first in reading order, then the button
@@ -437,7 +437,7 @@ describe('GateCard', () => {
     expect(gateBreakdownCard(gate, 'card_g')).toBeNull();
     renderCard(card, makeSampleDoc({ gate: pagesGate }));
     const approval = screen.getByRole('region', { name: 'Spend approval' });
-    const breakdown = within(approval).getByRole('region', { name: 'Page breakdown' });
+    const breakdown = within(approval).getByRole('region', { name: 'Your pages' });
     const approve = within(approval).getByRole('button', { name: /^Approve ·/ });
     expect(breakdown.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // the gate owns approval: the embedded breakdown offers no spend buttons of its own
@@ -456,7 +456,7 @@ describe('GateCard', () => {
     expect(messageHasGateBreakdown(undefined, 'gate_1')).toBe(false);
     renderCard(card, doc);
     const approval = screen.getByRole('region', { name: 'Spend approval' });
-    expect(within(approval).queryByRole('region', { name: 'Page breakdown' })).toBeNull();
+    expect(within(approval).queryByRole('region', { name: 'Your pages' })).toBeNull();
     expect(within(approval).getByRole('button', { name: /^Approve ·/ })).toBeInTheDocument();
   });
 
@@ -598,7 +598,7 @@ describe('RendersCard', () => {
         render={{ status: 'ready', history: [], error: 'Lettering may overlap a face', asset: { path: 'p1.webp', source: 'generated', at: 1 } }}
       />
     );
-    const stale = screen.getByText('Out of date');
+    const stale = screen.getByText('Changed since drawn');
     const warn = screen.getByRole('img', { name: 'Lettering may overlap a face' });
     expect(stale.parentElement).toBe(warn.parentElement);
     expect(stale.parentElement!.className).toMatch(/\bflex-wrap\b/);
@@ -616,7 +616,7 @@ describe('RendersCard', () => {
         render={{ status: 'stale', history: [], asset: { path: 'p1.webp', source: 'generated', at: 1 } }}
       />
     );
-    const button = screen.getByRole('button', { name: /^Open .*Out of date.*Page 1/ });
+    const button = screen.getByRole('button', { name: /^Open .*Changed since drawn.*Page 1/ });
     expect(button).not.toHaveAttribute('aria-label');
     fireEvent.click(button);
     expect(onOpen).toHaveBeenCalled();
