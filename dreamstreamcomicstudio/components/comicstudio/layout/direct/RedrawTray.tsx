@@ -6,8 +6,8 @@
 //
 // On the board (no `pageIds`), when every page has a picture and whole pages changed, the bar is the board's one offer
 // (changedPagesOffer): "12 pages changed", one button with the chat's words and the chat's price, sent as one action the
-// server approves like "Draw all pages"; "One at a time" opens the rows. While the Book card or an open approval holds
-// the drawing (`held`), nothing here has a price.
+// server approves like "Draw all pages" (a young creator approves it here first); "One at a time" opens the rows. While
+// the Book card or an open approval holds the drawing (`held`), nothing here has a price.
 //
 //   one item tapped   the person's direct ask: it starts at once and states its cost (the server's balance check, the
 //                     budget and a fresher price still stop it)
@@ -178,6 +178,8 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Why the one job for the changed pages did not start (null: it did, or it waits for the approval).
   const [offerNote, setOfferNote] = useState<string | null>(null);
+  // A young creator's Approve for that job, for exactly the pages and the price it asked about.
+  const [asked, setAsked] = useState<string | null>(null);
   // Bumped by Keep (the kept takes live outside React) and Keep the old drawing.
   const [, bump] = useState(0);
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
@@ -189,6 +191,9 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const allRef = useRef<HTMLButtonElement>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const wasApproving = useRef(false);
+  const offerRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
 
   useEffect(() => {
     const on = () => setOnline(true);
@@ -251,6 +256,17 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const running = !!run && run.ended === undefined;
   // The board's one job for the changed pages. Never beside a run that is on its way, or its Approve.
   const offer = useMemo(() => (board && !held && !running && !approving ? changedPagesOffer(doc, opts, tray) : null), [doc, opts, tray, board, held, running, approving]);
+  // An offer that changed (a page more, another price) asks again.
+  const offerKey = offer ? `${offer.pageIds.join()}:${offer.usd}` : null;
+  const asking = !!asked && asked === offerKey;
+  useEffect(() => {
+    if (asked && asked !== offerKey) setAsked(null);
+  }, [asked, offerKey]);
+  useEffect(() => {
+    if (asking) askRef.current?.focus();
+    else if (wasAsking.current) offerRef.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
   const entries = studio.undoEntries ? studio.undoEntries() : null;
   // Keep the old drawing per item: worked out once per doc and undo stack (it replays inverses and reads staleReasons).
   const reverts = useMemo(() => {
@@ -376,10 +392,15 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
     if (a) void runAll(a.ids, a.usd, a.overBudget, false);
   };
 
-  /** The one job for the changed pages: the server's own rules say whether it asks first, as for "Draw all pages". */
-  const redrawChanged = (o: ChangedPagesOffer) => {
+  /**
+   * The one job for the changed pages: the server's own rules say whether it asks first, as for "Draw all pages". A
+   * young creator approves two pages or more here first, as they did page by page.
+   */
+  const redrawChanged = (o: ChangedPagesOffer, approved = false) => {
     if (!online) return;
     setOfferNote(null);
+    if (young && !approved && o.pageIds.length > 1) return setAsked(offerKey);
+    setAsked(null);
     setRun(null);
     fire('offer', async () => {
       let outcome: StudioActOutcome | null;
@@ -565,25 +586,37 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
         // One thing to do, one price. The words wrap above the buttons on a narrow screen.
         <div className={cn(bar, 'flex-wrap justify-between py-2')}>
           <p className="m-0 min-w-0 text-[13px] text-[var(--ds-ink)] [overflow-wrap:anywhere]" data-testid="tray-line">
-            {line}
+            {asking ? `Draw these ${offer.pageIds.length} pages again?` : line}
           </p>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <OfferButton
-              size="sm"
-              className={ITEM_BUTTON}
-              busy={busyKey === 'offer'}
-              keepFocusWhileBusy
-              disabled={!online}
-              onClick={() => redrawChanged(offer)}
-              title={`Draws ${drawWhat(offer.pageIds.length, offer.sheets)}`}
-              data-testid="tray-offer"
-            >
-              <span className="min-w-0 [overflow-wrap:anywhere]">{changedPagesLabel(offer)}</span> <span className="shrink-0 font-normal tabular-nums">· {cost.quote(offer.usd)}</span>
-            </OfferButton>
-            <GhostButton size="sm" className="coarse:min-h-11" {...opener} data-testid="tray-each">
-              One at a time {!phone && chevron}
-            </GhostButton>
-          </div>
+          {asking ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Approve the redraws" data-testid="tray-offer-approve">
+              <GhostButton ref={askRef} size="sm" className="coarse:min-h-11" disabled={!online} onClick={() => redrawChanged(offer, true)} data-testid="tray-offer-approve-go">
+                Approve <span className={cn('font-normal tabular-nums', MUTED)}>· {cost.quote(offer.usd)}</span>
+              </GhostButton>
+              <GhostButton size="sm" className="coarse:min-h-11" onClick={() => setAsked(null)}>
+                Not now
+              </GhostButton>
+            </div>
+          ) : (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <OfferButton
+                ref={offerRef}
+                size="sm"
+                className={ITEM_BUTTON}
+                busy={busyKey === 'offer'}
+                keepFocusWhileBusy
+                disabled={!online}
+                onClick={() => redrawChanged(offer)}
+                title={`Draws ${drawWhat(offer.pageIds.length, offer.sheets)}`}
+                data-testid="tray-offer"
+              >
+                <span className="min-w-0 [overflow-wrap:anywhere]">{changedPagesLabel(offer)}</span> <span className="shrink-0 font-normal tabular-nums">· {cost.quote(offer.usd)}</span>
+              </OfferButton>
+              <GhostButton size="sm" className="coarse:min-h-11" {...opener} data-testid="tray-each">
+                One at a time {!phone && chevron}
+              </GhostButton>
+            </div>
+          )}
         </div>
       ) : (
         <div className={bar}>

@@ -315,6 +315,37 @@ describe('RedrawTray on the board: one offer for the changed pages', () => {
     expect(quoteOf(doc, false).usd).toBeGreaterThan(quoteOf(doc, true).usd);
   });
 
+  it('a young creator still approves it first, once: the tap alone starts nothing', async () => {
+    showUsagePrices(1.2);
+    const doc = changedBookDemoDoc(4);
+    const act = vi.fn(async () => OK);
+    const caps = { ...DEFAULT_CAPS, youngCreator: true, usage: { governed: true, pctLeft: 90, exhausted: false, pctPerStandardPage: 1.2 } } as StudioController['caps'];
+    const { view, tree } = board(doc, { act, caps }, { byok: false });
+    const price = screen.getByTestId('tray-offer').textContent!.split(' · ')[1];
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    expect(act).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tray-line').textContent).toBe('Draw these 4 pages again?');
+    // One price still: the Approve took the place of the button, and has the focus.
+    expect(screen.queryByTestId('tray-offer')).toBeNull();
+    const approve = screen.getByTestId('tray-offer-approve-go');
+    expect(approve.textContent).toBe(`Approve · ${price}`);
+    expect(approve).toHaveFocus();
+    expect(text()).not.toMatch(/\$|¢/);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(act).not.toHaveBeenCalled();
+    expect(screen.getByTestId('tray-offer')).toHaveFocus();
+    // Another page in it, or another price, is another question.
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    view.rerender(tree({ ...changedBookDemoDoc(5), id: doc.id }));
+    expect(screen.queryByTestId('tray-offer-approve')).toBeNull();
+    view.rerender(tree(doc));
+    expect(screen.queryByTestId('tray-offer-approve')).toBeNull();
+    fireEvent.click(screen.getByTestId('tray-offer'));
+    fireEvent.click(screen.getByTestId('tray-offer-approve-go'));
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    expect(act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: quoteOf(doc, false).usd });
+  });
+
   it('One at a time opens every page with its own price, and no sum of them', () => {
     board(changedBookDemoDoc(6));
     const each = screen.getByTestId('tray-each');

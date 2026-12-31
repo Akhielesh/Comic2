@@ -185,9 +185,20 @@ describe('ReviewScreen', () => {
   });
 
   it('on an upright tablet the screens leave room for the page buttons and the first note', () => {
-    // The widest frame decides how high the row is: at 768 px the three share 688 px (16 px between them).
-    const column = (share: number) => ((688 - 32) * share) / (0.6 + 1 + 1.6);
-    const heights = ([['phone', 0.6], ['tablet', 1], ['desktop', 1.6]] as const).map(([d, share]) => DEVICE_FRAMES[d].h * frameScale(d, column(share)));
+    Object.defineProperty(window, 'innerWidth', { value: 768, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 1024, configurable: true });
+    render(<ReviewScreen studio={studioStub()} doc={doc} onClose={() => undefined} />);
+    // jsdom lays nothing out: the widths are read off the row itself. A swiped frame has the whole row; side by side
+    // they share it as the grid says (768 px less the screen's edges, 16 px between them).
+    const row = document.querySelector('[data-device="phone"]')!.parentElement!;
+    const shares = [...row.className.matchAll(/minmax\(0,([\d.]+)fr\)/g)].map((m) => Number(m[1]));
+    const wide = 688;
+    const widths = shares.length ? shares.map((x) => ((wide - 32) * x) / shares.reduce((sum, y) => sum + y, 0)) : [wide, wide, wide];
+    const heights = [...row.querySelectorAll('[data-device]')].map((el, i) => {
+      const device = el.getAttribute('data-device') as keyof typeof DEVICE_FRAMES;
+      return DEVICE_FRAMES[device].h * frameScale(device, widths[i]);
+    });
+    expect(heights).toHaveLength(3);
     expect(Math.max(...heights)).toBeLessThan(1024 / 3);
   });
 

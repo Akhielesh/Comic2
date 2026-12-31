@@ -230,8 +230,10 @@ When every page has a picture and only whole pages are left to draw again, the b
 "12 pages changed" and one button, **Redraw the changed pages · price** (`tray.ts changedPagesOffer`, in
 `layout/direct/RedrawTray.tsx`). The tap sends one action, `render_pages`, with the price it showed. It is the chat's
 own action and the chat's own price (`quoteRenderPages`), so the button, the chip in the chat, the Approve and what is
-drawn are one number (`server/src/comic/direct/changedPages.parity.test.ts`). The server's approval rules decide whether
-it asks for Approve first; the bar then says so.
+drawn are one number (`server/src/comic/direct/changedPages.parity.test.ts`). The tap is the person's yes to that price,
+as it is on "Draw all pages": it starts at once, unless it goes over the comic's budget or the price moved, and then the
+server asks. A young creator approves it in the bar first ("Draw these 12 pages again?", **Approve · price**, **Not now**),
+as they do for "Redraw all".
 
 - A character picture the pages share is drawn once and counted once. Added up page by page it would cost more, so the
   bar never shows the sum of whole pages.
