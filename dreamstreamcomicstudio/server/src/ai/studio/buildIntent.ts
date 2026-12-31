@@ -172,7 +172,7 @@ const ABOUT_IT =
 /** "A timer in the game", "a boss for each level": where a part of the page goes. */
 const PLACE_IN_IT = /\b(?:in|on|inside|behind) (?:the|this|my|each|every) (?:game|page|(?:web ?)?site|app|level|screen)\b|\bfor (?:each|every) (?:level|page|screen|round)\b/i;
 /** A request in its pieces: the thing, then what it should have. */
-export const piecesOf = (said: string): string[] => said.split(/[,.;:\n]|\s(?=(?:with|that|which|where|and|but|so|using|including)\s)/);
+export const piecesOf = (said: string): string[] => said.split(/[,.;:\n]|\s(?=(?:with|that|which|where|and|but|so|using|including)\s)/).filter((p) => p.trim());
 /** The thing goes into the page there is. "A quiz app with a timer on every page" has its own pages. */
 const isPartOfIt = (said: string): boolean => {
   if (!PLACE_IN_IT.test(said)) return false;
@@ -211,6 +211,8 @@ const BEGINS =
   "(?<=(?:(?:^|[.!?\\n])\\s*(?:[^.!?\\n]{0,60}(?:[,;:]|\\s[-–—])\\s*)?|\\b(?:(?:can|could|would) (?:you|u)|please|pls|plz)\\s+)(?:(?:please|pls|can|could|you|we|u|let['’]?s|i want|to|just|ok|okay|no|nope|oops|ugh|wait|sorry|hmm|actually|and|now|so|then)\\s+)*)";
 /** "Undo that", "go back to the first one", "I liked the old version better": what comes back is a version or the change
  *  itself. "Give the player his lives back" and "undo the move when I press Z" are changes like any other. */
+// Every look back over blank space stands behind a look ahead for its word: a message of blank lines would otherwise be
+// looked back through from each of them.
 const GO_BACK = new RegExp(
   [
     `(?=undo|re|roll|go|take|switch|change|swap|back)${BEGINS}(?:` +
@@ -226,11 +228,11 @@ const GO_BACK = new RegExp(
     `\\b(?:put|change|turn|switch|swap|bring|give|want|get|have)\\s+(?:(?:me|us)\\s+)?(?:${IT}\\s+back|back\\s+${IT})(?:\\s+(?:${AS_IT_WAS}|${TO_OLD_ONE}))?${REQUEST_ENDS}`,
     `\\bback\\s+(?:${AS_IT_WAS}${REQUEST_ENDS}|(?:to\\s+)?${OLD_LOOK}${VERSION_ENDS})`,
     // "The original was better", not "the original price should look better".
-    `(?<!\\b(?:make|get)\\s+(?:the|my|your)\\s+)\\b(?:(?:first|original|old|older|previous|earlier|last) (?:one|version|design|look|layout)|the original(?=\\s+(?:was|is|looked|looks|better|more|back|again)\\b))\\b(?:(?!\\b(?:should|must|needs?|could|can|to)\\b)[^.,;!?\\n]){0,40}\\b(?:back|better|more|nicer|again)\\b${REQUEST_ENDS}`,
+    `(?=first|original|old|previous|earlier|last|the )(?<!\\b(?:make|get)\\s+(?:the|my|your)\\s+)\\b(?:(?:first|original|old|older|previous|earlier|last) (?:one|version|design|look|layout)|the original(?=\\s+(?:was|is|looked|looks|better|more|back|again)\\b))\\b(?:(?!\\b(?:should|must|needs?|could|can|to)\\b)[^.,;!?\\n]){0,40}\\b(?:back|better|more|nicer|again)\\b${REQUEST_ENDS}`,
     `\\b(?:better|nicer) before${REQUEST_ENDS}`,
     `\\bmake (?:it|this|that|everything) ${AS_IT_WAS}${REQUEST_ENDS}`,
     `\\b(?:liked?|prefer(?:red)?|use|(?:show|give) me|keep|want)\\b[^.!?\\n]{0,30}\\b(?:(?:how|as) it was${REQUEST_ENDS}|(?:first|original|old|older|previous|earlier) (?:one${VERSION_ENDS}|(?:version|design|look|layout)\\b(?!\\s+(?:of|to|for(?! (?:now|me)\\b))\\b)))`,
-    '(?<!\\b(?:to|that) shows?\\s+)\\b(?:how|as|like) it was before\\b(?! and after\\b)'
+    '(?=how|as|like)(?<!\\b(?:to|that) shows?\\s+)\\b(?:how|as|like) it was before\\b(?! and after\\b)'
   ].join('|'),
   'gi'
 );

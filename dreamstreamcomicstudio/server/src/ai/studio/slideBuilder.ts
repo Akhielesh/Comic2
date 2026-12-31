@@ -24,8 +24,8 @@ export interface SlidesTurn {
 /** The answer size a slides turn's hold assumes; settlement records the real size (routes/chat.ts). */
 export const SLIDES_HOLD_TOKENS = 4_000;
 
-/** Decks of cards. */
-const CARDS = "(?<!\\b(?:flash ?cards?|anki|quizlet|commander|edh|mtg|magic|yu-?gi-?oh!?|pok[eé]mon|tarot|playing cards?|card game)\\s+)";
+/** Not a deck of cards. The look back waits for the word: blank space is not looked back through from every blank. */
+const CARDS = "(?=deck)(?<!\\b(?:flash ?cards?|anki|quizlet|commander|edh|mtg|magic|yu-?gi-?oh!?|pok[eé]mon|tarot|playing cards?|card game)\\s+)";
 /** "a deck for the board", not the one behind a house, and not one of cards. */
 const DECK = `${CARDS}decks?(?=\\s*(?:$|[.,!?;:\\n]|(?:about|covering|explaining|presenting|please|with|from|(?:on|for)(?!\\s+(?:(?:the|my|our|an?)\\s+)?(?:back|front|side|house|home|garden|yard|backyard|patio|pool|roof|cabin|boat|hot tub)\\b))\\b))`;
 const DECKS = `slides(?!\\s*\\d)|(?:slide|pitch|sales|investor|board|keynote|presentation) ?decks?|${DECK}|slide ?shows?|presentations?|power ?points?(?: presentations?)?|pptx?|google slides|keynotes?|(?:one|two|three|single|\\d{1,2})[- ]slide (?:summar(?:y|ies)|overviews?|versions?|recaps?|updates?|pitch(?:es)?)`;

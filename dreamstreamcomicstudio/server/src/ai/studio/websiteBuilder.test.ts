@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../providers/types.js';
 import { fixTypos } from './typos.js';
 import { isPictureIntent } from './pictureIntent.js';
+import { slidesTurnOf } from './slideBuilder.js';
 import { holdsPage, isAppIntent, isWebsiteIntent, messageCharLimit, websiteTurnOf, withinHistory, withNewestOnly, withNewestPageOnly } from './websiteBuilder.js';
 import { MAX_PAGE_PARTS, WEBSITE_OUTPUT_TOKENS, websiteGuidance, websiteHoldTokens } from './websiteGuidance.js';
 
@@ -263,12 +264,13 @@ describe('text made to be slow', () => {
       run();
       return performance.now() - from;
     }));
-  it.each(['make ', 'build a a a a a a ', 'turn this into ', 'I want to make a website ', 'import from ', 'reprhsentatoin ', 'undo ,', 'un un un un un ', '```html\n', '```\n', '"', '\n', 'a'])(
+  it.each(['make ', 'build a a a a a a ', 'turn this into ', 'I want to make a website ', 'import from ', 'reprhsentatoin ', 'undo ,', 'un un un un un ', '```html\n', '```\n', '"', '\n', ' ', ' \n', 'a'])(
     '200 KB of %j is read in under 200 ms',
     (piece) => {
       const text = fill(piece);
       expect(took(() => fixTypos(text))).toBeLessThan(200);
       expect(took(() => websiteTurnOf([user(`${text}!`)]))).toBeLessThan(200);
+      expect(took(() => slidesTurnOf([user(`${text}!`)]))).toBeLessThan(200);
       expect(took(() => withNewestPageOnly([user(text), answer(page('One')), user(text), said(text), user(text)]))).toBeLessThan(200);
       expect(took(() => messageCharLimit('assistant', text, 10))).toBeLessThan(200);
       expect(took(() => withinHistory([said(text), user('a'), user('b')], 1))).toBeLessThan(200);
