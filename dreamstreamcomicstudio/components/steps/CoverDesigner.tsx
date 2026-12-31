@@ -3,7 +3,7 @@ import { Wand2, UploadCloud, RefreshCw, Image as ImageIcon, Sparkles, Check } fr
 import { ComicAgentSettings, ComicState } from '../../types';
 import { generateImage } from '../../services/imageService';
 import { saveImage, getImageUrl } from '../../services/db';
-import { photoDataUrl } from '../../services/photoPrivacy';
+import { photoDataUrl, photoProblem } from '../../services/photoPrivacy';
 import { Button } from '../ds/Button';
 import { Field, FIELD_LABEL } from '../ds/Field';
 import { Input, Textarea } from '../ds/Input';
@@ -106,7 +106,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ state, projectId, 
       const imageUrl = (await getImageUrl(imageId)) || base64;
       onUpdate({ coverTemplateImageId: imageId, coverTemplateImageUrl: imageUrl });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That picture could not be added. Try again.');
+      setError(photoProblem(e));
     }
   };
 

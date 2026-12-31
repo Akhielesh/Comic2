@@ -166,6 +166,9 @@ const drawnAgain = async (file: Blob): Promise<Blob | null> => {
 
 /** Why a photo was turned away, and what to do. */
 export const PHOTO_NOT_OPENED = 'This browser cannot open that photo. Save it as a JPEG and choose it again.';
+/** What a person reads when a photo could not be added: our own words only, never those of a browser or a server. */
+export const photoProblem = (e: unknown): string =>
+  e instanceof Error && e.message === PHOTO_NOT_OPENED ? PHOTO_NOT_OPENED : 'That picture could not be added. Try again.';
 
 const bytesOf = (file: Blob): Promise<ArrayBuffer> =>
   typeof file.arrayBuffer === 'function'
