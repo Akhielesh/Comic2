@@ -125,7 +125,7 @@ const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice, announc
   const actionLabel = action === 'undo' ? 'Undo' : action === 'redo' ? 'Redo' : 'Keep the previous version';
   return (
     <li className={inline ? 'flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5' : 'min-w-0 py-1.5'} data-receipt-item={item.id} data-state={state}>
-      <div className={inline ? 'flex min-w-0 max-w-full items-center gap-x-0.5' : 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'}>
+      <div className={inline ? 'flex min-w-0 max-w-full items-center gap-0.5' : 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'}>
         <p className={cn('m-0 min-w-0 leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]', inline ? 'text-[12.5px]' : 'flex-1 basis-48 text-[13.5px]')}>
           {!inline && (
             <>

@@ -102,7 +102,7 @@ describe('StudioBreadcrumb', () => {
     // Two things to tap in the one 44 px header: the field is the top line alone, the step the line under it.
     expect(title.parentElement!.contains(line)).toBe(false);
     expect(title.className).not.toContain('pb-[17px]');
-    expect(title.parentElement!.parentElement!.className).toContain('coarse:min-h-[44px]');
+    expect(title.parentElement!.parentElement!.className).toContain('coarse:h-11');
     // The step takes the word's place, and steps aside for the name being typed; its own focus never hides it.
     expect(nav().querySelector('[data-title-stage]')).toBeNull();
     expect(title).not.toHaveAttribute('aria-describedby');

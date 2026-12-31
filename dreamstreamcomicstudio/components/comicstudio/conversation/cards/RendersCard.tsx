@@ -282,7 +282,7 @@ const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: (
     (item.state === 'queued' || item.state === 'idle') && 'border-dashed'
   );
   const badge = mark ? (
-    <span aria-hidden data-attention="" className={cn('absolute end-0.5 top-0.5 grid size-4 place-items-center rounded-full bg-[var(--ds-surface)]', TONE_TEXT.warning)}>
+    <span aria-hidden data-attention="" style={{ insetInlineEnd: 2 }} className={cn('absolute top-0.5 grid size-4 place-items-center rounded-full bg-[var(--ds-surface)]', TONE_TEXT.warning)}>
       <CircleAlert className="size-3.5" />
     </span>
   ) : null;

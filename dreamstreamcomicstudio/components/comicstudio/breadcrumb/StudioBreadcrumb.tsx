@@ -93,14 +93,17 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
     if (next !== title) onCommit(next);
   };
   const type = 'border border-transparent px-2 text-[15px] font-semibold tracking-tight coarse:text-base';
-  // With a second line under it, the name's line is 24 px and the second 17 px, together inside the one 44 px header.
+  // With a word under it, the name's line is 24 px and the word's 17 px, together inside the one 44 px header. A next step is
+  // a target of its own: 24 px like the name's, so the two are 4 px taller than the header: they
+  // end where it ends (nothing scrolls under a finger's area) and start above it, each line's words where they were.
   // Under a plain word the field covers both, its words in the top line (its bottom padding is the word's line). Over a
   // next step the field is its own line only, so a tap on the step is never a tap on the name. While the name is edited
   // the second line steps aside and the field takes both, its words in the middle. One tree for every case, so a step
   // that arrives or goes while the name is being typed never remounts the field.
   return (
     <span
-      className={cn('inline-grid min-w-0 max-w-full', next && 'group/title content-center justify-items-start coarse:min-h-[44px]')}
+      className={cn('inline-grid min-w-0 max-w-full', next && 'group/title content-center justify-items-start coarse:h-11')}
+      style={next ? { position: 'relative', top: -1 } : undefined}
       data-hit-exempt={next ? 'the name and the next step under it share the one 44 px header' : undefined}
     >
       <span className={cn('relative inline-grid min-w-0 max-w-full', word && 'group/title content-center coarse:min-h-[44px]')}>
@@ -135,12 +138,13 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
           maxLength={200}
           spellCheck={false}
           enterKeyHint="done"
+          style={next ? { paddingTop: 4 } : undefined}
           // 16 px on touch so focusing the title never zooms the page (iOS); ellipsis when it doesn't fit.
           className={cn(
             'absolute inset-0 h-full w-full min-w-0 truncate rounded-lg bg-transparent text-[var(--ds-ink)] outline-none hover:border-[var(--ds-hairline)] focus:border-[var(--ds-focus)] focus:bg-[var(--ds-surface-soft)]',
             type,
             // While the name is edited the second line hides, so its room goes to the field: the words centre in it.
-            next ? 'py-0 focus:h-[calc(100%+17px)]' : cn('coarse:min-h-[44px]', word ? 'pb-[17px] pt-0 focus:pb-0' : 'py-1'),
+            next ? 'py-0 focus:h-[calc(100%+22px)]' : cn('coarse:min-h-[44px]', word ? 'pb-[17px] pt-0 focus:pb-0' : 'py-1'),
             TRANSITION
           )}
         />
@@ -152,11 +156,10 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
           title={next.label}
           aria-describedby={next.hint ? lineId : undefined}
           data-title-next
+          // Its words close under the name, the rest of its height below them.
+          style={{ paddingTop: 2 }}
           className={cn(
-            // 24 px tall, the smallest a target may be: 17 px of it is the header's second line, the rest hangs under it.
-            'relative -mb-[7px] inline-flex min-h-6 min-w-0 max-w-full items-start gap-1 rounded-[var(--ds-radius-control)] px-2 text-left text-[11px] font-medium leading-[13px] text-[var(--ds-ink)] group-has-[input:focus]/title:invisible',
-            // The finger's area reaches a little further, past the header's edge.
-            "after:absolute after:inset-x-0 after:-bottom-[3px] after:top-0 after:content-['']",
+            'relative inline-flex min-h-6 min-w-0 max-w-full items-start gap-1 rounded-[var(--ds-radius-control)] px-2 text-left text-[11px] font-medium leading-[13px] text-[var(--ds-ink)] group-has-[input:focus]/title:invisible',
             FOCUS_RING
           )}
         >

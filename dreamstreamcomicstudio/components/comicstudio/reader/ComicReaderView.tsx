@@ -1142,7 +1142,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
         {tight ? (
           <>
             <span className="sr-only">{counter}</span>
-            <span aria-hidden className="block max-w-[6rem] truncate">{shortCounter}</span>
+            <span aria-hidden className="block truncate" style={{ maxWidth: '6rem' }}>{shortCounter}</span>
           </>
         ) : (
           counter
