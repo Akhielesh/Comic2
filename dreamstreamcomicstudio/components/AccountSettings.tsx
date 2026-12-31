@@ -67,6 +67,8 @@ import { AppearanceSegmented } from './account/AppearanceControl';
 import { DirectorVoiceCard } from './account/DirectorVoiceCard';
 import { TouchGesturesCard } from './account/TouchGesturesCard';
 import { rememberProfileRow } from './account/AccountContext';
+import { useProfileForm } from './account/profileDraft';
+import { identityKey } from '../services/sessionIdentity';
 import { isComicsHost } from '../services/productHost';
 import { NAME_MAX, cleanName, updateAccountName } from '../services/accountName';
 
@@ -270,13 +272,12 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     // models) for the API & Models tab — there is no plan/billing UI anymore.
     const [billingSummary, setBillingSummary] = useState<BillingSummaryResponse | null>(null);
 
-    const [username, setUsername] = useState('');
-    const [avatarUrl, setAvatarUrl] = useState('');
-    // One display name for every studio (saved through the server — services/accountName.ts).
-    const [displayName, setDisplayName] = useState('');
-    const [savedName, setSavedName] = useState('');
-    const [phoneNumber, setPhoneNumber] = useState('');
-    const [dob, setDob] = useState('');
+    // The profile fields: the saved values under what the person changed, which outlives a trip out of Settings
+    // (account/profileDraft.ts). displayName is the one name for every studio (saved through the server — services/accountName.ts).
+    const profileForm = useProfileForm(identityKey(user?.id));
+    const { username, avatarUrl, displayName, phoneNumber, dob } = profileForm.values;
+    const savedName = profileForm.saved.displayName;
+    const saveProfileRef = useRef<HTMLButtonElement>(null);
     const [emailPrefProductUpdates, setEmailPrefProductUpdates] = useState(true);
     const [emailPrefMarketing, setEmailPrefMarketing] = useState(false);
     const [freeOnly, setFreeOnlyState] = useState<boolean>(() => isFreeOnly());
@@ -406,23 +407,21 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             setProfile(publicProfile);
             setPrivateProfile(privateData);
 
-            setUsername(publicProfile?.username || '');
-            setAvatarUrl(normalizeText(publicProfile?.avatar_url));
             // The account menu shows the handle and photo it remembered; this read is the fresher one.
             if (publicProfile) rememberProfileRow(user.id, publicProfile);
 
             // First + last for now; the account's one name (what every studio shows) replaces it below.
-            const localName = resolveName({ first: privateData?.first_name, last: privateData?.last_name }) || '';
-            setDisplayName(localName);
-            setSavedName(localName);
+            profileForm.load({
+                username: publicProfile?.username || '',
+                avatarUrl: normalizeText(publicProfile?.avatar_url),
+                displayName: resolveName({ first: privateData?.first_name, last: privateData?.last_name }) || '',
+                phoneNumber: privateData?.phone_number || '',
+                dob: privateData?.dob || ''
+            });
             void fetchAccountAccess().then((access) => {
                 const name = access?.account?.name;
-                if (!active || !name) return;
-                setSavedName(name);
-                setDisplayName((current) => (current === localName ? name : current));
+                if (active && name) profileForm.load({ displayName: name });
             });
-            setPhoneNumber(privateData?.phone_number || '');
-            setDob(privateData?.dob || '');
 
             setEmailPrefProductUpdates(privateData?.email_pref_product_updates ?? true);
             setEmailPrefMarketing(privateData?.email_pref_marketing ?? Boolean(publicProfile?.marketing_consent));
@@ -451,7 +450,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             try {
                 const path = await saveAvatarImage(reader.result as string);
                 const { data } = supabase.storage.from('comic-assets').getPublicUrl(path);
-                setAvatarUrl(normalizeText(data.publicUrl));
+                profileForm.edit({ avatarUrl: normalizeText(data.publicUrl) });
             } catch (err) {
                 const reason = err instanceof Error && err.message ? ` ${err.message}` : '';
                 alert(`Upload failed.${reason}`);
@@ -477,6 +476,8 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
         if (!user) return;
         setProfileMessage(null);
         setIsSavingProfile(true);
+        // Each step that lands settles its own fields: what was not stored stays in the form as not saved.
+        const sent = profileForm.values;
         try {
             const normalizedUsername = normalizeText(username);
             const name = cleanName(displayName);
@@ -500,6 +501,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             });
             // Saved: the account menu shows the new handle and photo at once, not after a reload.
             rememberProfileRow(user.id, { username: normalizedUsername, avatar_url: normalizedAvatar });
+            profileForm.settle(sent, { username: normalizedUsername, avatarUrl: normalizedAvatar });
             // The name is saved separately below (it lives in more than one place).
             await upsertPrivateProfile(user.id, {
                 phone_number: normalizedPhone || null,
@@ -507,6 +509,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                 email_pref_product_updates: emailPrefProductUpdates,
                 email_pref_marketing: emailPrefMarketing
             });
+            profileForm.settle(sent, { phoneNumber: normalizedPhone, dob: normalizedDob });
             await syncMarketingConsentLegacy(user.id, emailPrefMarketing);
 
             setProfile(prev => prev ? {
@@ -536,11 +539,10 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                 }
                 const finalName = saved.name || name;
                 const { first, last } = splitName(finalName);
-                setSavedName(finalName);
-                setDisplayName(finalName);
+                profileForm.settle(sent, { displayName: finalName });
                 setPrivateProfile(prev => (prev ? { ...prev, first_name: first, last_name: last } : prev));
             } else {
-                setDisplayName(name);
+                profileForm.settle(sent, { displayName: name });
             }
             setProfileMessage({ type: 'success', text: 'Profile updated successfully.' });
         } catch (err: any) {
@@ -548,6 +550,13 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
         } finally {
             setIsSavingProfile(false);
         }
+    };
+
+    const handleDiscardProfile = () => {
+        profileForm.discard();
+        setProfileMessage(null);
+        // Discard leaves with the note it sits in: focus stays in the form.
+        saveProfileRef.current?.focus();
     };
 
     const handleSavePreferences = async () => {
@@ -740,7 +749,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                             id="account-username"
                             type="text"
                             value={username}
-                            onChange={e => setUsername(e.target.value)}
+                            onChange={e => profileForm.edit({ username: e.target.value })}
                             autoComplete="username"
                             aria-describedby="account-username-hint"
                             className="mt-1.5"
@@ -766,7 +775,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                             id="account-display-name"
                             type="text"
                             value={displayName}
-                            onChange={(e) => setDisplayName(e.target.value)}
+                            onChange={(e) => profileForm.edit({ displayName: e.target.value })}
                             maxLength={NAME_MAX}
                             autoComplete="name"
                             className="mt-1.5"
@@ -783,7 +792,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                                 id="account-phone"
                                 type="tel"
                                 value={phoneNumber}
-                                onChange={(e) => setPhoneNumber(e.target.value)}
+                                onChange={(e) => profileForm.edit({ phoneNumber: e.target.value })}
                                 autoComplete="tel"
                                 className="mt-1.5"
                                 placeholder="Optional"
@@ -795,7 +804,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                                 id="account-dob"
                                 type="date"
                                 value={dob}
-                                onChange={(e) => setDob(e.target.value)}
+                                onChange={(e) => profileForm.edit({ dob: e.target.value })}
                                 max={new Date().toISOString().slice(0, 10)}
                                 required={requireDobCompletion}
                                 className={cn('mt-1.5', requireDobCompletion && !dob && 'border-[var(--ds-warning)] bg-[color:color-mix(in_srgb,var(--ds-warning)_8%,var(--ds-canvas))] hover:border-[var(--ds-warning)]')}
@@ -806,9 +815,20 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             </div>
 
             <div className="border-t border-[var(--ds-hairline)] pt-8">
-                <Button onClick={handleSaveProfile} disabled={isSavingProfile}>
-                    <Save size={16} /> {isSavingProfile ? "Saving..." : "Save Changes"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button ref={saveProfileRef} onClick={handleSaveProfile} disabled={isSavingProfile}>
+                        <Save size={16} /> {isSavingProfile ? "Saving..." : "Save Changes"}
+                    </Button>
+                    {profileForm.unsaved && (
+                        <Button variant="outline" onClick={handleDiscardProfile} disabled={isSavingProfile}>
+                            Discard changes
+                        </Button>
+                    )}
+                </div>
+                {/* Always in the page, so a screen reader hears the words arrive; they stay the same while typing goes on. */}
+                <p role="status" className={cn('text-[length:var(--ds-text-sm)]', MUTED, WRAP_TEXT, profileForm.unsaved && 'mt-3')}>
+                    {profileForm.unsaved && 'Not saved yet. Your changes are kept if you leave Settings and come back, until you reload or close this page.'}
+                </p>
             </div>
 
             <StudiosAccess />
