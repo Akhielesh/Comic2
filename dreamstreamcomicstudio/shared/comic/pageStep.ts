@@ -7,7 +7,7 @@
 // change since it was drawn, then reading on. Every step is free: it opens something or reads something. A fix or a
 // redraw is paid only inside what it opened, on a button with its price.
 
-import { isPageStale, type ComicDoc, type Page } from './doc.js';
+import { artModeOf, isPageStale, type ComicDoc, type Page } from './doc.js';
 import { panelEditBounds } from './panelEdit.js';
 import { savedReviewNotes } from './reviewNotes.js';
 import { canServeToOwner } from './safety.js';
@@ -107,8 +107,9 @@ export function pageStepOf(doc: ComicDoc, page: Page, opts: { offPlan?: boolean 
   const { status, asset } = page.render;
   if (status === 'queued' || status === 'rendering') return { ...base, kind: 'drawing', line: `Page ${page.n} is being drawn.` };
   if (status === 'failed') return { ...base, kind: 'failed', line: `Page ${page.n} could not be drawn.`, step: { label: 'See why', does: open } };
-  if (!asset?.path) return { ...base, kind: 'undrawn', line: `Page ${page.n} is not drawn yet.`, step: { label: 'Open the page', does: open } };
-  if (!canServeToOwner(asset)) return { ...base, kind: 'withheld', line: `Page ${page.n} is held back by the safety check.`, step: { label: 'See why', does: open } };
+  // A page shown in its frames may be drawn panel by panel, with no picture of its own.
+  if (!asset?.path && artModeOf(page) !== 'panels') return { ...base, kind: 'undrawn', line: `Page ${page.n} is not drawn yet.`, step: { label: 'Open the page', does: open } };
+  if (asset && !canServeToOwner(asset)) return { ...base, kind: 'withheld', line: `Page ${page.n} is held back by the safety check.`, step: { label: 'See why', does: open } };
 
   const reason = pageReason(doc, page);
   if (reason || opts.offPlan) {

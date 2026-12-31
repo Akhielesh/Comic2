@@ -127,6 +127,13 @@ describe('pageStepOf: the one step a drawn page leads with', () => {
     expect(drawing).toMatchObject({ kind: 'drawing', line: 'Page 1 is being drawn.' });
     expect(drawing.step).toBeUndefined();
     expect([stepOf(undrawn, 2), drawing].map(wantsALook)).toEqual([false, false]);
+    // Drawn panel by panel, a page has no picture of its own and is not "not drawn yet".
+    const inPanels = book(2, 2, (p) => {
+      p.render = { status: 'none', history: [] };
+      p.artMode = 'panels';
+      p.panels = p.panels.map((panel, i) => ({ ...panel, frame: { box: BOXES[i], src: { path: `u/${panel.id}.webp`, source: 'generated', at: 10 } } }) as unknown as Page['panels'][number]);
+    });
+    expect(stepOf(inPanels, 2).kind).not.toBe('undrawn');
   });
 
   it('the last page has no next page', () => {

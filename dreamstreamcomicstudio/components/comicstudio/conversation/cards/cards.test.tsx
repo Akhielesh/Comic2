@@ -598,7 +598,7 @@ describe('RendersCard', () => {
         render={{ status: 'ready', history: [], error: 'Lettering may overlap a face', asset: { path: 'p1.webp', source: 'generated', at: 1 } }}
       />
     );
-    const stale = screen.getByText('Out of date');
+    const stale = screen.getByText('Changed since drawn');
     const warn = screen.getByRole('img', { name: 'Lettering may overlap a face' });
     expect(stale.parentElement).toBe(warn.parentElement);
     expect(stale.parentElement!.className).toMatch(/\bflex-wrap\b/);
@@ -616,7 +616,7 @@ describe('RendersCard', () => {
         render={{ status: 'stale', history: [], asset: { path: 'p1.webp', source: 'generated', at: 1 } }}
       />
     );
-    const button = screen.getByRole('button', { name: /^Open .*Out of date.*Page 1/ });
+    const button = screen.getByRole('button', { name: /^Open .*Changed since drawn.*Page 1/ });
     expect(button).not.toHaveAttribute('aria-label');
     fireEvent.click(button);
     expect(onOpen).toHaveBeenCalled();

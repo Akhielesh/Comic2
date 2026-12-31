@@ -18,6 +18,8 @@ const ALLOWED = [
   // VIS-2: the Redraw tray above the page list.
   'components/comicstudio/board/PagesTab.tsx',
   'components/comicstudio/confidence/StoryboardReader.tsx',
+  // The line under a finished drawing in the owner's studio chat: "Fix something" opens the panel's Fix tab, on the tap.
+  'components/comicstudio/conversation/cards/PageStepRow.tsx',
   'components/comicstudio/layout/PanelPickLayer.tsx',
   // VIS-5: the chat's Change card, registered lazily by the layout feature module (owner's studio chat only).
   'components/comicstudio/layout/index.ts',

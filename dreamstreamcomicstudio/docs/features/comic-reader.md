@@ -220,6 +220,19 @@ announcement and dialog in Hindi, Arabic and Japanese editions; transcript langs
 header, report sheet, Download menu and notices; `<html lang>` untouched), `export/printView.test.ts`, `functions/share.test.ts`
 and `server/src/comic/publication/publication.test.ts` (English edition names).
 
+## Reading from a page
+
+"Read from here", under a finished drawing in the chat, opens the full-screen reader at that page. The step is
+`open_reader` with a `pageId`: the page's id, not its number, because a page can move after the button was shown.
+
+- `board/readerStart.ts` (`readerStartOf`) finds where that page stands in the book the reader shows now, and the reader
+  opens there. It goes straight to the page: no cover intro first. Turning back reaches the pages before it as usual.
+- A page that is gone, or not drawn, has no place in the book. The reader then opens where the person left off on this
+  device, or at the start, and shows no error.
+- Asked again while the reader is open, it goes to the new page.
+- In the app, its own reader opens at the page when it can show that page; else it opens the way a plain read does.
+- Opening it is free, and nothing is sent.
+
 ## Legacy links and the owner preview
 
 - `/?view=read&id=` (ProjectReader) asks `/api/comic/public/:id`. The server sends anyone but the owner the live public

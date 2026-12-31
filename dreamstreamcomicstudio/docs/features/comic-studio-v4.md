@@ -479,6 +479,25 @@ person can always tell what happened, what to do next and what it costs without 
 - **Pages to look at** are marked on their picture and named in one sentence ("Have a look at pages 7 and 12: they came
   out differently from the plan."), never on cards of their own. A run with one such page keeps that page's own card with
   its fixes.
+- **Every drawn page shows its own next step** (`shared/comic/pageStep.ts`; `cards/PageStepRow.tsx`). Under a finished
+  drawing one page is always picked, with one line of its own ("Page 7: the map is missing.") and one step:
+  - something its check found: **Fix something** opens the fixes for that very panel. When the panel's edges are not
+    measured, when the fault is about the whole page, or in a young creator's studio, it opens the page;
+  - changed since it was drawn: **See what changed** opens the page;
+  - could not be drawn, or held back by the safety check: **See why** opens the page. A page held back offers nothing else;
+  - not drawn yet: **Open the page**;
+  - nothing to look at: **Read from here** opens the reader at that page ([comic-reader.md](comic-reader.md) § Reading
+    from a page).
+
+  Beside it, quietly: **2 versions** when there are others to pick from, and **Next page**. The first page picked is the
+  first one the run marked, else the first one worth a look, else the first. On a card with several pages a tap on a small
+  picture picks it and a second tap opens it; the pictures are one group for the keyboard (one Tab stop, then the arrow
+  keys, Home and End) and the line is read out politely. Characters, places and the cover drawn in the same run open on
+  the first tap, as before. "Next page" goes along the card and, after its last picture, opens the comic's next page.
+- **The line is code, and free.** It is read from the saved comic: no model, no request, no timer, nothing stored on the
+  card. A note the person set aside is not a reason. No button on it spends and no price stands on it: a fix or a redraw
+  is paid inside what it opened, on a button with its price. The words take two lines at most and the buttons one row, and
+  picking a page moves nothing around it. While a run draws the line is not there. The Panel sheet loads on the first tap.
 - **After the last page** the reply shows one next step (the cover, then reading it) and **Fix a page** as the quiet other.
   No recap, ideas or "While it draws" card is posted by itself.
 - **One picture drawn again** asks one thing: **Keep it**, or **Try again** with its price (an edit offers **Go back**,
