@@ -187,7 +187,7 @@ describe('cast & places', () => {
     setup(doc, [attachment(1), attachment(2)]);
     const out = await call('upsert_character', { name: 'MAYA', look: { hair: 'long braid' }, attachmentRefs: [2] });
     expect(out).toContain('Saved MAYA (lead). Added 1 photo to MAYA.');
-    expect(out).toContain("sheet is now out of date");
+    expect(out).toContain("MAYA's picture still shows the old look");
     expect(out).not.toContain('No sheet yet');
     const maya = ctx.session.doc.cast[0];
     expect(maya.look).toMatchObject({ summary: 'Young courier with a red scarf', hair: 'long braid' });

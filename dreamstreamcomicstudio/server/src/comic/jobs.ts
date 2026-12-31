@@ -2203,7 +2203,8 @@ function createGate(
       case 'no_intent':
         return gateLine('gate_no_intent');
       default:
-        return gateLine(extra.staleFrom !== undefined ? 'gate_stale' : 'gate_ready');
+        // Two amounts that read the same in this person's words ("a little of your usage") are no news to tell.
+        return gateLine(extra.staleFrom !== undefined && cost(extra.staleFrom) !== cost(estimate.usd) ? 'gate_stale' : 'gate_ready');
     }
   })();
   const heldText = heldCard && held?.notice ? ` ${held.notice}` : '';

@@ -40,7 +40,7 @@ import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style
 import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
-import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, writingCostLine, type TextSpendTracker } from './jobs.js';
+import { billedLlm, newTextSpendTracker, nextStepsFor, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, writingCostLine, type TextSpendTracker } from './jobs.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
 import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import { measureAfter } from './style/measure.js';
@@ -73,7 +73,7 @@ import { firstComicVoice, turnIntentFor, turnRating, turnVoiceOf, viewingLine, v
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
-import { applySimpleDefaults, pickedLine, simpleStartOf, simpleStartRule, startPagesAsked } from './simpleStart.js';
+import { applySimpleDefaults, pickedLine, simpleStartOf, simpleStartRule, startAsked } from './simpleStart.js';
 import { asksForBook, offerForReply } from './workPlan.js';
 import { approvalPrices, shapeTurn, withoutApprovalPrice, withQuietSteps } from './replyEnd.js';
 import { saysAlready, SEE_YOUR_BOOK, WHAT_WOULD_YOU_CHANGE, withoutRepeats } from '../../../shared/comic/replyShape.js';
@@ -1484,7 +1484,7 @@ async function directorTurnBody(
   // The comic with this reply's offer in it: what the cards, the chips and the words of the reply are shaped by.
   const withOffer = offered.ops.length ? applyOps(ctx.session.doc, offered.ops) : ctx.session.doc;
   // What the studio picked for a new comic, always shown beside its first Book card (never folded, never a price).
-  if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook, pages: startPagesAsked(ctx, ctx.session.doc, tv, userText) }));
+  if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook, ...startAsked(ctx, ctx.session.doc, tv, userText) }));
   // The card is further up and nothing about it changed: one quiet, free way back to it.
   if (offered.state === 'same' && !cut && offerOpen(withOffer) && !offerWaits(withOffer) && !cards.some((c) => c.type === 'style_presets')) quiet.push(SEE_YOUR_BOOK);
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
@@ -1598,6 +1598,8 @@ async function directorTurnBody(
   // Writing again).
   const wroteLine = writingCostLine(ctx, turn.wroteUsd ?? 0);
   if (wroteLine) text = beforeLastQuestion(text, wroteLine);
+  // The Book card stays further up while this reply asks something: its new price is said here, before the question.
+  if (offered.note && !cut) text = beforeLastQuestion(text, offered.note);
   // NOTICED's two free chips, under a reply that brought it up and asks nothing open.
   if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, withOffer)) && noticedSaid) {
     pushNextSteps(turn, noticed.steps);
@@ -1628,6 +1630,10 @@ async function directorTurnBody(
     noteAt = replySteps.findIndex((s) => outageLabels.has(s.label) || s.client?.type === 'open_model_picker') + 1;
   }
   const nextSteps = [...replySteps.slice(0, noteAt), ...unreadReply.steps, ...replySteps.slice(noteAt)].slice(0, DOC_LIMITS.nextSteps);
+  // The comic's own next steps, when the turn brought none of its own: whole steps with their price on them, never bare
+  // words that turn out to spend ("Redraw the changed pages"). None while the reply asks something open (an unanswered
+  // question, an open approval…), and never more than this voice shows (shared/comic/chipPolicy.ts).
+  const comicSteps = cancelled || failure ? [] : chipPolicy(nextStepsFor(after, { voice: tv.voice, byok, prices }), { voice: tv.voice, cards, doc: withOffer });
   const final: Msg = {
     id: msgId,
     role: 'assistant',
@@ -1635,10 +1641,9 @@ async function directorTurnBody(
     at: Date.now(),
     ...(cards.length ? { cards } : {}),
     ...(more ? { more } : {}),
-    // No chips while the reply asks something open (an unanswered question, an open approval…), and never more than
-    // this voice shows (shared/comic/chipPolicy.ts).
-    ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: withOffer }) } : {}),
-    ...(nextSteps.length ? { nextSteps } : {}),
+    // The same chips as words, for an app that knows no other kind.
+    ...(!cancelled && !failure ? { suggestions: comicSteps.map((s) => s.label) } : {}),
+    ...(nextSteps.length || comicSteps.length ? { nextSteps: nextSteps.length ? nextSteps : comicSteps } : {}),
     ...(receipt ? { receipt } : {}),
     // The note this reply brought up, chips or not: it waits a few messages before it can come up again.
     ...(noticed && noticedSaid && !cancelled ? { noticed: noticed.key } : {})

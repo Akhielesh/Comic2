@@ -116,6 +116,7 @@ import {
   sanitizeLook,
   sanitizeSettingsPatch,
   spendIsByok,
+  estimateSpendAction,
   startAction,
   type ActionOutcome
 } from './jobs.js';
@@ -146,7 +147,7 @@ import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilit
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import { measureInBackground } from './style/measure.js';
 import { personWords } from './style/read.js';
-import { DEFAULT_LOOKS, DEFAULT_PAGE_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, namesLook, styleLooksAsk } from './styleAsk.js';
+import { DEFAULT_LOOKS, DEFAULT_PAGE_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, looksInstead, namesLook, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
 import { offerOpen, remainingSteps } from '../../../shared/comic/workPlan.js';
@@ -1299,7 +1300,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           : '';
         // Another story or another setting: what still carries the old one by name is worth a look.
         const d = doc();
-        const moved = replacedParts.some((key) => key === 'premise' || key === 'setting' || key === 'logline');
+        const moved = replacedParts.some((key) => key === 'premise' || key === 'setting' || key === 'logline') || (patch.setting !== undefined && d.places.some((p) => !state.added?.includes(p.id)));
         const old = moved
           ? [patch.title === undefined && !untitledTitle(d.brief.title) ? `the title "${clipText(d.brief.title, 60)}"` : '', d.places.length ? `places: ${placeList(d)}` : '', d.cast.length ? `cast: ${castList(d)}` : ''].filter(Boolean)
           : [];
@@ -1492,9 +1493,18 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           const changedLook = patch.look && lookChanged(existing.look, patch.look);
           if ((changedLook || patch.count !== undefined || patch.kind) && existing.sheet.status === 'ready') {
             ops.push({ op: 'render', target: { kind: 'sheet', id }, patch: { status: 'stale' } });
-            note = ` ${upper(finalName)}'s sheet is now out of date (redraw ${cost.approx(priceOf(ctx, 'sheet'))} when the user wants it).`;
+            note = ` ${upper(finalName)}'s picture still shows the old look (a new one ${cost.approx(priceOf(ctx, 'sheet'))}, when the user wants it).`;
           }
+          const before = d;
           if (ops.length) commit(ops, `Cast: ${upper(finalName)}`);
+          // The drawn pages that show them change with it: named, with the one price that draws the picture and the pages.
+          const now = doc();
+          const behind = now.pages.filter((p) => p.render.status === 'ready' && isPageStale(now, p) && !isPageStale(before, before.pages.find((b) => b.id === p.id) ?? p));
+          if (behind.length) {
+            // The quote their redraw chip shows and the run bills: the missing picture is drawn first, inside it.
+            const usd = estimateSpendAction(now, { type: 'render_pages', pageIds: behind.map((p) => p.id) }, byok(), await priceBookWithin(ctx)).usd;
+            note = ` ${behind.length === 1 ? `Page ${behind[0].n} still shows` : `Pages ${behind.map((p) => p.n).join(', ')} still show`} the old look. Say so in one clause, with the one price to bring ${behind.length === 1 ? 'it' : 'them'} up to date (${cost.approx(usd)}${note ? `, ${upper(finalName)}'s new picture included` : ''}); draw nothing without their yes.`;
+          }
         } else {
           const nonHuman = !!kind && kind !== 'person';
           patch.tier = tier || (nonHuman ? 'support' : d.cast.some((c) => c.tier === 'lead') ? 'support' : 'lead');
@@ -1559,6 +1569,15 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (!existing || newName) patch.name = finalName;
         if (look) patch.look = look;
         if (existing && !Object.keys(patch).length && !refs.length) throw argError(`Nothing to change for ${upper(existing.name)}.`);
+        // Another place under the old name: nothing is saved until the name follows, or the comic keeps saying the place that is
+        // gone. The same place that only looks different keeps its name by passing it as newName.
+        const words = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3);
+        const shares = (a: string, b: string) => words(a).some((w) => words(b).includes(w));
+        if (existing && !newName && words(look).length > 2 && existing.look.trim() && words(finalName).length > 0 && !shares(finalName, look) && !shares(existing.look, look)) {
+          throw argError(
+            `${upper(finalName)} is saved as "${clipText(existing.look, 90)}", and this look is nothing like it. If the story moved, call again with newName (the name of the new place). If it is the same place with a new look, call again with newName "${finalName}".`
+          );
+        }
         const id = existing?.id || newId('pl');
         const ops: DocOp[] = Object.keys(patch).length || !existing ? [{ op: 'place', id, patch }] : [];
         if (existing && look && existing.sheet.status === 'ready') ops.push({ op: 'render', target: { kind: 'place', id }, patch: { status: 'stale' } });
@@ -1566,9 +1585,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (!existing) (state.added ??= []).push(id);
         const refNote = refs.length ? ` ${await attachRefs(ctx, { kind: 'place', id }, refs)}` : '';
         captured(finalName);
-        // Another place under the old name: the name has to follow, or the comic keeps saying the place that is gone.
-        const words = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3);
-        const misnamed = existing && !newName && look && existing.look.trim() && words(finalName).length > 0 && !words(finalName).some((w) => words(look).includes(w));
+        const misnamed = existing && !newName && look && existing.look.trim() && words(finalName).length > 0 && !shares(finalName, look);
         const rename = misnamed ? ` It is still called ${upper(finalName)}. If it is another place now, call again with newName so the name fits.` : '';
         return `Saved place ${upper(finalName)}.${refNote} Places: ${placeList(doc())}.${rename}`;
       }
@@ -1792,11 +1809,14 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const named = presetIds.length + directions.length;
         const notes: string[] = [];
         if (named > MAX_LOOKS) notes.push(`${MAX_LOOKS} looks is the most in one go; drawing the first ${MAX_LOOKS}.`);
-        const asked = int(args.count);
+        // The number in the person's own words is the number of looks they get, whatever the model passed.
+        const said = styleLooksAsk(state.userText);
+        const asked = said?.counted ? said.count : int(args.count);
         let count: number | undefined;
         if (!named) {
           count = Math.min(MAX_LOOKS, Math.max(MIN_LOOKS, asked ?? (page ? DEFAULT_PAGE_LOOKS : DEFAULT_LOOKS)));
-          if (asked !== undefined && asked > MAX_LOOKS) notes.push(`${MAX_LOOKS} looks is the most in one go (asked for ${asked}).`);
+          if (said?.counted && said.clamped && said.count === MAX_LOOKS) notes.push(`${MAX_LOOKS} looks is the most in one go; they asked for more.`);
+          else if (asked !== undefined && asked > MAX_LOOKS) notes.push(`${MAX_LOOKS} looks is the most in one go (asked for ${asked}).`);
           else if (asked !== undefined && asked < MIN_LOOKS) notes.push(`A set is at least ${MIN_LOOKS} looks.`);
         } else if (asked !== undefined && asked !== Math.min(named, MAX_LOOKS)) {
           const n = Math.min(named, MAX_LOOKS);
@@ -1838,6 +1858,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         }
         if (unknown.length) throw argError(`Unknown: ${unknown.join(', ')}. Cast: ${castList(d)}. Places: ${placeList(d)}.`);
         if (!d.cast.length && !ids.length) throw argError('There is no cast yet — add characters first.');
+        const looksAsk = looksInstead(state.userText, 'sheets', [...names, ...d.cast.map((c) => c.name), ...d.places.map((p) => p.name)]);
+        if (looksAsk) throw argError(drawnLooksRedirect(looksAsk));
         const force = args.force === true;
         const redraw = force && state.drawIntent === 'redraw';
         return spend(
@@ -1898,6 +1920,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         }
         const pageIds = pages.map((p) => p.id);
         if (state.wrotePlan && rewritesBook(d, pageIds, state.rewrote)) return JUST_WRITTEN;
+        const looksAsk = asksForPages(state.userText) ? null : looksInstead(state.userText, 'pages');
+        if (looksAsk) throw argError(drawnLooksRedirect(looksAsk));
         guardPaidText(ctx, state);
         const outcome = await planPages(ctx, { instructions, pageIds, ...(state.rewrote ? { rewrote: state.rewrote } : {}) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
         if (outcome.status === 'blocked') {
@@ -2205,6 +2229,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (d.planStatus === 'none' || !d.pages.length) {
           return 'Refused: there is no page plan yet. Call plan_pages first and let the user review the plan before drawing.';
         }
+        const looksAsk = looksInstead(state.userText, 'pages');
+        if (looksAsk) throw argError(drawnLooksRedirect(looksAsk));
         const numbers = intList(args.pages);
         const pages = numbers.length ? pagesByNumbers(d, numbers) : [];
         const ids = pages.map((p) => p.id);
@@ -2299,6 +2325,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const d = doc();
         const cover = d.cover;
         if (!bookHasCover(d)) return 'Not drawn: this book has no cover, their own choice. If they want one now, set_book {noCover:false} brings it back (free); then draw it.';
+        const looksAsk = looksInstead(state.userText, 'cover');
+        if (looksAsk) throw argError(drawnLooksRedirect(looksAsk));
         const patch: Record<string, string> = {};
         const title = text(args.title, 200);
         const tagline = text(args.tagline, 300);

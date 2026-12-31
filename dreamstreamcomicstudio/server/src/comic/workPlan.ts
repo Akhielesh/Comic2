@@ -381,8 +381,9 @@ interface PreparedOffer {
   /** What puts it up under its own new card (the plan it replaces ends, its card is stamped), or null when the comic's
    *  plan is no longer the one this was priced beside: an Approve or Not now meanwhile wins. */
   ops(was?: WorkPlan['was']): DocOp[] | null;
-  /** The same offer on the card that is up (its id, its rows' ids), [] when it says the same already; null as above. */
-  inPlace(): DocOp[] | null;
+  /** The same offer on the card that is up (its id, its rows' ids), [] when it says the same already; null as above.
+   *  `was`: what a reply that leaves the card where it is changed about its price. */
+  inPlace(was?: WorkPlan['was']): DocOp[] | null;
 }
 
 /** "Show me the pages before you draw" starts ticked for the voices that like to look first. */
@@ -482,7 +483,7 @@ async function priceOffer(ctx: StudioContext, kind: WorkPlanKind, terms: OfferTe
         { op: 'work_plan', plan: was ? { ...plan, was } : plan }
       ];
     },
-    inPlace: () => {
+    inPlace: (was) => {
       const at = ctx.session.doc.workPlan;
       if (!at || !beside() || at.status !== 'proposed' || at.kind !== kind) return null;
       const unchanged =
@@ -500,6 +501,7 @@ async function priceOffer(ctx: StudioContext, kind: WorkPlanKind, terms: OfferTe
       if (short) next.short = short;
       // "It went from … to …" was about another total.
       if (planTotalUsd(next.steps) !== planTotalUsd(at.steps)) delete next.was;
+      if (was) next.was = was;
       return [{ op: 'work_plan', plan: next }];
     }
   };
@@ -626,7 +628,7 @@ const wasOf = (before: ComicDoc, was: WorkPlan, now: ComicDoc, next: WorkPlan): 
 
 /** "Approve", "make it", "draw it all", "where is my book?": a few typed words that are really the card's button. */
 const CARD_WORDS_RE =
-  /^(?:(?:ok(?:ay)?|yes|yeah|sure|please|now|so|and|just)[\s,.!]+)*(?:i )?(?:approved?|make it|draw it(?: all)?|draw (?:them|everything)|show (?:me )?(?:my|the) (?:book|price)(?: card)?|where(?:'s| is) (?:my|the) (?:book|card|button))(?:[\s,.!?]+(?:please|now|then))*[\s,.!?]*$/i;
+  /^(?:(?:ok(?:ay)?|yes|yeah|sure|please|now|so|and|just)[\s,.!]+)*(?:i )?(?:approved?(?: (?:it|this|that|all|everything))?|make it|draw it(?: all)?|draw (?:them|everything)|show (?:me )?(?:my|the) (?:book|price)(?: card)?|where(?:'s| is) (?:my|the) (?:book|card|button))(?:[\s,.!?]+(?:please|now|then))*[\s,.!?]*$/i;
 /** A bare yes, after a reply that asked nothing else. */
 const YES_RE = /^(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|go|do it|please|let'?s go|sounds good|perfect|great)(?:[\s,.!]+|$)){1,4}$/i;
 
@@ -732,7 +734,26 @@ export interface ReplyOffer {
   /** Committed together with the reply, never before it: a card can't be up without its plan, or a plan without its card. */
   ops: DocOp[];
   state: 'none' | 'offered' | 'moved' | 'same' | 'asks' | 'closed';
+  /** The card stays further up and its price moved in this turn: the reply says so, in this person's cost words. */
+  note?: string;
 }
+
+/** "3 characters to draw now, so your book went from about $0.88 to about $1.04." Nothing when both read the same. */
+const movedPriceNote = (ctx: StudioContext, was: WorkPlan['was'], nowUsd: number): string | undefined => {
+  if (!was) return undefined;
+  const cost = costFormatterFor(ctx);
+  const [from, to] = [cost(was.usd), cost(nowUsd)];
+  if (from === to) return undefined;
+  const why =
+    was.reason === 'pages' && was.n
+      ? `It has ${was.n} page${was.n === 1 ? '' : 's'} to draw now, so your book`
+      : was.reason === 'characters' && was.n
+        ? `${was.n} character${was.n === 1 ? '' : 's'} to draw now, so your book`
+        : was.reason === 'look'
+          ? 'With the new look your book'
+          : 'The price of your book';
+  return `${why} went from ${from} to ${to}.`;
+};
 
 const NO_REPLY_OFFER: ReplyOffer = { changed: false, cards: [], ops: [], state: 'none' };
 
@@ -789,7 +810,11 @@ export async function offerForReply(ctx: StudioContext, facts: ReplyFacts): Prom
     const changed = !!facts.planned || offerFaceOf(facts.before) !== offerFaceOf(doc) || offerDiffers(seen, offer.plan);
     const aside = !!facts.aside && !facts.wanted && !facts.planned;
     if (asks || aside || !(changed || facts.wanted)) {
-      return { ...NO_REPLY_OFFER, changed, ops: offer.inPlace() ?? [], state: asks ? 'asks' : 'same' };
+      // No card in this reply, so a price that moved is said in it: it never changes further up without a word.
+      const was = wasOf(facts.before, seen, doc, offer.plan);
+      const ops = offer.inPlace(was);
+      const note = ops?.length && !facts.cut ? movedPriceNote(ctx, was, planTotalUsd(offer.plan.steps)) : undefined;
+      return { ...NO_REPLY_OFFER, changed, ops: ops ?? [], state: asks ? 'asks' : 'same', ...(note ? { note } : {}) };
     }
     const ops = offer.ops(wasOf(facts.before, seen, doc, offer.plan));
     return ops ? { changed, cards: [offer.card], ops, state: 'moved' } : NO_REPLY_OFFER;

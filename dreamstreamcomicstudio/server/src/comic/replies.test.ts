@@ -89,6 +89,22 @@ describe('drawIntentOf', () => {
     ['make the text bigger and redraw page 2', 'redraw'],
     ['make the captions bold and draw the cover', 'explicit'],
     ['who is in the story?', 'none'],
+    // A complaint is not an order to draw, whatever words it shares with one.
+    ['the drawing style keeps changing from page to page for no reason', 'none'],
+    ['make the book consistent, it looks random', 'none'],
+    ['I do not like the drawing on page 2', 'none'],
+    ['the boat is wrong again on page 2', 'none'],
+    ['her hair is different on every page', 'none'],
+    ["I don't like the way you draw him", 'none'],
+    ['there is nobody in the boat, you forgot them again', 'none'],
+    // An order beside the complaint still is one.
+    ['the cover is bad, redo it', 'redraw'],
+    ['page 2 looks weird, draw it again', 'redraw'],
+    ['it looks random. Please redraw page 2', 'redraw'],
+    ['it is too dark, go ahead', 'explicit'],
+    ['draw page 3', 'explicit'],
+    ['start drawing', 'explicit'],
+    ['keep drawing', 'explicit'],
     ['', 'none']
   ])('%s → %s', (text, want) => {
     expect(drawIntentOf(text)).toBe(want);
