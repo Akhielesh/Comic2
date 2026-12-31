@@ -7,6 +7,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
 import { CAST_KINDS, castKindOf, castNoun, type AssetRef, type CastKind, type Character, type CharacterLook, type ComicDoc, type Place } from '../../../shared/comic/doc';
+import { changeReachesPicture } from '../../../shared/comic/pictureFreshness';
 import { effectiveRating } from '../../../shared/comic/safety';
 import { cardLintOn, lintLook, type LookFinding } from '../../../shared/comic/world/lookLint';
 import { FOCUS_RING, TONE_CHIP, WRAP_TEXT } from '../../chat/studioDesign';
@@ -71,15 +72,11 @@ export const extraNote = (kind: CastKind): string =>
     ? 'Extra objects are described in words on pages, never with a picture. Make it Support to use one.'
     : 'Extras are described in words until they have a picture. Once drawn, it is used on every page they are on.';
 
-/**
- * What a change to their looks does (jobs.ts applyPatch, shared/comic/pictureFreshness.ts): the next redraw of their pages
- * draws a lead's or support's picture first. An extra's picture waits for its own button, and the artist's own drawing is
- * never drawn over.
- */
-export const changeNote = (c: Pick<Character, 'tier' | 'artSource'>): string =>
-  c.tier === 'extra' || c.artSource === 'artwork'
-    ? 'Change how they look, and their pages need drawing again. Nothing is drawn until you ask.'
-    : 'Change how they look, and the next redraw draws their picture first, then their pages. You see one price before anything is drawn.';
+/** What a change to their looks does (jobs.ts applyPatch): said only when it is so (pictureFreshness.ts changeReachesPicture). */
+export const changeNote = (doc: ComicDoc, c: Character): string =>
+  changeReachesPicture(doc, c)
+    ? 'Change how they look, and the next redraw draws their picture first, then their pages. You see one price before anything is drawn.'
+    : 'Change how they look, and their pages need drawing again. Nothing is drawn until you ask.';
 
 /**
  * The cast details a person can change (kind, group size, photo likeness) as `character` patches. Choosing the default
@@ -408,7 +405,7 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
                 ))}
               </div>
             )}
-            <p className="px-0.5 text-[12px] leading-snug text-[var(--ds-muted)]">{changeNote(c)}</p>
+            <p className="px-0.5 text-[12px] leading-snug text-[var(--ds-muted)]">{changeNote(doc, c)}</p>
             {confirmRemove ? (
               <ConfirmStrip
                 message={`Remove ${c.name}? They’ll be taken out of every panel they appear in${c.refs.length ? `, and ${c.refs.length === 1 ? 'their reference photo goes' : `their ${c.refs.length} reference photos go`} with them` : ''}.`}

@@ -222,6 +222,33 @@ describe('using a look', () => {
     expect(after.pages.some((p) => isPageStale(after, p))).toBe(false);
   });
 
+  it('a character’s new picture that fails once does not make the chosen page 1 cost anything when it is tried again', async () => {
+    let fail = false;
+    const images = fakeImages((req) => {
+      if (fail && !req.prompt.includes('Action ')) return new StudioError('TIMEOUT', 'The image provider timed out.', { retryable: false });
+      return undefined;
+    });
+    const ctx = open((d) => (d.planStatus = 'approved'), { images });
+    await runAction(ctx, { type: 'render_sheets' }, { confirmed: true });
+    await ctx.settled();
+    await drawLooks(ctx);
+    await pick(ctx, 'noir-ink');
+    const path = ctx.session.doc.pages[0].render.asset!.path;
+    fail = true;
+    await runAction(ctx, { type: 'render_sheets' }, { confirmed: true });
+    await ctx.settled();
+    fail = false;
+    expect(ctx.session.doc.cast.map((c) => c.sheet.status)).toEqual(['failed', 'failed']);
+    const quote = estimateSpendAction(ctx.session.doc, { type: 'render_pages' }, false);
+    expect(quote.lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 2]]);
+    await runAction(ctx, { type: 'render_pages' }, { confirmed: true });
+    await ctx.settled();
+    const { doc } = ctx.session;
+    expect(doc.cast.map((c) => c.sheet.status)).toEqual(['ready', 'ready']);
+    expect(doc.pages[0].render.asset!.path).toBe(path);
+    expect(doc.pages.some((p) => isPageStale(doc, p))).toBe(false);
+  });
+
   it('the next page is sent page 1 once, as the page before it and as the look', async () => {
     const ctx = open();
     await drawLooks(ctx);

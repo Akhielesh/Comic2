@@ -8,7 +8,7 @@
 // The cover carries no mark. It is read against the comic (coverOutOfDate), and an earlier cover the person went back to
 // stays theirs.
 
-import { archiveOf, getRender, specHashFor, type Character, type ComicDoc, type Place, type RenderState, type RenderTarget } from './doc.js';
+import { archiveOf, coverCastOf, coverSpecHash, getRender, specHashFor, type Character, type ComicDoc, type Place, type RenderState, type RenderTarget } from './doc.js';
 import type { DocOp } from './ops.js';
 import { canServeToOwner } from './safety.js';
 
@@ -18,16 +18,36 @@ type PictureTarget = Extract<RenderTarget, { kind: 'sheet' } | { kind: 'place' }
 const isOurs = (subject: Character | Place, r: RenderState): boolean =>
   !!r.asset?.path && !!r.specHash && r.asset.source !== 'upload' && (subject as Partial<Character>).artSource !== 'artwork';
 
+/** null, never undefined, so the clear reaches the person's screen too (a dropped one makes it read the whole comic again). */
+const CLEAR = null as unknown as undefined;
+
+/** Its picture shows the character or place as the comic has it now. */
+const matches = (doc: ComicDoc, target: PictureTarget, r: RenderState): boolean => specHashFor(doc, target) === r.specHash;
+
+/** A picture of ours that is right for the comic as it is: what a change marks. */
+export const pictureIsCurrent = (doc: ComicDoc, target: RenderTarget): boolean => {
+  if (target.kind !== 'sheet' && target.kind !== 'place') return false;
+  const subject = (target.kind === 'sheet' ? doc.cast : doc.places).find((s) => s.id === target.id);
+  return !!subject && isOurs(subject, subject.sheet) && matches(doc, target, subject.sheet);
+};
+
+/**
+ * Whether a change to this character's looks reaches their picture: the next redraw of their pages draws it first. Not an
+ * extra's (it waits for its own button), nor a picture that stays whatever changes: their own drawing or upload, an older
+ * one they went back to, one from before the stamp.
+ */
+export const changeReachesPicture = (doc: ComicDoc, c: Character): boolean =>
+  c.tier !== 'extra' && c.artSource !== 'artwork' && (c.sheet.status !== 'ready' || pictureIsCurrent(doc, { kind: 'sheet', id: c.id }));
+
 const markOf = (before: ComicDoc, after: ComicDoc, target: PictureTarget, subject: Character | Place): DocOp[] => {
   const r = subject.sheet;
   // Only a picture that was there before the change: one that lands with it is what its own ops say it is.
   if (!isOurs(subject, r) || getRender(before, target)?.asset?.path !== r.asset!.path) return [];
-  const matched = specHashFor(before, target) === r.specHash;
-  const matches = specHashFor(after, target) === r.specHash;
-  if (r.status === 'ready' && matched && !matches) return [{ op: 'render', target, patch: { status: 'stale' } }];
-  if (r.status === 'stale' && !matched && matches) return [{ op: 'render', target, patch: { status: 'ready' } }];
-  // Its new drawing did not work out, and now the old one is right again.
-  if (r.status === 'failed' && !matched && matches) return [{ op: 'render', target, patch: { status: 'ready', error: undefined } }];
+  const was = matches(before, target, r);
+  const is = matches(after, target, r);
+  if (r.status === 'ready' && was && !is) return [{ op: 'render', target, patch: { status: 'stale' } }];
+  // Right again: also when its new drawing did not work out in between.
+  if ((r.status === 'stale' || r.status === 'failed') && !was && is) return [{ op: 'render', target, patch: { status: 'ready', error: CLEAR } }];
   return [];
 };
 
@@ -44,14 +64,17 @@ export const pictureMarks = (before: ComicDoc, after: ComicDoc): DocOp[] =>
         ...after.places.flatMap((p) => markOf(before, after, { kind: 'place', id: p.id }, p))
       ];
 
-/** Pictures drawn since `since` that no longer match: the comic changed while they were being drawn. */
-export const changedWhileDrawing = (doc: ComicDoc, targets: readonly RenderTarget[], since: number): DocOp[] =>
-  targets.flatMap((target): DocOp[] => {
+/**
+ * Pictures of a run that no longer match, because the comic changed while it was drawing: those drawn since `since`, and
+ * those in `kept`, which were current when it started and were put back (a Stop, a drawing that was refused).
+ */
+export const changedWhileDrawing = (doc: ComicDoc, targets: readonly RenderTarget[], since: number, kept: readonly RenderTarget[] = []): DocOp[] =>
+  [...new Set([...targets, ...kept])].flatMap((target): DocOp[] => {
     if (target.kind !== 'sheet' && target.kind !== 'place') return [];
     const subject = (target.kind === 'sheet' ? doc.cast : doc.places).find((s) => s.id === target.id);
     const r = subject?.sheet;
-    if (!subject || !r || r.status !== 'ready' || !isOurs(subject, r) || !(r.asset!.at >= since)) return [];
-    return specHashFor(doc, target) === r.specHash ? [] : [{ op: 'render', target, patch: { status: 'stale' } }];
+    if (!subject || !r || r.status !== 'ready' || !isOurs(subject, r) || !(kept.includes(target) || r.asset!.at >= since)) return [];
+    return matches(doc, target, r) ? [] : [{ op: 'render', target, patch: { status: 'stale' } }];
   });
 
 /** When the drawing under a version was made: an edit or a fit is as old as the picture it was made from. */
@@ -76,11 +99,29 @@ export const wentBackToCover = (doc: ComicDoc): boolean => {
   return versions.some((v) => v.at > mine && !!v.specHash && v.specHash !== render.specHash && canServeToOwner(v));
 };
 
+/** Every order of a short list. */
+const orders = <T>(list: readonly T[]): T[][] => (list.length < 2 ? [[...list]] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
+
+/**
+ * The cover shows what the comic says. Its record lists the people by how often they are on the pages, so moving someone
+ * in or out of a panel can turn that list round while nothing on the cover changed: any order of the same people is the
+ * same cover, and it is never offered again at their cost.
+ */
+const coverMatches = (doc: ComicDoc): boolean => {
+  const { specHash } = doc.cover.render;
+  if (specHash === coverSpecHash(doc)) return true;
+  const people = coverCastOf(doc);
+  // Without pages the list keeps the cast's own order, which is how each order is read here.
+  return people.length > 1 && people.length <= 4 && orders(people).some((cast) => coverSpecHash({ ...doc, pages: [], cast }) === specHash);
+};
+
+/** The cover was drawn from other words, another look or other people than the comic has now, and not by choice. */
+export const coverMoved = (doc: ComicDoc): boolean => !!doc.cover.render.specHash && !coverMatches(doc) && !wentBackToCover(doc);
+
 /** The cover was drawn from an older title, look or character, and the person did not choose it that way. */
 export const coverOutOfDate = (doc: ComicDoc): boolean => {
   const render = doc.cover?.render;
   if (doc.handmade || doc.book?.cover === 'none' || !render?.asset?.path) return false;
   if (render.status !== 'ready' && render.status !== 'stale') return false;
-  if (!render.specHash || render.specHash === specHashFor(doc, { kind: 'cover' })) return render.status === 'stale';
-  return !wentBackToCover(doc);
+  return !render.specHash || coverMatches(doc) ? render.status === 'stale' : coverMoved(doc);
 };

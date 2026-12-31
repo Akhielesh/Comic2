@@ -2407,6 +2407,60 @@ describe('a change reaches its picture', () => {
     expect(session.doc.cast.find((c) => c.id === 'c_arjun')!.sheet.status).toBe('ready');
   });
 
+  it('a coat changed while the pages are being drawn: one price names her picture and every page she is on, and nothing is asked twice', async () => {
+    let change: (() => Promise<unknown>) | null = null;
+    const doc = plannedDoc();
+    doc.planStatus = 'approved';
+    doc.style.chosen = true;
+    const session = newSession(doc);
+    const ctx: TestContext = testContext(session, {
+      images: fakeImages(async (req, i) => {
+        // Page 1 is with the image model when the coat changes: page 2 is drawn after it.
+        if (change && req.prompt.includes('Action 1.1')) {
+          const go = change;
+          change = null;
+          await go();
+        }
+        return { dataUrl: `data:image/png;base64,${Buffer.from(`picture ${i}`).toString('base64')}` };
+      })
+    });
+    ctx.assetsFake.generatedSize = () => ({ w: 1000, h: 1500 });
+    const calls = ctx.imagesFake.calls;
+    change = () => save(ctx, COAT);
+    await runAction(ctx, { type: 'render_pages' }, { confirmed: true });
+    await ctx.settled();
+    const page2 = calls.find((c) => c.prompt.includes('Action 2.1'))!;
+    expect(page2.prompt).toContain('long green coat');
+    expect(page2.references.some((r) => r.label.includes('MAYA'))).toBe(false); // her old picture is never sent beside the new coat
+    expect(maya(session.doc).status).toBe('stale');
+    expect(session.doc.pages.map((p) => isPageStale(session.doc, p))).toEqual([true, true, false]);
+
+    const step = chip(session.doc, 'Redraw the changed pages')!;
+    const quote = estimateSpendAction(session.doc, { type: 'render_pages' }, false);
+    expect(step.usd).toBe(quote.usd);
+    expect(quote.lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 1]]);
+    const n = calls.length;
+    await tap(ctx, step);
+    expect(calls).toHaveLength(n + quote.imageCount);
+    expect(maya(session.doc).status).toBe('ready');
+    expect(session.doc.pages.some((p) => isPageStale(session.doc, p))).toBe(false);
+    expect(chip(session.doc, 'Redraw the changed pages')).toBeUndefined();
+  });
+
+  it('a coat changed while a new take of her picture waits, then Stop: the old picture is back, and it is marked', async () => {
+    const { session } = await drawnBook();
+    const first = maya(session.doc).asset!.path;
+    const ctx = testContext(session, { images: fakeImages(() => rateLimited(60_000)) });
+    const started = await startAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'], force: true }, { confirmed: true, origin: 'user' });
+    await vi.waitFor(() => expect(maya(session.doc).status).toBe('queued'));
+    await save(ctx, COAT);
+    await runAction(ctx, { type: 'cancel' }, { confirmed: false });
+    await started.done;
+    await ctx.settled();
+    expect(maya(session.doc)).toMatchObject({ status: 'stale', asset: { path: first } });
+    expect(estimateSpendAction(session.doc, { type: 'render_pages' }, false).lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 1]]);
+  });
+
   it('a page whose check found something serious gets its own priced chip, and a set-aside note gets none', async () => {
     const { session } = await drawnBook();
     const doc = structuredClone(session.doc);

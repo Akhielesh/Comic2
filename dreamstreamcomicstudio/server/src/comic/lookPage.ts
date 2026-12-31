@@ -1,7 +1,8 @@
 // "Page 1 in 4 looks" on the server (docs/features/comic-studio-v4.md § Choosing a look): the ops a chosen look commits,
 // the comic as it would be in a look (each picture is compiled and hashed against it), whether a look's picture becomes
-// its page, the re-stamp that keeps that page current when the characters' pictures land, and the marks a changed look
-// leaves on the pictures drawn in the old one (markPictures commits them; the rest is pure, and jobs.ts commits).
+// its page, the re-stamp that keeps that page current when the characters' pictures land, the one for a page drawn while a
+// character's picture waited for a new one, and the marks a changed look leaves on the pictures drawn in the old one
+// (markPictures commits them; the rest is pure, and jobs.ts commits).
 
 import {
   findPage,
@@ -12,6 +13,7 @@ import {
   type AssetRef,
   type ComicDoc,
   type ImageModelLock,
+  type RenderState,
   type Resolution,
   type StyleBible,
   type StyleOption
@@ -165,4 +167,21 @@ export const restampKeptPage = (before: ComicDoc, after: ComicDoc, pageId: strin
       patch: { specHash: pageSpecHash(after, now), ...(was.render.parts ? { parts: { ...was.render.parts, ...(sheets ? { sheets } : {}) } } : {}) }
     }
   ];
+};
+
+/**
+ * A page drawn while a character on it was waiting for a new picture (their clothes changed during the run): it was drawn
+ * without one, so its record says so and it reads as changed with the pages from before. "Redraw the changed pages" then
+ * names every page and the picture in one price, instead of a second one once the picture lands. Nothing is drawn.
+ */
+export const drawnWithoutPicture = (doc: ComicDoc, pageId: string): DocOp[] => {
+  const page = findPage(doc, pageId);
+  if (!page || page.render.status !== 'ready' || !page.render.specHash || isPageStale(doc, page)) return [];
+  const onPage = new Set(page.panels.flatMap((p) => p.castIds));
+  const waiting = new Set(doc.cast.filter((c) => onPage.has(c.id) && c.tier !== 'extra' && c.artSource !== 'artwork' && c.sheet.status === 'stale').map((c) => c.id));
+  if (!waiting.size) return [];
+  const as: ComicDoc = { ...doc, cast: doc.cast.map((c) => (waiting.has(c.id) ? { ...c, sheet: { ...c.sheet, asset: undefined } } : c)) };
+  const { sheets } = partsOf(as, page);
+  const patch: Partial<RenderState> = { specHash: pageSpecHash(as, page), ...(page.render.parts ? { parts: { ...page.render.parts, ...(sheets ? { sheets } : {}) } } : {}) };
+  return [{ op: 'render', target: { kind: 'page', id: pageId }, patch }];
 };

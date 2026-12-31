@@ -513,20 +513,28 @@ New clothes are only on the page when the character's own picture shows them: ev
   edit on the board and for a chosen look, in the same save, and `lookPage.ts markPictures` right after a ready look or
   one from the Library. A character or a place whose picture matched the comic before the change, and does not after it, needs a new one. Marking is free and
   draws nothing. The character's page says so before the change: "the next redraw draws their picture first, then their
-  pages. You see one price before anything is drawn."
+  pages. You see one price before anything is drawn." It says that only where it is so (`changeReachesPicture`); for a
+  picture that is never marked (below) it speaks of the pages alone. Until the new one is drawn, the old picture is still
+  the face beside their name in the chat.
 - **The next redraw draws that picture first, then the pages, at one price.** The chip "Redraw the changed pages", the
   board and Approve all read the one quote (`plan.ts quoteRenderPages`), with the character's picture in it, and the run
   draws exactly what it named. A place's picture is not part of a page run: until it is drawn again, its pages describe the
   place in words.
 - **Undo takes the mark off** in the same step, and so does typing the old words back. Nothing is owed.
-- **A change made while the picture is being drawn** counts too: it lands, and is marked at once.
+- **A change made while something is being drawn** counts too. A picture that lands in the old clothes, or is put back by
+  Stop, is marked when the run ends. A page drawn after the change had no right picture to follow, so it reads as changed
+  with the pages from before it (`lookPage.ts drawnWithoutPicture`): the next redraw names the picture and every such page
+  in one price, never a second price once the picture lands.
+- **A new picture that fails once** is still the same renewal when it is tried again: a page kept from "Page 1 in 4 looks"
+  stays current and is not paid for a second time.
 - **An older picture the person chose on purpose is theirs.** The mark is set at the moment of a change and only on a
   picture that matched until then. A version they went back to, an upload, their own artwork and a picture from before
   the studio kept a hash are never marked, so none is ever redrawn at their cost.
 - **The cover** carries no mark. It is read against the comic (`coverOutOfDate`): when it still shows the old clothes, look
   or title, the chip **Draw the cover again** offers it with its price, and the book is not called done until then. The chip
   waits until every page is drawn and current; drawn earlier, it would be paid for twice. An earlier cover the person went
-  back to is theirs as well.
+  back to is theirs as well, and moving people between panels changes no cover: the same people in another order are the
+  same cover. The board, the breakdown and the prices read the same answer (`coverMoved`).
 - **A page whose check noted something serious** has its own chip, **Redraw page N** with its price (or **Compare versions**
   when it has two).
 

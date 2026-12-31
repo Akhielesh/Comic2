@@ -2,9 +2,10 @@
 // picture). The money side is the point: a picture the person chose, drew or uploaded is never marked.
 import { describe, expect, it } from 'vitest';
 import { asset, makeSampleDoc, SAMPLE_NOW } from '../../components/comicstudio/board/__fixtures__/sampleDoc';
-import { coverSpecHash, normalizeDoc, placeSpecHash, sheetSpecHash, type ComicDoc } from './doc';
+import { coverStatus } from './book';
+import { coverCastOf, coverSpecHash, normalizeDoc, placeSpecHash, sheetSpecHash, type ComicDoc } from './doc';
 import { applyOps, type DocOp } from './ops';
-import { changedWhileDrawing, coverOutOfDate, pictureMarks, wentBackToCover } from './pictureFreshness';
+import { changeReachesPicture, changedWhileDrawing, coverOutOfDate, pictureMarks, wentBackToCover } from './pictureFreshness';
 import { coverNeedsDraw, missingSheetsFor } from './plan';
 import { inverseOps } from './undo';
 
@@ -60,7 +61,17 @@ describe('a change marks the pictures it makes wrong', () => {
     const failed = applyOps(change(doc, CLOTHES), [{ op: 'render', target: { kind: 'sheet', id: 'ch_maya' }, patch: { status: 'failed', error: 'It did not work.' } }]);
     const back = change(failed, inverseOps(doc, CLOTHES));
     expect(statusOf(back, 'ch_maya')).toBe('ready');
-    expect(back.cast[0].sheet.error).toBeUndefined();
+    expect(back.cast[0].sheet.error).toBeFalsy();
+  });
+
+  it('the cleared error still says so on the way to the screen, so an Undo never makes it read the whole comic again', () => {
+    const doc = drawn();
+    const marked = change(doc, CLOTHES);
+    const failed = applyOps(marked, [{ op: 'render', target: { kind: 'sheet', id: 'ch_maya' }, patch: { status: 'failed', error: 'It did not work.' } }]);
+    for (const before of [marked, failed]) {
+      const sent = JSON.parse(JSON.stringify(pictureMarks(before, applyOps(before, inverseOps(doc, CLOTHES)))));
+      expect(sent).toEqual([{ op: 'render', target: { kind: 'sheet', id: 'ch_maya' }, patch: { status: 'ready', error: null } }]);
+    }
   });
 
   it('another look marks every character and place, and its Undo clears them', () => {
@@ -122,6 +133,28 @@ describe('what a change never marks', () => {
     expect(changedWhileDrawing(landed, targets, LATER + 1)).toEqual([]); // an older picture brought back is not a new one
     const same = applyOps(landed, inverseOps(doc, CLOTHES));
     expect(changedWhileDrawing(same, targets, LATER - 1)).toEqual([]);
+    // Put back by a Stop: older than the run, and still marked, because it was right when the run began.
+    expect(changedWhileDrawing(landed, [], LATER + 1, targets)).toEqual([{ op: 'render', target: targets[0], patch: { status: 'stale' } }]);
+  });
+
+  it('what the character’s page promises is what happens: the next redraw draws the picture only when a change marks it', () => {
+    const sheet = (patch: Partial<ComicDoc['cast'][number]['sheet']>) => (d: ComicDoc) => void Object.assign(d.cast[0].sheet, patch);
+    const cases: [string, ComicDoc, boolean][] = [
+      ['a picture of ours', drawn(), true],
+      ['none yet', drawn((d) => void (d.cast[0].sheet = { status: 'none', history: [] })), true],
+      ['one that failed', drawn(sheet({ status: 'failed' })), true],
+      ['one already waiting for a new one', change(drawn(), CLOTHES), true],
+      ['their own drawing', drawn((d) => void (d.cast[0].artSource = 'artwork')), false],
+      ['an upload', drawn(sheet({ asset: asset('u/proj/refs/maya.jpg', { source: 'upload' }) })), false],
+      ['one from before the stamp', normalizeDoc(makeSampleDoc()), false],
+      ['an extra’s', drawn((d) => void (d.cast[0].tier = 'extra')), false],
+      ['an older one they went back to', applyOps(drawn(), CLOTHES), false]
+    ];
+    for (const [name, doc, reaches] of cases) {
+      expect(changeReachesPicture(doc, doc.cast[0]), name).toBe(reaches);
+      const after = change(doc, [{ op: 'character', id: 'ch_maya', patch: { look: { summary: 'In a blue raincoat', outfit: 'a blue raincoat' } } }]);
+      expect(missingSheetsFor(after, after.pages.slice(0, 1)).some((c) => c.id === 'ch_maya'), name).toBe(reaches);
+    }
   });
 });
 
@@ -144,11 +177,24 @@ describe('the cover', () => {
     const back = goBack(redrawCover(changed, 'u/proj/cover-v2.png', LATER), 'u/proj/cover-v1.png');
     expect(back.cover.render.asset?.path).toBe('u/proj/cover-v1.png');
     expect([wentBackToCover(back), coverOutOfDate(back), coverNeedsDraw(back)]).toEqual([true, false, false]);
+    expect(coverStatus(back)).toBe('ready'); // the board says the same
     // An edit of that cover is still that cover.
     const edited = applyOps(back, [
       { op: 'render', target: { kind: 'cover' }, patch: { status: 'ready', asset: asset('u/proj/cover-v3.png', { at: LATER + 20 }), specHash: back.cover.render.specHash, parentPath: 'u/proj/cover-v1.png' } }
     ]);
     expect(coverOutOfDate(edited)).toBe(false);
+  });
+
+  it('moving people between panels turns no cover out of date: the same people in another order are the same cover', () => {
+    const doc = drawn((d) => void (d.cast[1].tier = 'lead'));
+    const order = (d: ComicDoc) => coverCastOf(d).map((c) => c.id);
+    const pages = doc.pages.map((p) => ({ ...p, panels: p.panels.map((x) => ({ ...x, castIds: ['ch_arjun'] })) }));
+    const moved: ComicDoc = { ...doc, pages };
+    expect(order(moved)).not.toEqual(order(doc));
+    expect(coverSpecHash(moved)).not.toBe(doc.cover.render.specHash);
+    expect([coverOutOfDate(moved), coverNeedsDraw(moved), coverStatus(moved)]).toEqual([false, false, 'ready']);
+    const after = change(moved, CLOTHES);
+    expect([coverOutOfDate(after), coverNeedsDraw(after), coverStatus(after)]).toEqual([true, true, 'stale']);
   });
 
   it('two takes of the same words are no such choice: the first is out of date like any other after a change', () => {

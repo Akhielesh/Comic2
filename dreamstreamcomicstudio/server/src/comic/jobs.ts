@@ -118,7 +118,7 @@ import {
   type StudioAction
 } from '../../../shared/comic/ops.js';
 import { chosenLookId, isKeptLook, looksWaiting, pageSigOf } from '../../../shared/comic/keptLook.js';
-import { changedWhileDrawing, coverOutOfDate, pictureMarks } from '../../../shared/comic/pictureFreshness.js';
+import { changedWhileDrawing, coverOutOfDate, pictureIsCurrent, pictureMarks } from '../../../shared/comic/pictureFreshness.js';
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck.js';
 import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHealth.js';
 import type { OpsOrigin } from '../../../shared/comic/events.js';
@@ -294,7 +294,7 @@ import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js'
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
 import { pageDoctor } from '../../../shared/comic/ideas/doctor.js';
 import { pageLooksOf } from '../../../shared/comic/pageLooks.js';
-import { keepLookAsPage, lookDoc, lookOps, lookUndo, restampKeptPage } from './lookPage.js';
+import { drawnWithoutPicture, keepLookAsPage, lookDoc, lookOps, lookUndo, restampKeptPage } from './lookPage.js';
 import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
 import { compositionById, homeFamily } from '../../../shared/comic/composition/catalog.js';
 import { measureCells } from './panelize/cells.js';
@@ -3273,7 +3273,7 @@ interface ImageJob {
   /** Compile against the CURRENT doc (so freshly drawn sheets/pages are used). */
   compile: (doc: ComicDoc, opts: CompileOpts) => CompiledImageJob;
   /** Render state before this run touched it (restored on cancel). */
-  prev: { status: RenderState['status']; error?: string; hasAsset: boolean };
+  prev: { status: RenderState['status']; error?: string; hasAsset: boolean; current?: boolean };
   /** Failure keeps the previous status (edits: the existing page is still good). */
   keepStatusOnFailure?: boolean;
   region?: Box;
@@ -3620,7 +3620,8 @@ class RenderRun {
     const kept = job.target.kind === 'sheet' ? before.pages.filter((p) => isKeptLook(before, p)) : [];
     if (!kept.length) return ops;
     const after = applyOps(before, ops);
-    const renewed = job.target.kind === 'sheet' && job.prev.status === 'stale' ? [job.target.id] : [];
+    // The old picture was marked, or its new drawing failed once already: this one is still the same renewal.
+    const renewed = job.target.kind === 'sheet' && (job.prev.status === 'stale' || (job.prev.status === 'failed' && !job.prev.current)) ? [job.target.id] : [];
     return [...ops, ...kept.flatMap((p) => restampKeptPage(before, after, p.id, renewed))];
   }
 
@@ -3876,7 +3877,8 @@ class RenderRun {
 
   private prevOf(target: RenderTarget): ImageJob['prev'] {
     const r = getRender(this.session.doc, target);
-    return { status: r?.status || 'none', ...(r?.error ? { error: r.error } : {}), hasAsset: !!r?.asset?.path };
+    // `current`: a character's or place's picture that was right for the comic when the job was made (pictureFreshness.ts).
+    return { status: r?.status || 'none', ...(r?.error ? { error: r.error } : {}), hasAsset: !!r?.asset?.path, ...(pictureIsCurrent(this.session.doc, target) ? { current: true } : {}) };
   }
 
   /** A look as a small sample of the story: one picture, never a page. */
@@ -4537,8 +4539,13 @@ class RenderRun {
   private async finishProgress(jobs: ImageJob[]) {
     // Clothes or a look changed while a character's picture was being drawn: it landed in the old ones, so it needs a new
     // one, and the prices below already have it in.
-    const changed = changedWhileDrawing(this.session.doc, this.results.filter((r) => r.ok && !r.blocked).map((r) => r.job.target), this.started);
+    const landed = this.results.filter((r) => r.ok && !r.blocked);
+    const putBack = this.results.filter((r) => !(r.ok && !r.blocked) && r.job.prev.current);
+    const changed = changedWhileDrawing(this.session.doc, landed.map((r) => r.job.target), this.started, putBack.map((r) => r.job.target));
     if (changed.length) this.commit(changed);
+    // The pages of this run drawn after that change had no right picture to follow: they go with it, at the one price.
+    const without = landed.flatMap((r) => (r.job.kind === 'page' && r.job.target.kind === 'page' && !r.reuse ? drawnWithoutPicture(this.session.doc, r.job.target.id) : []));
+    if (without.length) this.commit(without);
     if (!this.progressCard) return;
     const ok = this.results.filter((r) => r.ok);
     const failed = this.results.filter((r) => !r.ok && !r.skipped);

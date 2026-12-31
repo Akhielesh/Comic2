@@ -6,11 +6,12 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import { sheetSpecHash } from '../../../shared/comic/doc';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { formatUsd } from '../../../shared/comic/models';
 import type { ReaderRequest } from '../types';
 import { CastTab } from './CastTab';
-import { castDetailPatch } from './SubjectPage';
+import { castDetailPatch, changeNote } from './SubjectPage';
 import { openSubject } from './openSubject';
 import { ReaderTab, liveShareUrl } from './ReaderTab';
 import { StoryTab, languageChipText } from './StoryTab';
@@ -306,6 +307,24 @@ describe('CastTab', () => {
     expect(likeness).toHaveValue('auto');
     fireEvent.change(likeness, { target: { value: 'sheet_only' } });
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'character', id: 'ch_maya', patch: { likeness: 'sheet_only' } }]);
+  });
+
+  it('says what a change to their looks does, and promises a new picture only where the next redraw draws one', () => {
+    const doc = makeSampleDoc();
+    const current = { ...doc, cast: doc.cast.map((c) => ({ ...c, sheet: { ...c.sheet, specHash: sheetSpecHash(doc, c) } })) };
+    const maya = current.cast.find((c) => c.id === 'ch_maya')!;
+    const both = /the next redraw draws their picture first, then their pages/;
+    const pagesOnly = 'Change how they look, and their pages need drawing again. Nothing is drawn until you ask.';
+    expect(changeNote(current, maya)).toMatch(both);
+    const uploaded = { ...maya, sheet: { ...maya.sheet, asset: asset('u/p/refs/maya.jpg', { source: 'upload' }) } };
+    const goneBack = { ...maya, sheet: { ...maya.sheet, specHash: 'another' } };
+    const oldBook = { ...maya, sheet: { ...maya.sheet, specHash: undefined } };
+    for (const c of [uploaded, goneBack, oldBook, { ...maya, artSource: 'artwork' as const }, { ...maya, tier: 'extra' as const }]) {
+      expect(changeNote({ ...current, cast: current.cast.map((x) => (x.id === c.id ? c : x)) }, c)).toBe(pagesOnly);
+    }
+    // On the page itself: no price in the sentence, whoever is looking.
+    render(<CastTab studio={makeStudio(current)} doc={current} />);
+    expect(within(openCharacter('Maya')).getByText(both)).not.toHaveTextContent(/[$¢]/);
   });
 
   it('castDetailPatch: same value sends nothing, defaults clear, out-of-range values are refused', () => {
