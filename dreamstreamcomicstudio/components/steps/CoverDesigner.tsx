@@ -3,6 +3,7 @@ import { Wand2, UploadCloud, RefreshCw, Image as ImageIcon, Sparkles, Check } fr
 import { ComicAgentSettings, ComicState } from '../../types';
 import { generateImage } from '../../services/imageService';
 import { saveImage, getImageUrl } from '../../services/db';
+import { photoDataUrl, photoProblem } from '../../services/photoPrivacy';
 import { Button } from '../ds/Button';
 import { Field, FIELD_LABEL } from '../ds/Field';
 import { Input, Textarea } from '../ds/Input';
@@ -54,15 +55,6 @@ type CoverCandidate = {
   conceptBrief: string;
 };
 
-const fileToBase64 = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = error => reject(error);
-  });
-};
-
 // When the concept call fails (offline text model etc.), covers still generate from
 // three contrasting archetypes — the template library doubles as the safety net.
 const FALLBACK_TEMPLATE_IDS = ['hero-splash', 'cinematic-montage', 'retro-pulp'];
@@ -107,10 +99,15 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ state, projectId, 
 
   const handleUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const base64 = await fileToBase64(files[0]);
-    const imageId = await saveImage(base64);
-    const imageUrl = (await getImageUrl(imageId)) || base64;
-    onUpdate({ coverTemplateImageId: imageId, coverTemplateImageUrl: imageUrl });
+    setError(null);
+    try {
+      const base64 = await photoDataUrl(files[0]);
+      const imageId = await saveImage(base64);
+      const imageUrl = (await getImageUrl(imageId)) || base64;
+      onUpdate({ coverTemplateImageId: imageId, coverTemplateImageUrl: imageUrl });
+    } catch (e) {
+      setError(photoProblem(e));
+    }
   };
 
   const selectCoverCandidate = useCallback((candidate: CoverCandidate) => {

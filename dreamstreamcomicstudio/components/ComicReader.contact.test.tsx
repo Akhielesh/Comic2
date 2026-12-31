@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComicPanel, Project } from '../types';
 import { ComicReader } from './ComicReader';
 import { resetBackStack } from './comicstudio/mobile/backStack';
+import { SUPPORT_EMAIL } from './legal/contacts';
 
 // The phone reader's Info sheet carries the site footer's links; its Contact link writes to the owner's domain.
 
@@ -72,13 +73,13 @@ afterEach(() => {
 });
 
 describe('phone reader Info sheet', () => {
-  it('Contact writes to contact@dreamstreamstudio.ai', () => {
+  it('Contact writes to the one support address', () => {
     setPhone();
     render(<ComicReader project={project} onClose={vi.fn()} onUpdateProject={vi.fn()} onNavigate={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} onOpenFaq={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'More reader options' }));
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Info/ }));
     const sheet = screen.getByRole('dialog', { name: 'Comic Info' });
-    expect(within(sheet).getByRole('link', { name: 'Contact' })).toHaveAttribute('href', 'mailto:contact@dreamstreamstudio.ai');
+    expect(within(sheet).getByRole('link', { name: 'Contact' })).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
   });
 
   it('says how a classic comic is read, the way Project info does: never "Not public yet" or "Published"', () => {

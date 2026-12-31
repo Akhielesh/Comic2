@@ -24,6 +24,7 @@ import {
   LAYOUT_PRESETS
 } from '../../services/pageStudio';
 import { ApiError } from '../../services/apiClient';
+import { photoDataUrl } from '../../services/photoPrivacy';
 import { buttonClasses } from '../ds/Button';
 import {
   CHIP,
@@ -81,14 +82,6 @@ const STAGES: { id: Stage; label: string }[] = [
   { id: 'generate', label: 'Generate' },
   { id: 'edit', label: 'Edit' }
 ];
-
-const fileToDataUrl = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
 
 const errMessage = (e: unknown) =>
   e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Something went wrong.';
@@ -149,7 +142,7 @@ export const PageStudio: React.FC<PageStudioProps> = ({ project, onUpdate, onBac
     if (!file) return;
     setError(null);
     try {
-      const dataUrl = await fileToDataUrl(file);
+      const dataUrl = await photoDataUrl(file);
       patchStyle({ source: 'image', referenceDataUrl: dataUrl, confirmed: false, brief: undefined, tags: [] });
     } catch (e) {
       setError(errMessage(e));
@@ -205,7 +198,7 @@ export const PageStudio: React.FC<PageStudioProps> = ({ project, onUpdate, onBac
     if (!file) return;
     setError(null);
     try {
-      const dataUrl = await fileToDataUrl(file);
+      const dataUrl = await photoDataUrl(file);
       patchLayout({ source: 'reference', referenceDataUrl: dataUrl, brief: undefined });
     } catch (e) {
       setError(errMessage(e));
