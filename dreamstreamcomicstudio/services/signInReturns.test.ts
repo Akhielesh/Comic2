@@ -52,25 +52,28 @@ describe('watchSignIns', () => {
     });
   });
 
-  it('takes the answer out of the address before anything is loaded, and keeps it when the app is set up twice', () => {
+  it('takes the answer out of the address before anything is loaded, and keeps it when the app is set up twice', async () => {
     window.history.replaceState(null, '', `/?view=chat#connector_grant=${GRANT}`);
     stop = watchSignIns(ORIGINS, finish, say);
     expect(window.location.hash).toBe('');
     stop();
     stop = watchSignIns(ORIGINS, finish, say);
     expect(broughtBack()).toEqual({ grant: GRANT });
+    await vi.dynamicImportSettled();
   });
 
   /** The page loads itself again: everything it held in memory is gone. */
   const reload = () => (vi.resetModules(), import('./signInReturns'));
   /** This tab went to GitHub itself and came back with the answer, but the code did not come before the page loaded itself again. */
   const backTooEarly = async () => {
-    vi.doMock('./connectorSignIn', () => new Promise(() => undefined));
+    const asked = vi.fn();
+    vi.doMock('./connectorSignIn', () => (asked(), new Promise(() => undefined)));
     keepSecret({ secret: newSignInSecret(), provider: 'github', at: Date.now(), whole: true });
     window.history.replaceState(null, '', `/?view=chat#connector_grant=${GRANT}`);
     const before = await reload();
     before.watchSignIns(ORIGINS, finish, say);
     expect(window.location.hash).toBe('');
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled()); // the old page has the stand-in, so it can go
     vi.doUnmock('./connectorSignIn');
     return reload();
   };
