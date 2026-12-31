@@ -3,7 +3,7 @@
 // Kids-friendly filter, a withdrawn comic and today's own catalogue do to the page.
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormFactorProvider, formFactorFor } from './comicstudio/mobile/useFormFactor';
 import { forgetBootEntry, noteBootEntry } from '../services/bootEntry';
@@ -45,6 +45,12 @@ const bootOn = (topic: unknown) => {
   window.history.replaceState({ idx: 0 }, '');
 };
 const covers = (region: HTMLElement) => Array.from(region.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+
+// The two panels the page brings in when they are opened: compiled before the first test, so a test's wait is for the
+// page and never for a busy machine's compiler.
+beforeAll(async () => {
+  await Promise.all([import('./comicstudio/style/UseLookSheet'), import('./comicstudio/library/LibraryArrange')]);
+}, 60_000);
 
 beforeEach(() => {
   viewer.id = null;
