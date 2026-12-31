@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-31, with the Library as a film service (the web app comes first now; the iPhone app waits).
+Last updated: 2026-12-31, with the comic chat's second round (the web app comes first now; the iPhone app waits).
 
 ## How work ships
 
@@ -68,8 +68,23 @@ Last updated: 2026-12-31, with the Library as a film service (the web app comes 
 | #374 | Delete my account: a request, thirty days to change one's mind, then the account and its comics are gone (`server/sql/account_deletion.sql`, applied on 2026-12-30). |
 | #380 | The comic chat knows what a book is, and says one thing at a time (below). |
 | #383 | The Library as a film service that a person can arrange (below). |
+| #386 | The comic chat answers what is asked, and every finished page says its next step (below). |
 
-## In this release (#383, the Library)
+## In this release (#386, the comic chat again)
+
+- **"Review my comic"** answers in the chat at once and free, from the checks made when each page was drawn: one card, page
+  by page, with a small picture, the fault in plain words and one button. A complaint ("page 3 looks wrong") brings the
+  same card and never starts a paid drawing without Approve.
+- **Every drawn page shows its own next step** under its picture, and a tap opens the reader at that page.
+- **A change reaches its picture.** New clothes, a new look or new colours mark the pictures that show the old ones, so
+  the next redraw draws them first and its price has them in. An upload, or an older picture the person went back to, is
+  left alone.
+- **A book that stopped has one card** for what is left. It waits while a picture is being drawn beside it, and keeps what
+  failed. Pages and covers wait for the pictures of their own people, so nothing is painted twice.
+- **Covers come back whole:** with their title setting, their description and the person's choice.
+- **A page checked again** says what was found, and is never told as clean while a note stands.
+
+## Shipped in #383 (the Library)
 
 - **A page of sections.** A featured comic of the day, Continue reading, For you, Coming soon, Series and collections, New
   comics, Studio Originals, Kids-friendly, Browse by style, All comics and Studio samples. A section shows only when it has
@@ -224,15 +239,9 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **In the chat, the round after #380** (built and joined; in checks):
-  - **"Review my comic"** answers in the chat at once and free, from the checks made when each page was drawn: one card, page
-    by page, with a small picture, the fault in plain words and one button. A complaint ("page 3 looks wrong") brings the
-    same card and never starts a paid drawing without Approve.
-  - **Every drawn page shows its own next step** under its picture, and a tap opens the reader at that page.
-  - **A change reaches its picture:** new clothes, a new look or new colours mark the pictures that show the old ones, so
-    the next redraw draws them first and its price has them in. An upload, or an older picture the person went back to, is
-    left alone.
-- **Later in the chat:** panel motion.
+- **Privacy** (built; in checks): photos leave the device without their hidden data in the older editors and as a profile
+  picture too, one support address everywhere, and a privacy page that says who receives what.
+- **Later in the chat:** panel motion, and a chat that knows the whole book.
 
 **Waiting:** the native iPhone and iPad app (#373 and the wave after it) is paused while the web app comes first. What it
 reads from the server keeps working: no summary key, card type or endpoint it uses changes meanwhile.
