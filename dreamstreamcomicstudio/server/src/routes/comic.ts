@@ -74,6 +74,7 @@ import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
 import { offerOpen } from '../../../shared/comic/workPlan.js';
 import { answerWithBook, refreshOfferedBook } from '../comic/workPlan.js';
+import { asksForReview } from '../../../shared/comic/reviewAsk.js';
 import { answerWithReview } from '../comic/review.js';
 import { bookChangeAbout, logPickedChange, pickedWhileBookOffered } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
@@ -95,7 +96,7 @@ import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { actionMovesOn } from '../../../shared/comic/questions.js';
 import { askedNow, closeAsked } from '../comic/actions/questions.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, refreshPlanCard, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, priceBookWithin, refreshPlanCard, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -2256,9 +2257,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     }
 
     // "Review my comic", "any problems with my comic?": the studio's own checks are the answer, free and at once, also with
-    // a page open beside the chat, a drawing running or an approval waiting (nothing but the two messages is added).
-    if (!resuming && !simpleAsk && !prepared.answer && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
-      if (answerWithReview(ctx, text)) {
+    // a page open beside the chat, a drawing running or an approval waiting (nothing but the two messages is added). Its fix
+    // says its price; only the tap on it spends.
+    if (!resuming && !simpleAsk && !prepared.answer && !attachments.length && screened.decision === 'allow' && !screened.note && text && asksForReview(text)) {
+      if (answerWithReview(ctx, text, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) })) {
         logger.info('comic_intent_routed', { requestId: req.requestId, projectId: ctx.projectId, kind: 'review' });
         return;
       }

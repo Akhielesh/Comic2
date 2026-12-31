@@ -6,14 +6,17 @@
 //                     card comes with the reply, and the Director hears what the checks noted.
 //
 // The card's lines, page numbers and buttons come from the stored checks (shared/comic/bookReview.ts), never from the
-// model, and the card keeps note keys only. Nothing here spends or starts a drawing.
+// model, and the card keeps note keys only. Nothing here spends or starts a drawing: the step under it names its price
+// (closingSteps.ts), and only a tap on that starts it.
 
 import { newId, type ComicDoc, type NextStep } from '../../../shared/comic/doc.js';
 import { bookReview, cardLines, linesAbout, reviewablePages, type BookReview, type ReviewLine } from '../../../shared/comic/bookReview.js';
 import { COVER_REF, REVIEW_CARD_LIMITS, type ReviewCard } from '../../../shared/comic/review/card.js';
 import { asksForReview, bookComplaint, lookCloserText } from '../../../shared/comic/reviewAsk.js';
 import { namedPages, namesCover } from '../../../shared/comic/lookGate.js';
+import type { PriceBook } from '../../../shared/comic/modelLock.js';
 import { plainCopy } from '../../../shared/comic/voice.js';
+import { closingSteps } from './closingSteps.js';
 import { joinList } from './replies.js';
 import { voiceFor } from './voice.js';
 import type { StudioContext } from './types.js';
@@ -58,18 +61,20 @@ const lookStep = (doc: ComicDoc, r: BookReview): NextStep[] => {
 };
 
 /**
- * The free answer to a message that asks for the review: the studio's sentence and its card. False when the message is
+ * The free answer to a message that asks for the review: the studio's sentence, its card, and under the card the one fix
+ * that comes first with its price (`money`: who pays, and today's prices), then reading. False when the message is
  * something else, or no page is drawn yet (the Director answers, from the plan). Two messages are all it adds, so an open
  * approval, a plan of work and a drawing that runs stay exactly as they are.
  */
-export function answerWithReview(ctx: StudioContext, text: string): boolean {
+export function answerWithReview(ctx: StudioContext, text: string, money: { byok: boolean; prices?: PriceBook }): boolean {
   if (!asksForReview(text)) return false;
   const doc = ctx.session.doc;
   if (!reviewablePages(doc).length) return false;
   const review = bookReview(doc);
   const at = Date.now();
   const card: ReviewCard | null = review.lines.length ? { type: 'review', id: newId('card'), lines: cardLines(review.lines) } : null;
-  const steps = card ? [] : lookStep(doc, review);
+  const voice = voiceFor(ctx, doc);
+  const steps = card ? closingSteps({ after: doc, shown: doc, cards: [card], voice, ...money }) : lookStep(doc, review);
   ctx.session.commit([
     { op: 'message', msg: { id: newId('msg'), role: 'user', text, at } },
     {
@@ -77,7 +82,7 @@ export function answerWithReview(ctx: StudioContext, text: string): boolean {
       msg: {
         id: newId('msg'),
         role: 'assistant',
-        text: plainCopy(reviewText(review), voiceFor(ctx, doc)),
+        text: plainCopy(reviewText(review), voice),
         at: at + 1,
         ...(card ? { cards: [card] } : {}),
         ...(steps.length ? { nextSteps: steps } : {})
@@ -110,8 +115,9 @@ export function complaintOf(doc: ComicDoc, text: string, focusPageId?: string): 
   const about = drawn.filter((p) => ns.includes(p.n)).map((p) => p.id);
   if (cover && coverDrawn(doc)) about.push(COVER_REF);
   if ((ns.length || cover) && !about.length) return null;
-  // Nothing named, and a page is open beside the chat: "this is wrong" is about that page.
-  if (!about.length && focusPageId && drawn.some((p) => p.id === focusPageId) && !asksForReview(text)) about.push(focusPageId);
+  // Nothing named: "this is wrong" is about the page open beside the chat, or the only picture there is.
+  const inSight = drawn.find((p) => p.id === focusPageId) ?? (drawn.length === 1 && !coverDrawn(doc) ? drawn[0] : undefined);
+  if (!about.length && inSight && !asksForReview(text)) about.push(inSight.id);
   return { about: about.slice(0, REVIEW_CARD_LIMITS.about) };
 }
 

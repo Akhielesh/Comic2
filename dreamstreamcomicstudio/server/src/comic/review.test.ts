@@ -3,9 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashString, newId, normalizeDoc, pageSpecHash, type Card, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
 import { bookReview, linesOnCard } from '../../../shared/comic/bookReview.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
+import type { SpendAction } from '../../../shared/comic/ops.js';
 import type { ReviewCard } from '../../../shared/comic/review/card.js';
 import { conversationForDirector, runDirectorTurn } from './director.js';
 import { sixPageDrawnDoc } from './golden/fixtures.js';
+import { estimateSpendAction } from './jobs.js';
+import { registryPriceBook } from './models/index.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type ScriptStep } from './orchestrator.fakes.js';
 import { answerWithReview, complaintLine, complaintNote, complaintOf, reviewText } from './review.js';
 
@@ -15,6 +18,8 @@ beforeEach(() => {
 });
 
 const AT = 1_700_000_000_000;
+const PRICES = registryPriceBook();
+const MONEY = { byok: false, prices: PRICES };
 const ASKS = ['Review my comic', 'any problems with my comic?', "what's wrong with my comic?"];
 
 type Finding = { id: string; panel: number; severity: 'minor' | 'major'; note: string; dismissed?: boolean };
@@ -34,7 +39,7 @@ describe('the free answer', () => {
   it.each(ASKS)('%s: the card, no model call, no spend', async (text) => {
     const session = newSession(finished({ 2: [lantern], 5: [flat] }));
     const ctx = testContext(session, { llm: scriptedLlm({ director: [new Error('no model here')] }) });
-    expect(answerWithReview(ctx, text)).toBe(true);
+    expect(answerWithReview(ctx, text, MONEY)).toBe(true);
     await ctx.settled();
     const [user, reply] = session.doc.conversation.slice(-2);
     expect(user).toMatchObject({ role: 'user', text });
@@ -51,7 +56,7 @@ describe('the free answer', () => {
   it('the number in the words is the number of lines on the card, also for one', () => {
     for (const notes of [{ 2: [lantern] }, { 1: [lantern], 2: [lantern], 3: [lantern, flat] }]) {
       const session = newSession(finished(notes));
-      answerWithReview(testContext(session), 'Review my comic');
+      answerWithReview(testContext(session), 'Review my comic', MONEY);
       const reply = session.doc.conversation.at(-1)!;
       const said = Number(/(\d+) things? to look at/.exec(reply.text)?.[1]);
       expect(said).toBe(reviewOf(reply.cards)!.lines.length);
@@ -67,7 +72,7 @@ describe('the free answer', () => {
     // As the person gets it.
     const session = newSession(doc);
     const lines = bookReview(session.doc).lines.length;
-    answerWithReview(testContext(session), 'Review my comic');
+    answerWithReview(testContext(session), 'Review my comic', MONEY);
     const reply = session.doc.conversation.at(-1)!;
     expect(lines).toBe(0);
     expect(reply.text).toBe(reviewText(quiet));
@@ -88,7 +93,7 @@ describe('the free answer', () => {
   it('what was set aside was found: never "nothing to fix" over it', () => {
     const say = (notes: Record<number, Finding[]>) => {
       const session = newSession(finished(notes));
-      answerWithReview(testContext(session), 'Review my comic');
+      answerWithReview(testContext(session), 'Review my comic', MONEY);
       return session.doc.conversation.at(-1)!.text;
     };
     const off = { ...lantern, dismissed: true };
@@ -102,20 +107,20 @@ describe('the free answer', () => {
     for (const p of doc.pages) p.render = { ...p.render, qc: undefined } as Page['render'];
     doc.pages[1].panels[0].action = 'They walk away over the wet roof';
     const session = newSession(doc);
-    answerWithReview(testContext(session), 'Review my comic');
+    answerWithReview(testContext(session), 'Review my comic', MONEY);
     expect(session.doc.conversation.at(-1)!.text).toBe("I went through your 6 pages. 1 thing to look at. None of these pages has a check of its own, so I can't speak for the drawings.");
   });
 
   it('no page drawn yet: the Director answers', () => {
     const session = newSession(plannedDoc());
     const before = session.doc;
-    for (const text of ASKS) expect(answerWithReview(testContext(session), text)).toBe(false);
+    for (const text of ASKS) expect(answerWithReview(testContext(session), text, MONEY)).toBe(false);
     expect(session.doc).toBe(before);
   });
 
   it('anything else is not its to answer', () => {
     const session = newSession(finished());
-    for (const text of ['the faces look weird', 'review page 3', 'draw page 3', 'What would you change?']) expect(answerWithReview(testContext(session), text)).toBe(false);
+    for (const text of ['the faces look weird', 'review page 3', 'draw page 3', 'What would you change?']) expect(answerWithReview(testContext(session), text, MONEY)).toBe(false);
   });
 
   it('an open approval and a page that is drawing stay exactly as they are', () => {
@@ -124,7 +129,7 @@ describe('the free answer', () => {
     doc.pages[5].render = { status: 'rendering' } as Page['render'];
     const session = newSession(doc);
     const gate = structuredClone(session.doc.gate);
-    expect(answerWithReview(testContext(session), 'Review my comic')).toBe(true);
+    expect(answerWithReview(testContext(session), 'Review my comic', MONEY)).toBe(true);
     expect(session.doc.gate).toEqual(gate);
     expect(session.doc.pages[5].render.status).toBe('rendering');
     expect(session.doc.conversation.at(-1)!.text).toMatch(/^I went through the 5 pages drawn so far\. /);
@@ -133,8 +138,62 @@ describe('the free answer', () => {
   it('a young person reads everyday words, and nobody reads a price', () => {
     const doc = finished({ 2: [lantern] });
     const session = newSession({ ...doc, settings: { ...doc.settings, voice: 'young' } } as unknown as ComicDoc);
-    answerWithReview(testContext(session), 'Review my comic');
+    answerWithReview(testContext(session), 'Review my comic', MONEY);
     expect(session.doc.conversation.at(-1)!.text).not.toMatch(/panel|render|\$/i);
+  });
+});
+
+describe('the step under the card', () => {
+  const ask = (doc: ComicDoc, byok = false) => {
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    expect(answerWithReview(ctx, 'Review my comic', { ...MONEY, byok })).toBe(true);
+    // Reading the answer starts nothing and costs nothing; the figure on the chip is what its tap bills.
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(session.doc.gate).toBeFalsy();
+    const reply = session.doc.conversation.at(-1)!;
+    for (const s of reply.nextSteps ?? []) {
+      if (s.action) expect(s.usd, s.label).toBe(estimateSpendAction(session.doc, s.action as SpendAction, byok, PRICES).usd);
+    }
+    return reply;
+  };
+  const names = (doc: ComicDoc, byok?: boolean) => (ask(doc, byok).nextSteps ?? []).map((s) => s.label);
+  const changePage = (doc: ComicDoc, n: number) => {
+    doc.pages[n - 1].panels[0].action = 'They walk away over the wet roof';
+    return doc;
+  };
+
+  it.each([false, true])('pages changed: Redraw the changed pages with its price, then Read it (own key: %s)', (byok) => {
+    const doc = changePage(changePage(finished({ 5: [lantern] }), 2), 3);
+    const { nextSteps } = ask(doc, byok);
+    expect(nextSteps).toMatchObject([
+      { label: 'Redraw the changed pages', action: { type: 'render_pages', quotedUsd: nextSteps![0].usd } },
+      { label: 'Read it', client: { type: 'open_reader' } }
+    ]);
+    expect(nextSteps![0].usd).toBeGreaterThan(0);
+  });
+
+  it('faults only: the most serious page, not the first one', () => {
+    expect(names(finished({ 2: [flat], 5: [lantern] }))).toEqual(['Redraw page 5', 'Read it']);
+    expect(names(finished({ 3: [flat] }))).toEqual(['Redraw page 3', 'Read it']);
+  });
+
+  it('a note that was set aside is never what the price is for', () => {
+    expect(names(finished({ 2: [{ ...lantern, dismissed: true }], 5: [flat] }))).toEqual(['Redraw page 5', 'Read it']);
+  });
+
+  it('nothing noted: no price, only the free look at one page', () => {
+    expect(names(finished())).toEqual(['Look closer at page 1']);
+  });
+
+  it('while a drawing runs, or a book waits for its Approve: no price', () => {
+    const drawing = changePage(finished({ 2: [lantern] }), 3);
+    drawing.pages[5].render = { ...drawing.pages[5].render, status: 'rendering' };
+    expect(names(drawing)).toEqual([]);
+    const offered = finished({ 2: [lantern] });
+    offered.pages[5].render = { ...offered.pages[5].render, status: 'pending', asset: undefined } as unknown as Page['render'];
+    offered.workPlan = { id: 'wp1', kind: 'book', status: 'proposed', createdAt: AT, steps: [{ id: 's1', kind: 'pages', status: 'todo', count: 1, usd: 0.1 }] } as unknown as ComicDoc['workPlan'];
+    expect(names(offered)).toEqual(['See your book']);
   });
 });
 
@@ -176,6 +235,36 @@ describe('a complaint', () => {
     expect(reviewOf(three.reply.cards)).toMatchObject({ about: [page(3)], lines: [] });
     const open = await turn(finished({ 2: [lantern] }), 'this is not right', [{ text: 'I hear you.' }], DEFAULT_CAPS, { pageId: page(4) });
     expect(reviewOf(open.reply.cards)).toMatchObject({ about: [page(4)], lines: [] });
+  });
+
+  it('ends on the fix with its price: the page it names, checked or not, and nothing is drawn or asked by the words', async () => {
+    const doc = finished({ 2: [lantern] });
+    for (const [text, n] of [['page 4 looks wrong', 4], ['page 2 is all wrong', 2]] as const) {
+      const { reply, ctx, session } = await turn(structuredClone(doc), text, [{ text: 'It looks off to you.' }]);
+      const page = session.doc.pages.find((p) => p.n === n)!;
+      const action: SpendAction = { type: 'render_pages', pageIds: [page.id], force: true };
+      const { usd } = estimateSpendAction(session.doc, action, false, PRICES);
+      expect(reply.nextSteps).toEqual([{ label: `Redraw page ${n}`, action: { ...action, quotedUsd: usd }, usd }, { label: 'Read it', client: { type: 'open_reader' } }]);
+      expect(ctx.imagesFake.calls).toHaveLength(0);
+      expect(session.doc.gate).toBeFalsy();
+    }
+    const cover = await turn(structuredClone(doc), 'the cover looks wrong', [{ text: 'The cover looks off to you.' }]);
+    expect(cover.reply.nextSteps?.map((s) => s.label)).toEqual(['Make another cover', 'Read it']);
+  });
+
+  it('about the whole comic: the page its checks found, never Share it', async () => {
+    const { reply } = await turn(finished({ 2: [lantern] }), 'the faces look weird', [{ text: 'The faces look off to you.' }]);
+    expect(reply.nextSteps?.map((s) => s.label)).toEqual(['Redraw page 2', 'Read it']);
+    const quiet = await turn(finished(), 'the faces look weird', [{ text: 'The faces look off to you.' }]);
+    expect(quiet.reply.nextSteps?.map((s) => s.label)).toEqual(['Read it']);
+  });
+
+  it('nothing named and one picture there: that page', () => {
+    const doc = finished();
+    doc.cover.render = { ...doc.cover.render, status: 'pending', asset: undefined } as unknown as Page['render'];
+    for (const p of doc.pages.slice(1)) p.render = { ...p.render, status: 'pending', asset: undefined } as unknown as Page['render'];
+    expect(complaintOf(doc, 'this looks wrong')).toEqual({ about: [doc.pages[0].id] });
+    expect(complaintOf(finished(), 'this looks wrong')).toEqual({ about: [] });
   });
 
   it('a clear order to draw is not a complaint to talk about; nor is a comic with nothing drawn', async () => {
