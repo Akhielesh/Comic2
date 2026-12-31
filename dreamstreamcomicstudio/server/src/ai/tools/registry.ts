@@ -48,7 +48,7 @@ import { convertDataTool } from './convertData.js';
 import { analyzeDataTool } from './analyzeData.js';
 import { transformDataTool } from './transformData.js';
 import { convertImageTool } from './convertImage.js';
-import { makeRunPythonTool, runPythonTool } from './runPython.js';
+import { runPythonTool } from './runPython.js';
 import { PLATFORM_CHAT_TOOL_NAMES, buildPlatformChatTool, isPlatformChatToolName } from './platformTools.js';
 import { buildComicStatusTool, startComicIdeaTool } from './comicLink.js';
 
@@ -1305,11 +1305,8 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
       tools.push(makePlanTripTool(ctx));
       continue;
     }
-    if (name === 'run_python') {
-      // Built per-request so the current turn's attachments (on ctx) reach the sandbox.
-      tools.push(makeRunPythonTool(ctx));
-      continue;
-    }
+    // Paused while Python moves to a process of its own. Every caller gets its tools here, so nothing can run a script.
+    if (name === 'run_python') continue;
     if (isPlatformChatToolName(name)) {
       // Built per-request from the server-only platform answer on ctx; absent when the request is not enabled.
       const platformTool = buildPlatformChatTool(name, ctx);
