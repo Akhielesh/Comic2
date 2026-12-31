@@ -1811,7 +1811,8 @@ export type ClientAction =
   // tableRead (TR-1): open the Read tab's Table read sheet (the cast, the cost and Approve); the Director's chip sends it.
   // premiereAgain (a Studio path's premiere on a comic that premiered before): "Your comic is ready" once more (the Read
   // tab's Replay premiere, nothing written). Only the studio's own path sends it (never the server).
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean; premiereAgain?: boolean; tableRead?: boolean }
+  // pageId: open at this page ("Read from here"); a client that does not know it opens where the person left off.
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean; premiereAgain?: boolean; tableRead?: boolean; pageId?: string }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */

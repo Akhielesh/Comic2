@@ -27,7 +27,7 @@ import { unitPrice } from '../../../shared/comic/plan.js';
 import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
-import { chipPolicy, isBlockingCard, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js';
+import { isBlockingCard, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js';
 import { askedIdeasNote, asksForIdeas, ideasNow, ideasTurnCard, planIdeasNote, takeIdeaByName } from './ideas.js';
 import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noticed } from '../../../shared/comic/noticed.js';
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
@@ -40,7 +40,8 @@ import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style
 import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
-import { billedLlm, newTextSpendTracker, nextStepsFor, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, writingCostLine, type TextSpendTracker } from './jobs.js';
+import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, writingCostLine, type TextSpendTracker } from './jobs.js';
+import { closingSteps } from './closingSteps.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
 import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import { measureAfter } from './style/measure.js';
@@ -1630,10 +1631,8 @@ async function directorTurnBody(
     noteAt = replySteps.findIndex((s) => outageLabels.has(s.label) || s.client?.type === 'open_model_picker') + 1;
   }
   const nextSteps = [...replySteps.slice(0, noteAt), ...unreadReply.steps, ...replySteps.slice(noteAt)].slice(0, DOC_LIMITS.nextSteps);
-  // The comic's own next steps, when the turn brought none of its own: whole steps with their price on them, never bare
-  // words that turn out to spend ("Redraw the changed pages"). None while the reply asks something open (an unanswered
-  // question, an open approval…), and never more than this voice shows (shared/comic/chipPolicy.ts).
-  const comicSteps = cancelled || failure ? [] : chipPolicy(nextStepsFor(after, { voice: tv.voice, byok, prices }), { voice: tv.voice, cards, doc: withOffer });
+  // The comic's own next steps, when the turn brought none of its own (closingSteps.ts).
+  const comicSteps = cancelled || failure ? [] : closingSteps({ after, shown: withOffer, cards, voice: tv.voice, byok, prices });
   const final: Msg = {
     id: msgId,
     role: 'assistant',
