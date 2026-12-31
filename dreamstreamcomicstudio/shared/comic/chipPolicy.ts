@@ -8,7 +8,7 @@
 // other, in every voice; a quiet "Make another" and those notes never count toward the cap. Pure; the server runs a
 // reply's suggestions through it and the client runs whatever it would show.
 
-import { sayingPins } from './direct/pins.js';
+import { sayingPins } from './direct/waiting.js';
 import { isPageStale, type AssetRef, type Card, type ComicDoc, type NextStep, type Page } from './doc.js';
 import { looksWaiting } from './keptLook.js';
 import { pageReason, type PageReason } from './pageStep.js';
