@@ -281,6 +281,62 @@ describe('pendingMedia', () => {
     expect(pendingMediaPlace()).toBeNull();
   });
 
+  it('the place is kept while the app is still asking (this page may end behind the camera), and put back when nothing was taken', async () => {
+    const waiting = () => app(2, ['media.pick'], { 'media.pick': () => new Promise(() => undefined) as never });
+    waiting();
+    await startAppBridge();
+    void pickImagesFromApp({ source: 'camera', max: 5, place: 'book' });
+    // The page ends here; the next one finds the photos' place.
+    resetAppBridgeForTests();
+    expect(pendingMediaPlace()).toBe('book');
+    for (const quiet of [reply('cancelled'), reply('denied'), reply('success', { files: [] })]) {
+      app(2, ['media.pick'], { 'media.pick': quiet });
+      await startAppBridge();
+      expect(await pickImagesFromApp({ source: 'library', max: 1, place: 'message' })).toEqual({ status: 'none' });
+      resetAppBridgeForTests();
+      expect(pendingMediaPlace()).toBe('book');
+    }
+    sessionStorage.clear();
+    resetAppBridgeForTests();
+    app(2, ['media.pick'], { 'media.pick': reply('cancelled') });
+    await startAppBridge();
+    await pickImagesFromApp({ source: 'library', max: 1, place: 'message' });
+    resetAppBridgeForTests();
+    expect(pendingMediaPlace()).toBeNull();
+  });
+
+  it('the size a control has a use for goes with the request, to a v2 app only and only when asked for', async () => {
+    const v2 = app(2, ['media.pick'], { 'media.pick': reply('cancelled') });
+    await startAppBridge();
+    await pickImagesFromApp({ source: 'library', max: 1, longEdge: 3072 });
+    await pickImagesFromApp({ source: 'library', max: 1 });
+    expect(ofType(v2.sent, 'media.pick').map((m) => m.longEdge)).toEqual([3072, undefined]);
+    expect(ofType(v2.sent, 'media.pick')[1]).not.toHaveProperty('longEdge');
+    resetAppBridgeForTests();
+    const v1 = app(1, ['media.pick'], { 'media.pick': reply('cancelled') });
+    await startAppBridge();
+    await pickImagesFromApp({ source: 'library', max: 1, longEdge: 3072 });
+    expect(ofType(v1.sent, 'media.pick')[0]).not.toHaveProperty('longEdge');
+  });
+
+  it('a scan that outlasts the wait keeps its place: the app answers cancelled just before, then starts the page again', async () => {
+    let answer: () => void = () => undefined;
+    app(2, ['media.pick'], { 'media.pick': (m) => new Promise((resolve) => (answer = () => resolve(reply('cancelled')(m)))) as never });
+    await startAppBridge();
+    let clock = 1_000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      const pick = pickImagesFromApp({ source: 'camera', max: 20, place: 'book' });
+      clock += 595_000;
+      answer();
+      expect(await pick).toEqual({ status: 'none' });
+    } finally {
+      now.mockRestore();
+    }
+    resetAppBridgeForTests();
+    expect(pendingMediaPlace()).toBe('book');
+  });
+
   it('Not now hides it for the visit; nothing held, or an app that cannot, ends it', async () => {
     let status = 'cancelled';
     app(2, ['media.pick'], { 'media.pick': (m) => reply(status)(m) }, {}, { pendingMedia: 1 });

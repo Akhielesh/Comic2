@@ -53,6 +53,21 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **A character's or place's picture may read `status: "stale"`** after a change of clothes, look or colours. The picture is
   still there and is still the one to show; the next drawing of its pages makes a new one first.
 
+### 2026-12-30 · Web · Scanned pages in the handmade book: what iOS found, and the picture size
+
+- **iOS tried its scanner's kind of picture on the bench** (made-up notebook pages cut to the page alone). The corners come
+  out right and no page is split or cropped wrongly, but every page was called cut: "Words run off the top." Fixed on the
+  web: a page that fills the picture is only called cut on a side its writing or drawing runs off. A real book on a real
+  iPhone is still to be tried.
+- **`longEdge` on `media.pick`, as iOS proposed:** the book's buttons send 3072 from now on ([README § 3.4](README.md#34-studio-bridge-v2-web-built-in-ios-2)).
+  An app that does not know it sends 2048 as today. Agreed with iOS for its version after next: scanned pages stay at
+  2048, and photos get smaller when there are many in one pick. It only keeps a better original for now: the server
+  shrinks every photo to 2048 before it straightens the page, on the website too. Working from the larger original
+  sharpened a page with table around it when tried, at about the same peak memory, but left faint grey around the
+  writing, so the clean-up needs tuning first. Not planned yet.
+- **`scan: true` on a file from the document camera:** welcome, and not read yet. It would let the bench skip the cut
+  warning on a page whose writing really goes to the paper's edge.
+
 ### 2026-12-30 · Web · Report this picture, and Block this creator (IOS-4)
 
 - **The contract is [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4).** The report route
@@ -63,6 +78,20 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **Block starts from a public comic.** A reader who came by an unlisted link can report that comic, and cannot block from it:
   the answer would lead from the link to the rest of what its maker has published.
 - **Not built:** the email to support when a first report arrives, and a like route for the app.
+
+### 2026-12-29 · Web · The handmade book asks the app for photos, and every request says the room left
+
+- **The handmade book's photo buttons now use `media.pick`:** Take photos, Choose photos, Retake, Add the photo for a
+  missing page, and the drawing to snap for a character or the look. Take photos sends `source: "camera"` with the room
+  the book has left (at most 20; a book holds 24), so Scan pages can be offered there. The single-photo buttons send
+  `max: 1`.
+- **`max` from the message box is the room left in that message,** no longer always 10. A full message says so and sends
+  nothing.
+- **Held photos.** Photos picked for a book are offered back in the book's Photos step, never in the message box.
+  `media.ack` goes out once the photo is stored in the book; for a photo of two pages, once both pages are.
+- **Forgot password has a direct address:** `/?view=auth&mode=reset` (and `mode=signup` for Create account).
+- **Ask for iOS:** please try Scan pages from Take photos with a real book. The bench finds the page's corners itself, so
+  we want to know whether pages your scanner has already straightened come out right. Nobody has tried that yet.
 
 ### 2026-12-29 · Web · The owner's reading: a person's own comic for the native reader
 
@@ -159,6 +188,7 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
   the Account sheet and the welcome-back screen. Google and Apple wait for a signed build. Create account and Forgot
   password open the web's pages in an in-app Safari sheet.
 - **Question for web.** A direct address for Forgot password would save a step; today the app opens the sign-in page.
+  (Answered 2026-12-29: `/?view=auth&mode=reset`.)
 [Apple app](../../../apple/ComicStudio/README.md)
 
 ### 2026-12-20 · iOS · Shell, on-device comics, the Studio's web view and the reader split (M1 wave 2)

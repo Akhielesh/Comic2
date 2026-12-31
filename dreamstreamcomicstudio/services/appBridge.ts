@@ -932,20 +932,23 @@ export type PickOutcome = { status: 'picked'; files: File[]; refused: PickRefusa
 
 // ── Where photos were going (v2): the place held ones are offered back in after a reload ─────────────────────────
 
-/** Where the person was adding photos: a message (the composer) or New comic's drawing tray. */
-export type AppPickPlace = 'message' | 'drawings';
+/** Where the person was adding photos: a message (the composer), New comic's drawing tray, or a handmade book's bench. */
+export type AppPickPlace = 'message' | 'drawings' | 'book';
 const PICK_PLACE_KEY = 'ds.appPickPlace';
+/** This close to the end of the wait the app holds on to what was picked instead of handing it over (it stops 5 s early). */
+const PICK_TOO_LATE_MS = 10_000;
 const readPickPlace = (): AppPickPlace | null => {
   try {
     const place = typeof window === 'undefined' ? null : window.sessionStorage.getItem(PICK_PLACE_KEY);
-    return place === 'message' || place === 'drawings' ? place : null;
+    return place === 'message' || place === 'drawings' || place === 'book' ? place : null;
   } catch {
     return null;
   }
 };
-const rememberPickPlace = (place: AppPickPlace): void => {
+const rememberPickPlace = (place: AppPickPlace | null): void => {
   try {
-    window.sessionStorage.setItem(PICK_PLACE_KEY, place);
+    if (place) window.sessionStorage.setItem(PICK_PLACE_KEY, place);
+    else window.sessionStorage.removeItem(PICK_PLACE_KEY);
   } catch {
     /* storage unavailable: held photos are offered in neutral words, wherever photos come in */
   }
@@ -963,19 +966,33 @@ export const pendingMediaPlace = (): AppPickPlace | null => pendingPlace;
  * The app's photo picker or camera (`media.pick`), for a Studio control that asked `bridgeOffers('media.pick')` in its
  * tap. `none`: nothing more happens; `picked`: the control adds `files` and says `pickRefusedLine(refused)` when there
  * is one; `fallback`: the control opens today's file picker (and does so from now on). `place`: where the photos are
- * going, kept in this tab so photos the app still holds after a reload are offered back there (pendingMediaPlace).
+ * going, kept in this tab so photos the app still holds after a reload are offered back there (pendingMediaPlace). It is
+ * written before the app is asked: iOS may end this page behind the camera, or a long scan may outlast the wait, and the
+ * photos kept then are the ones that most need their place. Nothing taken puts the earlier place back, unless the wait
+ * was nearly over: the app then keeps the photos, answers `cancelled` and starts this page again to offer them.
+ * `longEdge` (v2): the largest long edge, in pixels, the control has a use for; an app that does not know it sends its
+ * usual size.
  */
-export const pickImagesFromApp = async (opts: { source: 'library' | 'camera' | 'pending'; max: number; place?: AppPickPlace }): Promise<PickOutcome> => {
+export const pickImagesFromApp = async (opts: { source: 'library' | 'camera' | 'pending'; max: number; place?: AppPickPlace; longEdge?: number }): Promise<PickOutcome> => {
   const max = Math.max(1, Math.min(20, Math.floor(opts.max)));
-  const reply = await bridgeRequest('media.pick', { source: opts.source, max, accept: [...PICK_TYPES] });
-  if (reply.status === 'cancelled' || reply.status === 'denied') return { status: 'none' };
+  const withId = state.version === 2;
+  const keepsPlace = withId && !!opts.place && opts.source !== 'pending' && bridgeOffers('media.pick');
+  const earlierPlace = keepsPlace ? readPickPlace() : null;
+  if (keepsPlace) rememberPickPlace(opts.place!);
+  const askedAt = performance.now();
+  const nothingTaken = (): PickOutcome => {
+    const waitNearlyOver = performance.now() - askedAt >= BRIDGE_TIMEOUT_MS['media.pick'] - PICK_TOO_LATE_MS;
+    if (keepsPlace && !waitNearlyOver) rememberPickPlace(earlierPlace);
+    return { status: 'none' };
+  };
+  const reply = await bridgeRequest('media.pick', { source: opts.source, max, accept: [...PICK_TYPES], ...(withId && opts.longEdge ? { longEdge: opts.longEdge } : {}) });
+  if (reply.status === 'cancelled' || reply.status === 'denied') return nothingTaken();
   if (reply.status !== 'success') {
     giveUp('media.pick');
     return { status: 'fallback' };
   }
   const entries = Array.isArray(reply.data.files) ? reply.data.files.slice(0, max) : [];
-  if (!entries.length) return { status: 'none' };
-  const withId = state.version === 2;
+  if (!entries.length) return nothingTaken();
   const files: File[] = [];
   const refused: PickRefusal[] = [];
   entries.forEach((entry, index) => {
@@ -991,7 +1008,6 @@ export const pickImagesFromApp = async (opts: { source: 'library' | 'camera' | '
     } else files.push(read);
   });
   if (!files.length && !refused.length) return { status: 'none' };
-  if (withId && opts.place && opts.source !== 'pending' && files.length) rememberPickPlace(opts.place);
   return { status: 'picked', files, refused };
 };
 

@@ -9,8 +9,9 @@
 //   4. The quad: boundary pixels go to the nearest side between the diagonal extremes; each side is a trimmed
 //      total-least-squares line, so a thumb over one corner is an outlier and the corner is recovered by intersecting
 //      the two edges. Each edge is then refined at full resolution in a 1.5 % window (the paper-to-background drop).
-//   5. A 0-1 confidence and flags: corners (low confidence), cut_edge (the page runs off the photo), two_pages, dark,
-//      blurry.
+//   5. A 0-1 confidence and flags: corners (low confidence), cut_edge, two_pages, dark, blurry.
+//   6. The cut sides: with table on three sides, the side the photo missed; on a scan or a photo cropped to the page,
+//      where several sides of the paper lie on the picture's border without being cut, a side its writing runs off.
 
 import {
   chromaOf,
@@ -39,6 +40,8 @@ export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 
 export interface DetectedPage {
   quad: Quad;
+  /** Sides its words or drawings run off (or, with table on the other three, the side the photo missed). */
+  cutSides: Side[];
   half?: 'left' | 'right';
 }
 
@@ -47,7 +50,7 @@ export interface DetectResult {
   pages: DetectedPage[];
   confidence: number;
   flags: CleanupFlag[];
-  /** Sides of the page that run off the photo. */
+  /** The cut sides of its page or pages together. */
   cutSides: Side[];
   /** How much the photo looks like a sheet of paper (0..1). */
   paperScore: number;
@@ -379,6 +382,120 @@ const splitQuad = (quad: Quad, u: number): [Quad, Quad] | null => {
   ];
 };
 
+// ── Which sides are cut ─────────────────────────────────────────────────────
+
+/** The paper reaches a side of the picture when it lies on this much of it, */
+const TOUCHES = 0.1;
+/** and when this much is paper from its first to its last there: a fringe of torn holes or a striped cloth is less. */
+const REACHES = 0.6;
+/** Fewer strokes than this at a side are no cut words: one is a crease or a speck, two at the top or bottom a margin line. */
+const CUT_STROKES: Record<Side, number> = { top: 3, right: 2, bottom: 3, left: 2 };
+/** A stroke of a pen crosses at most this much of a side: longer is a fingertip, a shadow or a coloured field. */
+const LONGEST_STROKE = 0.03;
+/** A line ruled right across by hand ends at most this far up or down the opposite side. */
+const RULED_SLANT = 0.04;
+
+/** Where a page lies on a side of the picture: from its first paper there to its last (0..1 along the side). */
+interface Reach {
+  from: number;
+  to: number;
+}
+
+/** Most of this side of the page lies on the picture's border. */
+const mostlyOnBorder = (fit: SideFit | null): boolean => !!fit && fit.onBorder > fit.assigned * 0.5;
+
+const isAcross = (side: Side) => side === 'top' || side === 'bottom';
+
+/** Where the page's paper lies on the picture's border on one side (of a split page, up to its spine), or null when table shows there. */
+const reachOf = (m: Mask, label: number, page: { quad: Quad; spine?: 'left' | 'right' }, side: Side): Reach | null => {
+  if (side === page.spine) return null;
+  const across = isAcross(side);
+  const n = across ? m.w : m.h;
+  const at = side === 'top' || side === 'left' ? 0 : (across ? m.h : m.w) - 1;
+  const spineAt = (spine: 'left' | 'right') => page.quad[spine === 'left' ? (side === 'top' ? 0 : 3) : side === 'top' ? 1 : 2][0];
+  const lo = across && page.spine === 'left' ? Math.max(0, Math.ceil(spineAt('left'))) : 0;
+  const hi = across && page.spine === 'right' ? Math.min(n, Math.floor(spineAt('right'))) : n;
+  let paper = 0;
+  let first = -1;
+  let last = -1;
+  for (let k = lo; k < hi; k += 1) {
+    if (m.labels[across ? at * m.w + k : k * m.w + at] !== label) continue;
+    paper += 1;
+    if (first < 0) first = k;
+    last = k;
+  }
+  return paper >= n * TOUCHES && paper >= (last + 1 - first) * REACHES ? { from: first / n, to: (last + 1) / n } : null;
+};
+
+/** The middles (0..1 along the side) of the short dark strokes on the line of pixels just inside a side. */
+const strokesAt = (img: Rgba, side: Side): number[] => {
+  const across = isAcross(side);
+  const n = across ? img.w : img.h;
+  const inset = Math.max(1, Math.round(Math.max(img.w, img.h) * 0.003));
+  const at = side === 'top' || side === 'left' ? inset : (across ? img.h : img.w) - 1 - inset;
+  const L = new Float32Array(n);
+  const blue = new Uint8Array(n);
+  for (let k = 0; k < n; k += 1) {
+    const p = (across ? at * img.w + k : k * img.w + at) * 4;
+    const [cr, cg, cb] = [img.data[p], img.data[p + 1], img.data[p + 2]];
+    L[k] = lumaOf(cr, cg, cb);
+    blue[k] = cb - (cr + cg) / 2 > 8 ? 1 : 0;
+  }
+  // The paper's own lightness nearby, so a shadow along the side is still paper.
+  const block = Math.max(8, Math.ceil(n / 12));
+  const paper: number[] = [];
+  for (let k = 0; k < n; k += block) paper.push(quantile(L.subarray(k, Math.min(n, k + block)), 0.8));
+  const strokes: number[] = [];
+  let start = -1;
+  for (let k = 0; k <= n; k += 1) {
+    const level = k < n ? L[k] / Math.max(1, paper[Math.floor(k / block)]) : 1;
+    const dark = k < n && level < (blue[k] ? 0.5 : 0.62);
+    if (dark && start < 0) start = k;
+    if (!dark && start >= 0) {
+      if (start > 0 && k < n && k - start <= n * LONGEST_STROKE) strokes.push((start + k) / 2 / n);
+      start = -1;
+    }
+  }
+  return strokes;
+};
+
+/**
+ * The stroke at `t` of a side is one line with the stroke at `o` of the opposite side: darker than the paper around it
+ * at every step between them, or under a dark part of the drawing.
+ */
+const ruledAcross = (img: Rgba, side: Side, t: number, o: number): boolean => {
+  const across = isAcross(side);
+  const n = across ? img.w : img.h;
+  const deep = across ? img.h : img.w;
+  const light = (k: number, d: number): number => {
+    const at = side === 'top' || side === 'left' ? d : deep - 1 - d;
+    const p = (across ? at * img.w + k : k * img.w + at) * 4;
+    return lumaOf(img.data[p], img.data[p + 1], img.data[p + 2]);
+  };
+  let first = 0;
+  return [0.02, 0.035, 0.05, 0.1, 0.2, 0.35, 0.5].every((f) => {
+    const mid = Math.floor((t + (o - t) * f) * n);
+    let line = 255;
+    let paper = 0;
+    for (let k = Math.max(0, mid - 14); k <= Math.min(n - 1, mid + 14); k += 1) {
+      const L = light(k, Math.round(deep * f));
+      if (Math.abs(k - mid) <= 2) line = Math.min(line, L);
+      paper = Math.max(paper, L);
+    }
+    first ||= paper;
+    return line < paper * 0.72 || paper < first * 0.5;
+  });
+};
+
+const OPPOSITE: Record<Side, Side> = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' };
+
+/** Whether writing or a drawing runs off a side: enough strokes where the page's paper is, lines ruled right across left out. */
+const runsOff = (img: Rgba, strokes: Record<Side, number[]>, side: Side, reach: Reach): boolean =>
+  strokes[side].filter((t) => t > reach.from && t < reach.to && !strokes[OPPOSITE[side]].some((o) => Math.abs(o - t) <= RULED_SLANT && ruledAcross(img, side, t, o))).length >= CUT_STROKES[side];
+
+/** The flags of one page of a photo: `cut_edge` belongs to the page that is cut, the others to the whole photo. */
+export const pageFlags = (found: DetectResult, page: DetectedPage): CleanupFlag[] => (page.cutSides.length ? found.flags : found.flags.filter((f) => f !== 'cut_edge'));
+
 /** Finds the page (or both pages of a spread) in a photo. */
 export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResult> {
   const size = fitLong(img.w, img.h, ANALYSIS_LONG);
@@ -389,14 +506,13 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
   const main = comps[0];
   // No page found: say so, and say when the photo is simply too dark to find one.
   const wholeDark = quantileByte(lumaPlane(a).data, 0.75) < 95;
-  const none: DetectResult = { pages: [{ quad: FULL_FRAME.map(([x, y]) => [x, y]) as Quad }], confidence: 0, flags: wholeDark ? ['corners', 'dark'] : ['corners'], cutSides: [], paperScore: 0 };
+  const none: DetectResult = { pages: [{ quad: FULL_FRAME.map(([x, y]) => [x, y]) as Quad, cutSides: [] }], confidence: 0, flags: wholeDark ? ['corners', 'dark'] : ['corners'], cutSides: [], paperScore: 0 };
   if (!main || main.size < total * 0.05) return { ...none, paperScore: main ? main.size / total : 0 };
 
   const sx = img.w / a.w;
   const sy = img.h / a.h;
   const toFull = (q: Quad): Quad => q.map(([x, y]) => [x * sx, y * sy]) as Quad;
   const flags = new Set<CleanupFlag>();
-  const cutSides = new Set<Side>();
 
   // Two large components side by side: a spread with a dark spine.
   const second = comps[1];
@@ -405,7 +521,7 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
     second.size >= main.size * 0.35 &&
     Math.min(main.maxY, second.maxY) - Math.max(main.minY, second.minY) > 0.6 * Math.min(main.maxY - main.minY, second.maxY - second.minY);
 
-  type Found = { quad: Quad; fits: (SideFit | null)[]; spine?: 'left' | 'right'; half?: 'left' | 'right' };
+  type Found = { quad: Quad; fits: (SideFit | null)[]; spine?: 'left' | 'right'; half?: 'left' | 'right'; /** Its component, when not the main one. */ label?: number };
   const found: Found[] = [];
   const mainQ = quadOfComponent(mask, main.label);
   if (!mainQ) return none;
@@ -415,7 +531,7 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
       const mainLeft = main.minX < second.minX;
       const left = mainLeft ? mainQ : otherQ;
       const right = mainLeft ? otherQ : mainQ;
-      found.push({ ...left, half: 'left' }, { ...right, half: 'right' });
+      found.push({ ...left, half: 'left', label: mainLeft ? main.label : second.label }, { ...right, half: 'right', label: mainLeft ? second.label : main.label });
       flags.add('two_pages');
     }
   }
@@ -449,10 +565,7 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
       const fit = f.fits[s];
       const spineSide = (f.spine === 'left' && s === 3) || (f.spine === 'right' && s === 1);
       if (spineSide) return null;
-      if (fit && fit.onBorder > fit.assigned * 0.5) {
-        cutSides.add(SIDES[s]);
-        return null;
-      }
+      if (mostlyOnBorder(fit)) return null;
       const a0 = q[s];
       const b0 = q[(s + 1) % 4];
       const mid = lerpPt(a0, b0, 0.5);
@@ -495,11 +608,24 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
     if (sidesFound < 4) conf *= 0.85;
     if (!isConvexQuad(norm)) conf = 0;
     confSum += conf;
-    pages.push({ quad: norm.map(([x, y]) => [clamp(x, -0.05, 1.05), clamp(y, -0.05, 1.05)]) as Quad, ...(f.half ? { half: f.half } : {}) });
+    pages.push({ quad: norm.map(([x, y]) => [clamp(x, -0.05, 1.05), clamp(y, -0.05, 1.05)]) as Quad, cutSides: [], ...(f.half ? { half: f.half } : {}) });
   }
   const confidence = clamp(confSum / Math.max(1, pages.length), 0, 1);
   if (confidence < LOW_CONFIDENCE) flags.add('corners');
-  if (cutSides.size) flags.add('cut_edge');
+
+  // Cut sides. Most of one side of the paper on the picture's border and table on the others: the photo missed that side.
+  // Otherwise (a scan, a photo cropped to the page, a corner just out of the picture) only a side its writing runs off.
+  const reaches = found.map((f) => SIDES.map((side) => reachOf(mask, f.label ?? main.label, f, side)));
+  const touched = SIDES.filter((_, s) => reaches.some((r) => r[s]));
+  const strokes = Object.fromEntries(SIDES.map((side) => [side, touched.length ? strokesAt(img, side) : []])) as unknown as Record<Side, number[]>;
+  pages.forEach((page, i) => {
+    page.cutSides = SIDES.filter((side, s) => {
+      const reach = reaches[i][s];
+      return !!reach && ((touched.length === 1 && mostlyOnBorder(found[i].fits[s])) || runsOff(img, strokes, side, reach));
+    });
+  });
+  const cut = SIDES.filter((side) => pages.some((page) => page.cutSides.includes(side)));
+  if (cut.length) flags.add('cut_edge');
 
   // Light and focus, on the page's own pixels at analysis size.
   const L = lumaPlane(a);
@@ -527,7 +653,7 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
   if (pageN && ink / pageN > 0.003 && sharp < paperL * 0.35) flags.add('blurry');
 
   const paperScore = paperScoreOf(a, mask, main);
-  return { pages, confidence, flags: [...flags], cutSides: [...cutSides], paperScore };
+  return { pages, confidence, flags: [...flags], cutSides: cut, paperScore };
 }
 
 const paperScoreOf = (a: Rgba, mask: Mask, main: Comp): number => {

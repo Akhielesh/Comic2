@@ -20,6 +20,7 @@ import { photosRemoved, shownAssetOf } from '../../../shared/comic/handmade/book
 import { FULL_FRAME } from '../../../shared/comic/handmade/recipe';
 import type { Quad } from '../../../shared/comic/handmade/types';
 import { Button } from '../../ds/Button';
+import { announce } from '../../ds/announce';
 import { MUTED, OVERLINE, RADIUS_CONTROL, SEGMENTED_ACTIVE, SEGMENTED_TRACK } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { BottomSheet } from '../mobile/sheets/BottomSheet';
@@ -27,10 +28,12 @@ import { SideSheet } from '../mobile/sheets/SideSheet';
 import { isPhoneLayout } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
 import type { StudioController } from '../types';
+import { useVoice } from '../voice/useVoice';
 import { RASTER_ACCEPT_ATTR } from '../refs/downscale';
 import { CornerAdjust, type CornerChoice } from './CornerAdjust';
 import { summaryOf, type ProblemAction, type TileView } from './handmadeModel';
 import { PhotoTray } from './PhotoTray';
+import { pickBookPhotos } from './bookPhotos';
 import { useHandmadeBench } from './useHandmadeBench';
 import { ReadBarView, ReadStep } from './ReadStep';
 import { ConfirmBar, ReadThrough } from './ReadThrough';
@@ -59,9 +62,11 @@ export const benchPresentationOf = (ff: { width: number; coarse: boolean; layout
 function StepRail({ steps, current, onStep }: { steps: StepView[]; current: BenchStep; onStep(step: BenchStep): void }) {
   return (
     <nav aria-label="Book steps">
-      <ol className={cn(SEGMENTED_TRACK, 'm-0 list-none')}>
+      {/* A phone gives the rail the whole row and the current step the room its name needs; wider, each step is as wide
+          as its own words, and the other steps give a little of their padding when the panel is narrow. */}
+      <ol className={cn(SEGMENTED_TRACK, 'm-0 flex w-full list-none sm:inline-flex sm:w-auto')}>
         {steps.map((s, i) => (
-          <li key={s.id} className="flex min-w-0 flex-1">
+          <li key={s.id} className={cn('flex min-w-0', s.id === current ? 'flex-none' : 'flex-1 sm:basis-auto')}>
             <button
               type="button"
               aria-current={s.id === current ? 'step' : undefined}
@@ -71,7 +76,9 @@ function StepRail({ steps, current, onStep }: { steps: StepView[]; current: Benc
             >
               <span className={MUTED}>{i + 1}</span>
               {/* Five steps fit a 320 px phone: the other steps show their number there, the label stays for screen readers. */}
-              <span className={cn('truncate', s.id === current ? '' : 'sr-only sm:not-sr-only')}>{s.label}</span>
+              <span className={s.id === current ? 'truncate' : 'sr-only sm:not-sr-only'}>
+                <span className="block truncate">{s.label}</span>
+              </span>
             </button>
           </li>
         ))}
@@ -266,10 +273,32 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     else void bench.setRecipe(id, { quad: choice.quad, geometryOnly: false }, 'fix a page’s corners');
   };
 
-  const startRetake = (photoId: string) => {
-    retaking.current = photoId;
-    retakeInput.current?.click();
+  /** Why photos from the iPhone app did not come along (bookPhotos.ts), above the bottom bar on every step. */
+  const { voice } = useVoice(studio);
+  const [photoLine, setPhotoLine] = useState<string | null>(null);
+  const sayPhotoLine = (line: string | null) => {
+    setPhotoLine(line);
+    if (line) announce(line);
   };
+  // It is about the last photos asked for: another step, or the sheet closed and opened again, starts without it.
+  useEffect(() => setPhotoLine(null), [open, step]);
+  // The photo comes back long after the tap: what is in the book is read then, never as it was at the tap.
+  const bookNow = useRef(bench.book);
+  bookNow.current = bench.book;
+  const photosNow = () => new Set(bookNow.current?.photos.map((p) => p.id) ?? []);
+
+  const startRetake = (photoId: string) =>
+    pickBookPhotos({
+      source: 'camera',
+      // It takes its photo's place, so a full book has room for it.
+      max: 1,
+      openInput: () => {
+        retaking.current = photoId;
+        retakeInput.current?.click();
+      },
+      onFiles: ([file]) => bench.addFiles([file], { replaces: photoId }),
+      onLine: sayPhotoLine
+    });
 
   // "Add the photo" for a missing page: the photo picked is put in the gap once it is in the book, and the gap is answered.
   const photoIds = bench.book?.photos.map((p) => p.id).join('|') ?? '';
@@ -287,10 +316,20 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photoIds]);
-  const addForGap = (gapId: string) => {
-    gapFill.current = { gapId, known: new Set(bench.book?.photos.map((p) => p.id) ?? []) };
-    gapInput.current?.click();
-  };
+  const addForGap = (gapId: string) =>
+    pickBookPhotos({
+      source: 'library',
+      max: Math.min(1, bench.room),
+      openInput: () => {
+        gapFill.current = { gapId, known: photosNow() };
+        gapInput.current?.click();
+      },
+      onFiles: ([file]) => {
+        gapFill.current = { gapId, known: photosNow() };
+        bench.addFiles([file]);
+      },
+      onLine: sayPhotoLine
+    });
 
   // "Draw them yourself and snap it": the photo joins the book as a drawing that is not a page (role other, cleaned as
   // art), then the whole of it becomes that character's own drawing (a pick the build adopts as their sheet), or, on a
@@ -312,10 +351,20 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photoIds]);
-  const snapDrawing = (characterId: string | null) => {
-    snapFor.current = { characterId, known: new Set(bench.book?.photos.map((p) => p.id) ?? []) };
-    snapInput.current?.click();
-  };
+  const snapDrawing = (characterId: string | null) =>
+    pickBookPhotos({
+      source: 'camera',
+      max: Math.min(1, bench.room),
+      openInput: () => {
+        snapFor.current = { characterId, known: photosNow() };
+        snapInput.current?.click();
+      },
+      onFiles: ([file]) => {
+        snapFor.current = { characterId, known: photosNow() };
+        bench.addFiles([file]);
+      },
+      onLine: sayPhotoLine
+    });
 
   const onMenu = (tile: TileView, action: 'rotate' | 'corners' | 'retake' | 'cover' | 'remove') => {
     const id = tile.photoId;
@@ -383,6 +432,7 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     removed: photosRemoved(bench.book),
     urlFor,
     onFiles: (files: File[]) => bench.addFiles(files),
+    onLine: sayPhotoLine,
     onProblem,
     onMenu,
     onMove: (tile: TileView, dir: -1 | 1) => tile.photoId && void bench.moveBy(tile.photoId, dir)
@@ -399,7 +449,9 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
       // The photos of the book were removed: the pages are not photographed again here (the cover tile stays).
       trayOnly={photosRemoved(bench.book)}
       urlFor={urlFor}
+      young={voice === 'young'}
       onFiles={(files) => bench.addFiles(files)}
+      onLine={sayPhotoLine}
       onProblem={onProblem}
       onMenu={onMenu}
       onMove={(tile, dir) => tile.photoId && void bench.moveBy(tile.photoId, dir)}
@@ -577,6 +629,11 @@ export function HandmadeBench({ studio, open, onClose }: HandmadeBenchProps) {
     <div className="flex h-full min-h-0 flex-col" data-slot="handmade-bench" data-presentation={presentation}>
       {header}
       {body}
+      {photoLine && (
+        <p data-slot="handmade-photo-line" className="m-0 px-4 py-2 text-[13px] leading-5 text-[var(--ds-ink)] sm:px-5">
+          {photoLine}
+        </p>
+      )}
       {bottom}
       {retake}
       {gapPicker}

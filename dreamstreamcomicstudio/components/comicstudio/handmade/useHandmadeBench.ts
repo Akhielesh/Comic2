@@ -15,6 +15,7 @@ import type { StudioController } from '../types';
 import { StudioApiError } from '../studioApi';
 import { HEIC_HELP, isHeicFile } from '../refs/heic';
 import { HANDMADE_EDGE, PrepareError, captureRanks, prepareImageFile, quickReject } from '../refs/downscale';
+import { ackAppMedia } from '../../../services/appBridge';
 import { createHandmadeWorker, type HandmadeWorkerClient } from './handmadeWorker';
 import {
   chooseCover,
@@ -111,6 +112,18 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
   const pending = useRef<UploadJob[]>([]);
   /** Photos the family let go of before they were sent ("Just this one", Remove on a photo not sent yet). */
   const discarded = useRef(new Set<string>());
+  /** Photos the studio needs no other copy of: stored, already in the book, refused for good, or let go of. */
+  const settled = useRef(new Set<string>());
+  /**
+   * A photo the iPhone app handed over can go from its temporary copies (bridge v2 `media.ack`), once every page made
+   * from it is settled (a photo of two pages is sent as two). Never for a failure that may pass: that photo is offered
+   * again after a reload. Nothing for a photo picked in a browser.
+   */
+  const settle = useCallback((local: LocalPhoto) => {
+    settled.current.add(local.key);
+    if (!local.file || localsRef.current.some((l) => l.file === local.file && !settled.current.has(l.key))) return;
+    ackAppMedia(local.file);
+  }, []);
 
   useEffect(() => setDismissed(docId ? readDismissed(docId) : new Set()), [docId]);
 
@@ -181,6 +194,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
             ...(job.replaces ? { replaces: job.replaces } : {})
           }
         });
+        if (res.ref || res.photoId || res.duplicateOf) settle(local);
         if (res.duplicateOf) {
           update(local.key, { stage: 'failed', duplicateOf: res.duplicateOf, progress: 1 });
           return;
@@ -199,6 +213,8 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
         const api = failure instanceof StudioApiError ? failure : null;
         const offline = !api || api.status === 0 || api.retryable;
         const words = api ? String(api.message) : MESSAGES.notSent;
+        // The content rules would refuse it again.
+        if (api && (api.kind === 'content_policy' || api.code === 'CONTENT_POLICY' || api.code === 'SAFETY_BLOCKED')) settle(local);
         update(local.key, {
           stage: 'failed',
           error: offline ? { kind: 'not_sent', message: MESSAGES.notSent } : api?.code === 'LIMIT' ? { kind: 'limit', message: MESSAGES.limit } : { kind: 'refused', message: words || MESSAGES.notSent }
@@ -207,7 +223,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
         uploading.current -= 1;
       }
     },
-    [update, dropPhoto]
+    [update, dropPhoto, settle]
   );
 
   /** Sends what is prepared, at most three at a time. */
@@ -261,10 +277,10 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
             const page = analysis.pages[0];
             const previewUrl = analysis.preview ? URL.createObjectURL(analysis.preview) : undefined;
             const done = await prepareImageFile(file, {}, { maxEdge: HANDMADE_EDGE, alwaysReencode: true, captureTime: true });
-            const shared = { confidence: analysis.confidence, flags: analysis.flags, cutSides: analysis.cutSides, coverScore: analysis.coverScore };
+            const shared = { confidence: analysis.confidence, coverScore: analysis.coverScore };
             const found: Partial<LocalPhoto> = {
               ...(previewUrl ? { previewUrl } : {}),
-              analysis: { ...shared, recipe: page.recipe, quad: page.quad },
+              analysis: { ...shared, ...page },
               ...(analysis.pages.length > 1 ? { half: 'left' as const } : {})
             };
             update(local.key, found);
@@ -281,7 +297,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
                 progress: 0,
                 half: 'right',
                 addedAt: local.addedAt + 0.5,
-                analysis: { ...shared, recipe: right.recipe, quad: right.quad }
+                analysis: { ...shared, ...right }
               };
               setLocals((list) => [...list, twin]);
               localsRef.current = [...localsRef.current, twin];
@@ -324,6 +340,8 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
       const refused: LocalPhoto[] = over.map((file, i) => ({
         key: newKey(),
         name: file.name || 'photo',
+        // Kept only so that taking it out also lets go of the iPhone app's copy (settle).
+        file,
         stage: 'failed',
         progress: 0,
         addedAt: now + taking.length + i,
@@ -423,6 +441,8 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
 
   const discard = useCallback((key: string) => {
     discarded.current.add(key);
+    const gone = localsRef.current.find((l) => l.key === key);
+    if (gone) settle(gone);
     pending.current = pending.current.filter((j) => j.local.key !== key);
     jobs.current.delete(key);
     setLocals((list) => {
@@ -432,7 +452,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
       return list.filter((x) => x.key !== key);
     });
     workerRef.current?.forget(key);
-  }, []);
+  }, [settle]);
 
   const dismiss = useCallback(
     (id: string, kind: string) => {

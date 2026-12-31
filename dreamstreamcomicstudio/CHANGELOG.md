@@ -236,6 +236,14 @@ All notable user-facing changes. Format loosely follows
   battery and data on your phone, less load on ours.
 
 ### Fixed
+- **Photos in the iPhone app.** A handmade book's photo buttons open the app's own camera and photo picker, so several
+  pages can be scanned in one go where the app offers it, and photos still waiting after a reload come back to the book.
+  A message asks for no more photos than it still has room for.
+- **Scanned pages no longer say "Words run off the top."** A handmade book warned about every page that filled its picture,
+  as a scan does. For a scan or a photo cropped to the page, it now warns only when writing or a drawing runs off a side,
+  and of an open book it warns about the page that is cut. Photos already in a book keep the warning they have.
+- **The handmade book's steps are readable on a phone.** The step you are on shows its whole name, and Cast & look no longer
+  breaks onto two lines on bigger screens.
 - **Calls connect faster and say why when they can't (2026-10-22):** answering is about twice
   as fast (median Accept → connected ≈0.6 s, was ≈1.4 s) — the camera opens while the call
   connects. After 8 s a call says "Still connecting…", and if it fails it says why (your

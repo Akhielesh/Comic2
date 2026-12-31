@@ -479,17 +479,23 @@ Back of their own inside the app, which has no browser's Back around the page.
   in a `native` app can be the browser's. One `dictate` at a time: the page never sends a second while one is out. The
   web's "Don't add the words" during a take sends nothing (the app ends its own take); the page drops whatever that
   take hands back and keeps its mic off ("Finishing in the app") until the answer comes.
+- `media.pick` requests to a v2 app may carry `longEdge` (a whole number of pixels, 1024 to 3072): the largest long edge
+  the studio has a use for. The handmade book's buttons send 3072, the size a book keeps its originals at; every
+  other control leaves it out, and the app then sends its usual 2048. The app may always send less. No app version reads
+  it yet; the one that will keeps scanned pages at 2048 and sends photos between 2048 and 3072, smaller the more there
+  are in one pick. The straightened page is made at 2048 either way (`server/src/comic/handmade/flatten.ts`).
 - `media.pick` replies from a v2 app may carry `id` on each file (`[A-Za-z0-9._:-]{1,128}`); a v1 reply's `id` is not
   read. `media.ack {mediaId}` means "the studio no longer needs your copy": the app deletes it and never offers it again.
   The studio sends it, once per item, when a delivered photo is stored (its upload answered a path, or the server
-  already held the same picture), when the person takes it out of the message or the drawing tray on purpose, when the
-  content rules refuse it, when the same picture is already there, and at once for a file it can never take (over the
+  already held the same picture; for a handmade book's photo of two pages, once both pages are), when the person takes
+  it out of the message, the drawing tray or the book on purpose, when the content rules refuse it, when the same picture is already there, and at once for a file it can never take (over the
   size limit, not a JPEG, PNG or WebP). Never for a failure that may pass (the network, a busy server, a full inbox, a
   photo that went with the message inline), so that photo is still offered after a reload. The field is `mediaId`
   because every request's envelope already carries `id` (the request's own).
 - `pendingMedia: n` in a v2 hello, with `media.pick` offered: the studio offers the held items once, in one row, back
-  where they were going: the message box or New comic's drawing tray (the tab remembers where its last photos from the
-  app were going; when it cannot tell, the first of the two on screen offers them): "Add the 12 photos you picked?"
+  where they were going: the message box, New comic's drawing tray or a handmade book's Photos step (the tab remembers
+  where its last photos from the app were going; when it cannot tell, the first of the message box and the tray on
+  screen offers them, never the book): "Add the 12 photos you picked?"
   (one: "Add the photo you picked?"; young creators: "Add your 12 pictures?"; the tray, for photos picked for it: "Add
   your 12 drawings?") with **Add** and **Not now**. Add sends `media.pick {source: "pending", max, accept}` (`max` is
   the room that place has, at most 20). **`source: "pending"` returns, oldest first and without a picker, at most `max`

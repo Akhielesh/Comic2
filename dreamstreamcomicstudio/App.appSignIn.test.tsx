@@ -141,7 +141,7 @@ describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 
     await act(async () => {
       fireEvent.click(trigger);
     });
-    const dialog = await screen.findByRole('dialog', { name: 'Account and settings' });
+    const dialog = await screen.findByRole('dialog', { name: 'Account and settings' }, SLOW);
     const signingIn = watchFor('Signing you in…');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
