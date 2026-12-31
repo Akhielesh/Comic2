@@ -48,7 +48,7 @@ import { convertDataTool } from './convertData.js';
 import { analyzeDataTool } from './analyzeData.js';
 import { transformDataTool } from './transformData.js';
 import { convertImageTool } from './convertImage.js';
-import { makeRunPythonTool, runPythonTool } from './runPython.js';
+import { runPythonTool } from './runPython.js';
 import { PLATFORM_CHAT_TOOL_NAMES, buildPlatformChatTool, isPlatformChatToolName } from './platformTools.js';
 import { buildComicStatusTool, startComicIdeaTool } from './comicLink.js';
 import { design3DTool, makeDesign3DTool } from './design3d.js';
@@ -1319,11 +1319,8 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
       tools.push(makePlanTripTool(ctx));
       continue;
     }
-    if (name === 'run_python') {
-      // Built per-request so the current turn's attachments (on ctx) reach the sandbox.
-      tools.push(makeRunPythonTool(ctx));
-      continue;
-    }
+    // Paused while Python moves to a process of its own. Every caller gets its tools here, so nothing can run a script.
+    if (name === 'run_python') continue;
     if (name === DESIGN3D_TOOL_NAME) {
       // Built per-request: the design this chat already shows (on ctx) is the one it changes, and the calls of one
       // answer share one session that no other request sees. Left out while CHAT_3D_DESIGN is off.

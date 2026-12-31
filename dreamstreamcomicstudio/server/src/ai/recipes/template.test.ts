@@ -46,6 +46,13 @@ describe('renderTemplate', () => {
     expect(renderTemplate(t, { a: false, b: true })).toBe('');
   });
 
+  it('reads a long run of blanks in one go', () => {
+    const started = performance.now();
+    expect(renderTemplate(`{{${' '.repeat(7_900)}`, {})).toHaveLength(7_902);
+    expect(renderTemplate(`{{${' '.repeat(7_900)}topic }}`, { topic: 'tea' })).toBe('tea');
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it('returns empty for undefined templates', () => {
     expect(renderTemplate(undefined, {})).toBe('');
   });
