@@ -178,7 +178,7 @@ const isPartOfIt = (said: string): boolean => {
   if (!PLACE_IN_IT.test(said)) return false;
   const pieces = piecesOf(said);
   const thing = pieces.findIndex((p) => isAppIntent(p) || isWebsiteIntent(p));
-  return PLACE_IN_IT.test(pieces.slice(0, thing + 1).join(' ')) || thing < 0;
+  return pieces.slice(0, thing + 1).some((p) => PLACE_IN_IT.test(p)) || thing < 0;
 };
 /** Words they want worked on came along: "turn this into a website: …" is about those. */
 const MATERIAL = /^[^\n:]{0,200}[:\n][\s\S]{300,}/;

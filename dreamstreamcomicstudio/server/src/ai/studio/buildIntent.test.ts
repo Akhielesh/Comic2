@@ -367,6 +367,12 @@ describe('with a page in the chat', () => {
     build a game with a boss in every level
   `))('one more: %s', (text) => expect(asksForAnother(text)).toBe(true));
 
+  it.each([
+    'Great work on this.\n\nGame 2: make me a snake game with a boss on every level',
+    'Build on this:\n\nApp idea: make me a quiz app with a timer on every page',
+    'No more changes on this\nWebsite next: build me a website for my bakery with a menu on every page'
+  ])('one more, and no place is read across the end of a line: %j', (text) => expect(asksForAnother(text)).toBe(true));
+
   it.each(lines(`
     make this a two-player game
     make it a harder game
