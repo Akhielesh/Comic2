@@ -38,7 +38,17 @@ describe('account deletion, shared', () => {
   it('counts the grace from the request', () => {
     const at = Date.parse('2026-12-10T12:00:00.000Z');
     expect(purgeAfterFor(at)).toBe('2027-01-09T12:00:00.000Z');
+    expect(purgeAfterFor(at + 3_600_000)).toBe('2027-01-09T13:00:00.000Z');
     expect(DELETION_GRACE_DAYS).toBe(30);
+  });
+
+  it('never comes due while the day before the named day is still going on somewhere', () => {
+    // Asked at 9 pm on December 10 in Los Angeles (05:00 UTC the next day), and told January 10.
+    const due = purgeAfterFor(Date.parse('2026-12-11T05:00:00.000Z'));
+    expect(due).toBe('2027-01-10T12:00:00.000Z');
+    expect(deletionDateLabel(due)).toBe('January 10, 2027');
+    expect(new Date(due).toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles' })).toBe('1/10/2027');
+    expect(new Date(due).toLocaleDateString('en-US', { timeZone: 'Pacific/Honolulu' })).toBe('1/10/2027');
   });
 
   it('reads a status defensively', () => {
@@ -59,6 +69,8 @@ describe('account deletion, shared', () => {
     expect(parseDeletionStatus({ available: true, state: 'none', keptPrivate: 2 })?.keptPrivate).toBeUndefined();
     expect(parseDeletionStatus({ available: true, state: 'none', planEnded: true })?.planEnded).toBe(true);
     expect(parseDeletionStatus({ available: true, state: 'none', planEnded: 'yes' })?.planEnded).toBeUndefined();
+    expect(parseDeletionStatus({ available: true, state: 'none', planEnding: true })?.planEnding).toBe(true);
+    expect(parseDeletionStatus({ available: true, state: 'scheduled', purgeAfter: '2027-01-09T12:00:00.000Z', planEnding: true })?.planEnding).toBeUndefined();
   });
 
   it('tells adults and young creators the same truths, without money', () => {
@@ -83,7 +95,7 @@ describe('account deletion, shared', () => {
 
   it('says what is kept exactly as the purge keeps it', () => {
     const adult = deletionCopy({ young: false, purgeDate: 'x' });
-    expect(adult.kept).toBe('We keep only what the law or payments require: receipts held by our payment processor, and safety records that no longer name you. Neither holds your comics or anything you wrote.');
+    expect(adult.kept).toBe('We keep only what the law or payments require: receipts held by our payment processor, safety records that no longer name you, and your address if you unsubscribed from our emails, so we never write to it again. None of it holds your comics or anything you wrote.');
     expect(adult.kept).not.toMatch(/records of safety reports/);
   });
 
@@ -112,5 +124,8 @@ describe('account deletion, shared', () => {
     const ended = keepAccountCopy({ planEnded: true });
     expect(ended.message).toMatch(/Your plan ended while your account was set to be deleted/);
     expect(ended.message).not.toMatch(/\$|¢|cents?\b|dollars?|Billing/i);
+    const ending = keepAccountCopy({ planEnding: true });
+    expect(ending.message).toMatch(/Your plan is still set to end: turn its renewal back on in Settings › Billing\./);
+    expect(ending.message).not.toMatch(/\$|¢|cents?\b|dollars?/i);
   });
 });

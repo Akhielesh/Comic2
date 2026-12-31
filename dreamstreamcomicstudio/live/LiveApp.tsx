@@ -33,6 +33,10 @@ const MonitorViewer = lazy(() => import('./views/MonitorViewer').then((m) => ({ 
 const MonitorJoin = lazy(() => import('./views/MonitorJoin').then((m) => ({ default: m.MonitorJoin })));
 const CallsView = lazy(() => import('./views/CallsView').then((m) => ({ default: m.CallsView })));
 const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
+// Only for somebody signed in. When it can't load, the page goes on without it: a stream or a camera matters more.
+const DeletionNotice = lazy<React.ComponentType<{ push: PushToast }>>(() =>
+  import('./views/account/DeletionNotice').then((m) => ({ default: m.DeletionNotice }), () => ({ default: () => null })),
+);
 import { useCalls } from './calls/callCenter';
 import { CallHost } from './views/calls/CallHost';
 import { InviteHost } from './views/monitor/InviteHost';
@@ -551,6 +555,11 @@ export function LiveApp() {
       )}
 
       <div className={cx('content', !fullBleed && 'has-tabbar')} style={fullBleed ? { minHeight: '100vh' } : undefined}>
+        {!fullBleed && account.userId && (
+          <Suspense fallback={null}>
+            <DeletionNotice push={push} />
+          </Suspense>
+        )}
         {gate !== 'open' ? (
           <SignInGate gate={gate} view={route.view} finishing={authPending} push={push} />
         ) : (
