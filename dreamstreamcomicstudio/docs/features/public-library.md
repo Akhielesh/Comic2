@@ -6,7 +6,7 @@ arranged the page), `services/libraryShelves.ts` (what each shelf shows), `servi
 names), `services/libraryLikes.ts` (one like record per comic), `services/db.ts` `getPublicProjectsByUser` (a public
 profile's comics), `services/stats.ts` (public counts). Tests: `services/publicListing.test.ts`,
 `components/PublicGallery.test.tsx`, `components/PublicGallery.sections.test.tsx`,
-`components/publicGallery.layout.test.ts`, `services/libraryLayout.test.ts`, `services/libraryShelves.test.ts`,
+`components/PublicGallery.pages.test.tsx`, `components/publicGallery.layout.test.ts`, `services/bootEntry.test.ts`, `services/libraryLayout.test.ts`, `services/libraryShelves.test.ts`,
 `services/libraryStyles.test.ts`, `components/comicstudio/library/*.test.*`, `services/libraryLikes.test.ts`,
 `services/db.publicProjects.test.ts`, `services/db.likes.test.ts`, `tests/e2e/library.responsive.spec.ts`.
 
@@ -43,28 +43,51 @@ The Library is one page of sections. Each has an id, a default place and, except
 |---|---|
 | Featured comic | One large comic: § The featured comic |
 | Continue reading | Comics with a saved place, the one read last first, each with a thin line and "Page 7 of 15". The small **Reading progress** menu on this row has the guest's line and the member's sync settings |
-| For you | Today's three Discover picks, the cover beside its words: the reason ("Because you read …", "Liked by readers", "Published Nov 2026") and the overview |
-| Coming soon, Series and collections | As in their own sections below |
-| New comics | The members' comics that came out last, newest first |
+| For you | Today's three Discover picks, the cover beside its words: the reason ("Because you read …", "Liked by readers", "Published Nov 2026"), the overview and the facts |
+| Coming soon | The comics with a release day, soonest first |
+| Series and collections | One row for both, until there are four of each (`SETS_APART_MIN`); then a row for each |
+| New comics | The members' comics that came out last, newest first, while the page holds every comic there is |
 | Studio Originals | The approved editions |
 | Kids-friendly | Comics rated G or PG. An unrated comic is never here |
-| Art styles | **Browse by style** (a tile per style), then a shelf per style |
+| Browse by style | A tile for each style with two comics or more, then a shelf for each larger style |
 | All comics | Every comic: sort, the Kids-friendly filter, the full cards with likes and look actions, Load more |
 | Studio samples | The two samples |
 
 **One request.** The shelves are made from what the page loads anyway: the first page of the listing (48 comics, the
 most liked first) and the Studio Originals. They do not change with a sort, a search or Load more, so nothing above the
-reader moves. A comic beyond the first page reaches Continue reading through the revalidated earlier reads.
+reader moves. A comic beyond the first page reaches Continue reading through the revalidated earlier reads, which are
+asked for again whenever the first page is, so a comic that has been withdrawn leaves that row too.
+
+That page is the best liked comics, so in a larger Library it cannot say which are the newest, nor how many comics a
+style has. There New comics is left out (**Recent** in All comics has them), and a style's tile and page say "7 comics so
+far" (`home.whole`).
 
 **A shelf** (`components/ds/Shelf.tsx` with `fit`) is one sideways list: whole covers with the edge of the next one
 showing, snapping to a cover. With a mouse it has two arrows that go a row of covers at a time; the one that has nowhere
-to go is hidden and hands its focus to the other. **See all** shows when the topic holds more than the shelf. It opens
-the topic in place of the shelves, under its own title, with **Back to Library**; the browser's Back does the same, and
-the focus returns to the button that opened it. The address does not change. A card on a shelf is one link: cover, title,
-one quiet line. The rating is that line's first word; nothing is written on the art, because a cover carries its own title.
+to go is hidden and hands its focus to the other. A card on a shelf is one link: cover, title, one quiet line. The rating
+is that line's first word; nothing is written on the art, because a cover carries its own title. One to three comics
+coming soon, series or collections would leave most of a wide row empty, so each has its words beside its cover, as in
+For you.
 
-**The search** is a field in the heading. While there are words in it, All comics shows the results in place of every
-section; clearing it brings them back.
+**See all** shows when the topic holds more than the shelf. It opens the topic in place of the shelves, under its own
+title and in the shelf's order, with **Back to Library**. The browser's Back does the same. The page comes back as it was
+left, with every comic that was loaded, and the focus is on the button that opened the topic. Nothing is asked for again:
+the page's own listing is put aside meanwhile. Only Kids-friendly in a Library of more than one page asks for a listing
+of its own. The address does not change; the topic is written in its history entry (`libraryTopic`), so a reload opens it
+again (`services/bootEntry.ts` reads that entry before the app drops what a reload leaves behind).
+
+**Load more comics** adds the next comics after the ones on the page and moves nothing above them: the Discover order, the
+liked styles first and the comics no row has shown first, is applied to each page of the listing on its own. The focus
+goes to the first comic that came. When none of them is shown here (finished comics that are hidden, another style) the
+page says so.
+
+**The search** is a field in the heading. It finds titles, and in the comics the page holds also styles and formats.
+While there are words in it, All comics shows the results in place of every section; clearing it brings them back. A
+search for a style offers **See every Manga comic**. When nothing matches, **Clear search** empties the field and leaves
+the focus in it.
+
+**Clear filters** goes back to the Library as the person arranged it: a Kids-friendly filter switched on in Arrange stays.
+With a keyboard the page's first stop is **Skip to All comics**.
 
 ### When a shelf shows
 
@@ -79,25 +102,33 @@ A shelf earns its place by showing something. The numbers are named constants in
 | `SHELF_NEW_MIN` | 2 | The comics a shelf must have that no earlier row shows |
 | `SHOWN_MAX` | 2 | A comic in this many rows is left off the next one |
 | `SHELF_MAX`, `NEW_MAX` | 12, 10 | The most covers in a shelf, and in New comics |
+| `NEW_MIN` | 4 | Fewer new comics lead All comics instead |
 | `KIDS_MIN` | 4 | Kids-friendly needs this many, and some comic that is not |
+| `TOPIC_MOST_BELOW` | 24 | In a smaller Library a Kids-friendly shelf that would hold more than half of the comics is All comics again. Studio Originals are left out in the same way at every size |
 | `STYLE_MIN`, `STYLE_SHELVES_MAX` | 3, 4 | Comics a style needs for a shelf, and the most style shelves |
-| `BROWSE_MIN` | 3 | Styles that Browse by style needs, one of them with two comics or more |
+| `BROWSE_MIN`, `BROWSE_STYLE_MIN` | 3, 2 | Styles that Browse by style needs, and the comics each of them must have |
 
 `planShelves` decides the rows in the page's own order, wherever the person has put the sections: moving a section only
 moves it. A hidden section counts for nothing. After liked styles, a shelf starts with the comics no row has shown, and
-a liked style's own shelf is decided before the rows that begin with it.
+a liked style's own shelf is decided before the rows that begin with it. All comics in its Discover order starts with them
+too (`discoverOrder`), so the covers under a short page's shelves are not the ones just above. While the Library is
+mostly Studio Originals that makes the page the featured comic, For you and All comics.
 
 ### The featured comic
 
 The day's comic is the UTC day's number round the list of Studio Originals (without any, round the comics with a cover,
 newest first), so it is the same for everybody on a day. There is no timer and nothing at random. A comic the reader is in
 the middle of does not take its place; when the day's comic happens to be one, its button reads "Continue from page 7".
+A reader whose page leaves the day's comic out (Kids-friendly, finished comics hidden) has the next one on the list that
+it does not; leaving out any other comic changes nothing.
 It shows the title, one line of facts (pages, rating, technique), the opening of the overview (`openingWords`: its first
 whole sentence), **Read**, and for an Original the quiet **Start a comic like this**. The words are beside the art or
-under it, never on it, and the art is always whole: portrait art stands on the well colour, landscape art fills the end
-of the frame. With Kids-friendly on only G and PG comics take part.
+under it, never on it, and the art is always whole. It is the page's largest cover at every width and cover size: on a
+wide page it fills the end of the frame from edge to edge, portrait or landscape, and on a phone it is above the words.
+Its frame is there before the picture, in the cover's own shape (`coverShapeOf`). While Arrange is open beside it on a
+desktop the art moves clear of the panel.
 
-### Art styles
+### The names of styles
 
 A listing row's style name and page count are read as untrusted words (`services/libraryStyles.ts`): the type is
 checked, a name is one short line of at most 60 characters with nothing like a link in it, and a page count is a whole
@@ -110,14 +141,19 @@ somebody typed is at most that one card's plain text.
 **Arrange**, at the end of the heading, opens a panel under the button on a desktop and a sheet on a phone
 (`components/comicstudio/library/LibraryArrange.tsx`, loaded on the first tap). Changes show on the page at once.
 
+On a phone the sheet covers half of the page, so a change scrolls the section it is about into view above it. The panel's
+title and Close stay in place while the rest scrolls.
+
 - **Sections:** a row for each, with a handle to drag it, **Move up** and **Move down**, and a switch. A section that is
-  on and has nothing in it says "Nothing to show right now".
+  on and has nothing in it says "Nothing to show right now". Browse by style says that it brings a shelf for each larger
+  style with it.
 - **Cover size:** Small, Medium or Large, for the shelves and the grid.
 - **Featured comic:** Today's pick, My choice (from at most 12: the Originals, then the newest) or Off.
 - **Styles I like:** a chip for each style on the page. Comics in these styles come first on the shelves and in Discover.
 - **Hide comics I have finished:** they leave every section. All comics says how many are hidden, and a search still
   finds them.
-- **Kids-friendly only:** the filter starts switched on. The button in All comics still changes it for the visit.
+- **Kids-friendly only:** the filter starts switched on. The button in All comics still changes it for the visit. A filter
+  that is on stays on when the account changes.
 - **Reading progress:** the same controls as in the menu, while Continue reading is not on the page.
 - **Put everything back**, with **Undo**.
 
@@ -380,8 +416,10 @@ has blocked the other ([contract](../ios/README.md#22-report-this-picture-and-bl
 
 ## Layout
 
-- **Heading:** the title, the search and Arrange in one row; below 900 px the search has a row of its own. With larger
-  text, what no longer fits beside the title goes under it.
+- **Heading:** the title, the search and Arrange in one row; below 900 px the search has a row of its own.
+- **Larger text:** what no longer fits beside the title goes under it. From about 130% (`data-large-text`, `isLargeText`)
+  no title or name is cut after two lines, the grid has two cards to a row (one below 900 px) and a shelf's cards grow
+  with the text; the next one still peeks in.
 - **Search:** one row at every width. The field shrinks, and the submit never wraps under it. Below 360 px the submit is
   the magnifier alone, a 44 px square named "Search". Under touch the submit is 44 px tall at every width.
 - **Dates:** a card's date sits below its title with a small gap, never pulled up into it.
@@ -397,6 +435,9 @@ These were checked on the real Library (fixture rows and Originals) at 320 × 56
 inside the inset bands.
 
 ## A small Library
+
+With five to ten comics the grid has as many to a row as leave the least of it empty (`data-count`): five or six in one
+row, seven and eight in rows of four, nine and ten in rows of five. A cover size somebody chose stands.
 
 With no listed Originals and `LIBRARY_TOOLS_MIN` (6) member comics or fewer the Library shows the comics and nothing else: no search box, sort,
 Kids-friendly toggle or visible count (the count stays in a screen-reader status). Arrange is there at every size. With
