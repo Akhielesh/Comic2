@@ -19,8 +19,8 @@ const Mark: React.FC<{ step: RunStep }> = ({ step }) => {
   if (step === 'failed') {
     return (
       <span data-step={step} className="flex h-3.5 flex-col justify-between">
-        <span className={cn(BAR, 'h-[5px]')} />
-        <span className={cn(BAR, 'h-[5px]')} />
+        <span className={BAR} style={{ height: 5 }} />
+        <span className={BAR} style={{ height: 5 }} />
       </span>
     );
   }
@@ -35,7 +35,7 @@ const shown = (steps: readonly RunStep[]): readonly RunStep[] => {
 };
 
 export const RunStrip: React.FC<{ steps: readonly RunStep[]; className?: string }> = ({ steps, className }) => (
-  <span aria-hidden="true" data-slot="run-strip" className={cn('ds-stagger inline-flex h-3.5 shrink-0 items-end gap-[3px]', className)}>
+  <span aria-hidden="true" data-slot="run-strip" className={cn('ds-stagger inline-flex h-3.5 shrink-0 items-end', className)} style={{ gap: 3 }}>
     {shown(steps).slice(0, MOST).map((step, i) => <Mark key={i} step={step} />)}
   </span>
 );

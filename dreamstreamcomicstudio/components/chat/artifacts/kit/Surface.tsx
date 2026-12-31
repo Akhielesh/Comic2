@@ -43,8 +43,8 @@ export const Surface: React.FC<SurfaceProps> = ({ header, right, footer, classNa
 
 // Standard widget header text: quiet semibold title + small muted subtitle, matching
 // the calm-studio HEADING/MUTED tokens. Use these instead of font-display headers.
-export const SurfaceTitle: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
-  <h3 className={`text-sm font-semibold tracking-tight text-[var(--ds-ink)] truncate ${className}`}>{children}</h3>
+export const SurfaceTitle: React.FC<{ children: React.ReactNode; className?: string; style?: React.CSSProperties }> = ({ children, className = '', style }) => (
+  <h3 className={`text-sm font-semibold tracking-tight text-[var(--ds-ink)] truncate ${className}`} style={style}>{children}</h3>
 );
 
 export const SurfaceSubtitle: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (

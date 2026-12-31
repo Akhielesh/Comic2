@@ -88,7 +88,7 @@ const FileLine: React.FC<{ file: MadeFile; alone: boolean; open: boolean; onLook
           tabIndex={0}
           role="group"
           aria-label={`The start of ${base}`}
-          className={cn('!m-0 max-h-44 overflow-auto !rounded-none !border-0 px-3 py-2 font-mono text-[11px] leading-4 text-[var(--ds-ink)]', FOCUS_RING, 'focus-visible:-outline-offset-2')}
+          className={cn('!my-0 max-h-44 overflow-auto !rounded-none !border-0 px-3 py-2 font-mono text-[11px] leading-4 text-[var(--ds-ink)]', FOCUS_RING, 'focus-visible:-outline-offset-2')}
           style={{ background: 'var(--ds-well)' }}
         >
           {start}

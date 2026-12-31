@@ -70,7 +70,7 @@ const FinishedSlides: React.FC<{ code: string }> = ({ code }) => {
     <div className="my-2">
       <DeckDraftCard data={{ draftId: 'slides', deck: made.deck, overlaps: [], governed: true }} />
       {missingFrom(made).map((said) => (
-        <p key={said} className="!mb-0 !mt-2 text-[13px] text-[var(--ds-muted)]">{said}</p>
+        <p key={said} className="!my-0 pt-2 text-[13px] text-[var(--ds-muted)]">{said}</p>
       ))}
     </div>
   );

@@ -84,8 +84,8 @@ const TextBox: React.FC<{ el: DeckText; theme: DeckPreviewTheme }> = ({ el, them
   const rtl = atTheRight && (el.paragraphs || []).some((p) => hasRightToLeft(runsText(p.runs)));
   return (
     <div
-      className={`flex h-full w-full flex-col overflow-hidden leading-[1.2] ${role === 'body' || role === 'caption' ? 'justify-start' : 'justify-center'}`}
-      style={{ padding: `${ptToCqw(2)} ${ptToCqw(4)}`, fontSize: ptToCqw(size), color: isHex(el.color) ? el.color : role === 'caption' ? `color-mix(in srgb, ${theme.text} 65%, ${theme.background})` : theme.text, textAlign: el.align && el.align !== 'left' ? el.align : 'start', fontWeight: role === 'title' ? 700 : 400, fontStyle: role === 'quote' ? 'italic' : undefined }}
+      className={`flex h-full w-full flex-col overflow-hidden ${role === 'body' || role === 'caption' ? 'justify-start' : 'justify-center'}`}
+      style={{ padding: `${ptToCqw(2)} ${ptToCqw(4)}`, lineHeight: 1.2, fontSize: ptToCqw(size), color: isHex(el.color) ? el.color : role === 'caption' ? `color-mix(in srgb, ${theme.text} 65%, ${theme.background})` : theme.text, textAlign: el.align && el.align !== 'left' ? el.align : 'start', fontWeight: role === 'title' ? 700 : 400, fontStyle: role === 'quote' ? 'italic' : undefined }}
     >
       {(el.paragraphs || []).map((p, i) => (
         <div
@@ -113,7 +113,7 @@ const TableBox: React.FC<{ el: DeckTable; theme: DeckPreviewTheme }> = ({ el, th
   // The columns of a table in Arabic or Hebrew begin at the right; a number in it is written as anywhere.
   const rtl = mostlyFromTheRight((el.rows || []).map((row) => (row.cells || []).map((c) => runsText(c.runs)).join(' ')).join(' '));
   return (
-    <table dir={rtl ? 'rtl' : 'ltr'} className="!m-0 !table h-full w-full table-fixed border-collapse leading-[1.2]" style={{ fontSize: ptToCqw((el.rows || []).length > 10 ? 11 : 14), color: theme.text }}>
+    <table dir={rtl ? 'rtl' : 'ltr'} className="!my-0 !table h-full w-full table-fixed border-collapse" style={{ lineHeight: 1.2, fontSize: ptToCqw((el.rows || []).length > 10 ? 11 : 14), color: theme.text }}>
       <tbody>
         {(el.rows || []).map((row, r) => (
           <tr key={r} style={{ fontWeight: el.header && r === 0 ? 700 : 400 }}>
@@ -270,7 +270,7 @@ const ElementBox: React.FC<{ el: DeckElement; theme: DeckPreviewTheme; flagged: 
     if (line) style.borderTop = `1px solid ${el.stroke || theme.text}`;
     else if (el.stroke) style.border = `1px solid ${el.stroke}`;
   } else if (el.kind === 'image' && el.ref?.kind === 'data' && el.ref.dataUri.startsWith('data:image/')) {
-    body = <img src={el.ref.dataUri} alt={el.alt || 'Picture'} draggable={false} className={`!m-0 !rounded-none ${el.fit === 'cover' ? 'object-cover' : 'object-contain'}`} style={{ width: '100%', height: '100%', maxWidth: 'none' }} />;
+    body = <img src={el.ref.dataUri} alt={el.alt || 'Picture'} draggable={false} className={`!my-0 !rounded-none ${el.fit === 'cover' ? 'object-cover' : 'object-contain'}`} style={{ width: '100%', height: '100%', maxWidth: 'none' }} />;
   } else if (el.kind === 'image') {
     body = (
       <div className="flex h-full w-full items-center justify-center overflow-hidden text-center" style={{ fontSize: ptToCqw(10), color: theme.text, background: `${theme.text}14` }}>
@@ -362,15 +362,15 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
     }
   };
 
-  // A card inside an answer (SlidesCard) stands under .message-body, whose headings are larger: hence the ! below.
+  // A card inside an answer (SlidesCard) stands under .message-body, whose headings are larger: hence the ! and the sizes set below.
   const header = (
     <span className="flex min-w-0 items-center gap-2">
       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--ds-well-strong)] text-[var(--ds-ink)]">
         <Presentation className="h-4 w-4" aria-hidden />
       </span>
       <span className="min-w-0">
-        <SurfaceTitle className="!m-0 !text-sm">Slide deck</SurfaceTitle>
-        <SurfaceSubtitle className="!m-0">{deck?.title || 'Untitled deck'}</SurfaceSubtitle>
+        <SurfaceTitle className="!my-0" style={{ fontSize: 14, lineHeight: '20px' }}>Slide deck</SurfaceTitle>
+        <SurfaceSubtitle className="!my-0">{deck?.title || 'Untitled deck'}</SurfaceSubtitle>
       </span>
     </span>
   );
@@ -445,7 +445,7 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
         {slides.length > 1 && (
           <section aria-label="Slides" className="min-w-0">
             <div className="mb-1 flex items-center gap-1">
-              <h4 className={`${OVERLINE} !m-0 min-w-0 flex-1 !text-[11px]`}>Slides</h4>
+              <h4 className={`${OVERLINE} !my-0 min-w-0 flex-1`} style={{ fontSize: 11 }}>Slides</h4>
               <IconButton size="sm" label="Previous slide" disabled={at === 0} onClick={() => show(at - 1)}>
                 <ChevronLeft />
               </IconButton>
@@ -456,9 +456,9 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
                 <ChevronRight />
               </IconButton>
             </div>
-            <ol ref={strip} className="!m-0 flex min-w-0 snap-x gap-2 overflow-x-auto pb-1" style={{ listStyle: 'none', paddingInline: 0 }}>
+            <ol ref={strip} className="!my-0 flex min-w-0 snap-x gap-2 overflow-x-auto pb-1" style={{ listStyle: 'none', paddingInline: 0 }}>
               {slides.map((slide, i) => (
-                <li key={slide.id} className="!m-0 w-[120px] shrink-0 snap-start">
+                <li key={slide.id} className="!my-0 w-[120px] shrink-0 snap-start">
                   <button
                     type="button"
                     onClick={() => setSelected(i)}
