@@ -26,6 +26,12 @@ import {
   versionList
 } from './bookModel';
 
+/** The sample book with nothing drawing: its queued and drawing pages wait for a start instead. */
+const atRest = (over: Partial<ComicDoc> = {}): ComicDoc => {
+  const doc = makeSampleDoc(over);
+  return { ...doc, pages: doc.pages.map((p) => (p.render.status === 'queued' || p.render.status === 'rendering' ? { ...p, render: { status: 'none', history: [] } } : p)) };
+};
+
 describe('versionList (v1 = oldest, stable across swaps)', () => {
   it('numbers current, history and archived versions by creation time with recorded meta', () => {
     const doc = richDoc();
@@ -114,9 +120,21 @@ describe('clips and the dock summary', () => {
 
   it('the closed strip says only what the book still lacks: no counts, no versions, no money', () => {
     expect(dockSummary(richDoc())).toBe('');
-    expect(dockSummary(makeSampleDoc())).toBe('No cover yet');
-    expect(dockSummary(makeSampleDoc({ book: { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' } }))).toBe('');
-    expect(dockSummary(makeSampleDoc({ pages: [], spend: { totalUsd: 0, byKind: {}, entries: [] } }))).toBe('No pages yet');
+    expect(dockSummary(atRest())).toBe('No cover yet');
+    expect(dockSummary(atRest({ book: { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' } }))).toBe('');
+  });
+
+  it('the closed strip says nothing before there are pages, nor while the cover may be on its way', () => {
+    expect(dockSummary(atRest({ pages: [] }))).toBe('');
+    const plan = (status: 'proposed' | 'running' | 'paused' | 'done' | 'declined'): ComicDoc['workPlan'] => ({
+      id: 'wp_1', kind: 'book', status, createdAt: 1, steps: [{ id: 'w1', kind: 'pages', label: 'Draw 3 pages', count: 3, usd: 0.2, status: 'todo' }]
+    });
+    // An offer stands, its run is on, or it stopped for an answer: the card in the chat says what is left.
+    for (const status of ['proposed', 'running', 'paused'] as const) expect(dockSummary(atRest({ workPlan: plan(status) })), status).toBe('');
+    for (const status of ['done', 'declined'] as const) expect(dockSummary(atRest({ workPlan: plan(status) })), status).toBe('No cover yet');
+    // The cover itself is being drawn.
+    const base = atRest();
+    expect(dockSummary({ ...base, cover: { ...base.cover, render: { status: 'rendering', history: [] } } })).toBe('');
   });
 });
 

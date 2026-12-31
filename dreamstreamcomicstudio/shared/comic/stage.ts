@@ -185,7 +185,7 @@ const list = <T>(v: T[] | undefined | null): T[] => (Array.isArray(v) ? v : []);
 type PagePicture = 'drawn' | 'drawing' | 'withheld' | 'failed' | 'none';
 
 /** Where one page stands. A redraw in flight, or one that failed, still has the earlier picture on the page. */
-const pagePicture = (render: RenderState | undefined): PagePicture => {
+export const pagePicture = (render: RenderState | undefined): PagePicture => {
   const state = progressState(render);
   if (state === 'drawn') return 'drawn';
   if (state === 'withheld') return 'withheld';

@@ -113,6 +113,30 @@ describe('ShareSheet for a young creator', () => {
     );
   });
 
+  it('a book with every page drawn says one thing before its tiles; with three pages missing it says that too', async () => {
+    const book = (missing: number) => {
+      const studio = studioWith(NEVER_PUBLISHED);
+      const page = studio.doc!.pages[0]!;
+      studio.doc!.pages = Array.from({ length: 4 }, (_, i) => ({
+        ...page,
+        id: `pg_${i + 1}`,
+        n: i + 1,
+        render: i < 4 - missing ? { status: 'ready' as const, history: [], asset: { path: `u/p/${i + 1}.webp`, source: 'generated' as const, at: 1 } } : { status: 'none' as const, history: [] }
+      }));
+      return studio;
+    };
+    const whole = render(<ShareSheet studio={book(0)} open onClose={vi.fn()} />);
+    expect(screen.getByText('Private. Only you can see it.')).toBeInTheDocument();
+    expect(screen.getByText(/^Pick who gets to read it\./).textContent).toBe('Pick who gets to read it.');
+    whole.unmount();
+    render(<ShareSheet studio={book(3)} open onClose={vi.fn()} />);
+    expect(screen.getByText(/^Pick who gets to read it\./).textContent).toBe('Pick who gets to read it. 3 pages have no picture yet.');
+    // The protections are as they were: the family link first, and the Library behind a grown-up.
+    expect(await screen.findByRole('radio', { name: 'Share with my family' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Put it in the Library' }));
+    expect(screen.getByRole('alertdialog', { name: 'Check with a grown-up' })).toBeInTheDocument();
+  });
+
   it('"Put it in the Library" asks for a grown-up first, before a first publish too; "Keep the family link" keeps it', async () => {
     const studio = studioWith(NEVER_PUBLISHED);
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
