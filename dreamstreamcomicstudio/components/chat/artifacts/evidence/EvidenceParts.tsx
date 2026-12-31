@@ -83,6 +83,7 @@ export const QuoteRow: React.FC<{ f: EvidenceFinding; about: About; claim: strin
   const { on } = useLinked(f.id);
   const tier = tierOf(f, about);
   const moved = Object.hasOwn(api.moves, f.id);
+  const told = `The same ${f.kind === 'study' ? 'study' : 'story'} on ${plural(f.copies?.length ?? 0, 'other site')}`;
   return (
     <li
       id={rowId}
@@ -110,8 +111,8 @@ export const QuoteRow: React.FC<{ f: EvidenceFinding; about: About; claim: strin
         <Notice f={f} />
         {f.copies?.length ? (
           <p className={cn('m-0', WIDGET_CAPTION)}>
-            <SourcesButton sources={f.copies.map((c) => ({ url: c.url, site: c.site, ...(c.title ? { title: c.title } : {}) }))} fact={claim} className="underline decoration-[color:var(--ds-faint)] underline-offset-2">
-              {`The same ${f.kind === 'study' ? 'study' : 'story'} on ${plural(f.copies.length, 'other site')}`}
+            <SourcesButton sources={f.copies.map((c) => ({ url: c.url, site: c.site, ...(c.title ? { title: c.title } : {}) }))} fact={claim} name={`${told}: ${f.copies.map((c) => c.site).join(', ')}`} className="underline decoration-[color:var(--ds-faint)] underline-offset-2">
+              {told}
             </SourcesButton>
             , counted once
           </p>
@@ -185,7 +186,7 @@ export const Controls: React.FC<{ findings: readonly EvidenceFinding[]; filter: 
               onClick={() => toggle(kind)}
               className={cn(FILTER_CHIP, filter.kinds.includes(kind) ? FILTER_CHIP_ON : cn(CHIP_VARIANT.outline, 'can-hover:hover:border-[var(--ds-control-border-hover)] can-hover:hover:text-[var(--ds-ink)]'), FOCUS_RING, '-outline-offset-2')}
             >
-              <span>{KIND_NAMES[kind].many}</span> <span className="tabular-nums opacity-80">{n}</span>
+              <span>{KIND_NAMES[kind].many}</span> <span className="font-normal tabular-nums">{n}</span>
             </button>
           ))}
         </div>

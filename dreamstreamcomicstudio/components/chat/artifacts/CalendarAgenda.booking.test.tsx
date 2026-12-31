@@ -80,3 +80,26 @@ describe('CalendarAgenda free time after a booking', () => {
     expect(offers()).toHaveLength(1);
   });
 });
+
+describe('CalendarAgenda free time in the week', () => {
+  it('can be booked from the week the answer opens on, with its day beside the hours', async () => {
+    render(<CalendarAgenda data={agenda({ view: 'week' })} />);
+    expect(offers()).toHaveLength(2);
+    expect(offers()[0].textContent).toMatch(/^Tomorrow /);
+    fireEvent.click(offers()[0]);
+    expect(await screen.findByPlaceholderText('Event title')).toBeTruthy();
+  });
+
+  it('shows six of many, and says how many more there are', () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ start: at(9 + i).toISOString(), end: new Date(at(9 + i).getTime() + 30 * 60_000).toISOString() }));
+    render(<CalendarAgenda data={agenda({ view: 'week', freeSlots: many })} />);
+    expect(offers()).toHaveLength(6);
+    expect(screen.getByText('2 more: open a day')).toBeTruthy();
+  });
+
+  it('shows the times without a button in a calendar that is only read', () => {
+    render(<CalendarAgenda data={agenda({ view: 'week', canWrite: false })} />);
+    expect(offers()).toHaveLength(0);
+    expect(screen.getByRole('group', { name: 'Free time' }).textContent).toContain('Tomorrow');
+  });
+});

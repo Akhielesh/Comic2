@@ -32,9 +32,12 @@ for (const __s of __x) { try { const v = await eval('(' + __s + ')'); __o.push({
 console.log(__m + JSON.stringify(__o)); })(${JSON.stringify(mark)}, ${exprs});`;
   }
   // A namespace of its own: a name from an earlier run must not make a check pass now.
-  return `import json as __j
+  // Python here may wait at the top of a program (`await`), so the code is compiled to allow that and waited for.
+  return `import ast as __a, inspect as __i, json as __j
 __ns = {'__name__': '__main__'}
-exec(compile(${JSON.stringify(code)}, 'your code', 'exec'), __ns)
+__run = eval(compile(${JSON.stringify(code)}, 'your code', 'exec', flags=__a.PyCF_ALLOW_TOP_LEVEL_AWAIT, dont_inherit=True), __ns)
+if __i.iscoroutine(__run):
+    await __run
 def __check(names):
     out = []
     def plain(o):

@@ -49,6 +49,8 @@ const Studio: React.FC<Partial<ChatSourcesHostProps>> = (props) => (
   </>
 );
 const chip = () => document.querySelector<HTMLButtonElement>('[data-source-chip]');
+/** What the eye reads on it; its name for a screen reader is one sentence. */
+const shown = () => [...(chip()?.children ?? [])].filter((n) => !n.classList.contains('sr-only')).map((n) => n.textContent).join('');
 const openList = async () => {
   fireEvent.click(chip() ?? within(screen.getByRole('navigation', { name: 'Side' })).getByRole('button'));
   return within(await screen.findByRole('dialog', { name: 'Usage and balances' }, { timeout: 5_000 }));
@@ -83,8 +85,8 @@ describe('the chip by the model', () => {
   it('shows DreamStream usage as a share, never money, and reads no balance', async () => {
     publishAllowanceStatus(usage());
     render(<Studio />);
-    expect(chip()?.textContent).toBe('62%left');
-    expect(chip()?.getAttribute('aria-label')).toBe('DreamStream usage, 62% left. See all sources');
+    expect(shown()).toBe('62%left');
+    expect(chip()).toHaveAccessibleName('DreamStream usage, 62% left. See all sources');
     expect(document.body.textContent).not.toMatch(/\$/);
     expect(mocks.check).not.toHaveBeenCalled();
   });
@@ -93,12 +95,12 @@ describe('the chip by the model', () => {
     addKey({ provider: 'openrouter', key: FIRST });
     publishAllowanceStatus(usage({ governed: false }));
     render(<Studio />);
-    await waitFor(() => expect(chip()?.textContent).toBe('$12.40left'));
+    await waitFor(() => expect(shown()).toBe('$12.40left'));
     expect(mocks.check).toHaveBeenCalledTimes(1);
     const spend = followChatSpend('openrouter', false);
     act(() => spend.answered({ source: 'openrouter', usage: { providerCostUsd: 0.4 }, billing: { byokBypass: true } }));
-    expect(chip()?.textContent).toBe('≈$12.00left');
-    expect(chip()?.getAttribute('aria-label')).toBe('OpenRouter key ending in aaaa, about $12.00 left. See all sources');
+    expect(shown()).toBe('≈$12.00left');
+    expect(chip()).toHaveAccessibleName('OpenRouter key ending in aaaa, about $12.00 left. See all sources');
     expect(screen.getByRole('navigation', { name: 'Side' }).textContent).toContain('$12.00');
   });
 
@@ -106,10 +108,10 @@ describe('the chip by the model', () => {
     addKey({ provider: 'anthropic', key: 'demo-anthropic-cccc' });
     addKey({ provider: 'openrouter', key: FIRST });
     const { rerender } = render(<Studio provider="anthropic" />);
-    expect(chip()?.textContent).toBe('••cccc');
+    expect(shown()).toBe('••cccc');
     mocks.check.mockResolvedValue({ report: { ...report('openrouter', 0), status: 'unavailable', refused: true }, saved: false });
     rerender(<Studio />);
-    await waitFor(() => expect(chip()?.textContent).toBe('Key refused'));
+    await waitFor(() => expect(shown()).toBe('Key refused'));
   });
 
   it('says nothing when nothing is known, while the side panel still leads to the list', async () => {
@@ -260,7 +262,7 @@ describe('an admin', () => {
   it('also sees DreamStream’s own keys and the data sources, under their own headings', async () => {
     publishAllowanceStatus(usage({ governed: false }));
     render(<Studio admin />);
-    await waitFor(() => expect(chip()?.textContent).toBe('$80.00left'));
+    await waitFor(() => expect(shown()).toBe('$80.00left'));
     const list = await openList();
     const keys = within(await list.findByRole('region', { name: 'Platform keys' }));
     await waitFor(() => expect(keys.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('$80.00'), expect.stringContaining('$7.00')]));
@@ -284,7 +286,7 @@ describe('the line before a key runs out', () => {
     addKey({ provider: 'openrouter', key: FIRST });
     mocks.check.mockResolvedValue({ report: report('openrouter', 1), saved: true });
     render(<Studio />);
-    await waitFor(() => expect(chip()?.textContent).toBe('$1.00left'));
+    await waitFor(() => expect(shown()).toBe('$1.00left'));
     expect(document.querySelector('[data-low-balance]')).toBeNull();
     const { id } = listSourceCredentials()[0];
     act(() => { for (let i = 0; i < 3; i += 1) noteSpend(id, 'openrouter', 0.1); });

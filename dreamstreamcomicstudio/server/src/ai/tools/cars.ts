@@ -125,6 +125,10 @@ const recallsFor = async (car: AskedCar & { year: number }, timeoutMs: number, s
 const inTime = <T>(work: Promise<T>, ms: number, signal?: AbortSignal): Promise<{ value: T } | { why: string }> =>
   new Promise((resolve, reject) => {
     const stop = () => reject(signal?.reason ?? new Error('stopped'));
+    if (signal?.aborted) {
+      work.catch(() => undefined);
+      return stop();
+    }
     const late = setTimeout(() => resolve({ why: 'no answer in time' }), Math.max(1, ms));
     signal?.addEventListener('abort', stop, { once: true });
     work

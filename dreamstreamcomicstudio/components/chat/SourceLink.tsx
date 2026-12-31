@@ -114,10 +114,10 @@ export const SourceLink: React.FC<SourceLinkProps> = ({ source, children, classN
   );
 };
 
-const MARK = cn('text-xs font-normal leading-4', MUTED, 'hover:text-[var(--ds-ink)] data-[state=open]:text-[var(--ds-ink)]', COARSE_HIT_AREA);
+const MARK = cn('text-xs font-normal leading-4', MUTED, 'hover:text-[var(--ds-ink)] data-[state=open]:text-[var(--ds-ink)]', COARSE_HIT_AREA, 'coarse:before:-inset-y-3.5');
 
-/** Several sources behind one mark: a press (or resting on it) shows each with its words. */
-export const SourcesButton: React.FC<{ sources: readonly LinkSource[]; children: React.ReactNode; className?: string; fact?: string; name?: string }> = ({ sources, children, className, fact, name }) => {
+/** Several sources behind one mark: a press (or resting on it) shows each with its words. `inline`: it stands in a sentence. */
+export const SourcesButton: React.FC<{ sources: readonly LinkSource[]; children: React.ReactNode; className?: string; fact?: string; name?: string; inline?: boolean }> = ({ sources, children, className, fact, name, inline }) => {
   const el = useRef<HTMLElement | null>(null);
   const [reading, setReading] = useState<LinkSource | null>(null);
   const stop = () => {
@@ -134,8 +134,9 @@ export const SourcesButton: React.FC<{ sources: readonly LinkSource[]; children:
         panel={(state) => <SourceListPanel sources={sources} state={state} claim={fact ?? claimAround(el.current)} onRead={setReading} />}
       >
         {(trigger) => (
-          <button {...keep(trigger, el)} type="button" aria-label={name ?? `${sourceCount(sources.length)}: ${sites.join(', ')}`} data-source-mark="" className={cn('rounded-[var(--ds-radius-sm)]', FOCUS_RING, className)}>
-            {children}
+          <button {...keep(trigger, el)} type="button" data-source-mark="" data-hit-exempt={inline ? 'in a sentence, held to the height of its line: 44 px would lie over the lines around it (WCAG 2.5.8, inline)' : undefined} className={cn('rounded-[var(--ds-radius-sm)]', FOCUS_RING, className)}>
+            <span className="sr-only select-none">{name ?? `${sourceCount(sources.length)}: ${sites.join(', ')}`}</span>
+            <span aria-hidden="true" className="contents">{children}</span>
           </button>
         )}
       </HoverPanel>

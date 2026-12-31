@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "typecheck": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
     "test": "vitest",
+    "python:packages": "tsx scripts/python-packages.ts",
     "qa:build": "QA_BUILD=1 vite build --outDir dist-qa",
     "qa:mobile": "npm run qa:build && playwright test -c tests/e2e/playwright.config.ts",
     "qa:mobile:update": "npm run qa:build && playwright test -c tests/e2e/playwright.config.ts --update-snapshots",

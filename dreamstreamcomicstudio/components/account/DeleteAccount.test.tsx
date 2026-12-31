@@ -196,7 +196,7 @@ describe('the sheet', () => {
     window.localStorage.setItem(`dreamstream_chat_memory:${id}`, 'mine');
     window.localStorage.setItem('ds.theme.v1', 'dark');
     openSheet();
-    expect((await screen.findByRole('dialog')).textContent).toMatch(/saved only in this browser go now and can’t come back, even if you keep your account/);
+    expect((await screen.findByText(/saved only in this browser go now and can’t come back, even if you keep your account/)).closest('[role="dialog"]')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'delete' } });
     api.post.mockResolvedValue(SCHEDULED);
     await act(async () => {

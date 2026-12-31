@@ -65,6 +65,10 @@ jobs:
       # It also checks that dist/THIRD-PARTY-NOTICES.txt names every bundled package.
       - name: Licence gate
         run: node scripts/licence-check.mjs --browser-modules "$RUNNER_TEMP/licence/browser-modules.json" --require-browser-modules --notices dist/THIRD-PARTY-NOTICES.txt
+      # The packages the Python tests load (Pillow, lxml, pandas, matplotlib), checked by hash. No test reaches the
+      # network, so they are fetched here, before the tests start.
+      - name: Python packages for the tests
+        run: npm run python:packages
       - name: Unit tests
         run: npm test -- --run
 

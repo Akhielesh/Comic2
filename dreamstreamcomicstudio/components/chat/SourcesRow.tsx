@@ -63,7 +63,8 @@ export const SourcesRow: React.FC<{ citations?: readonly ChatCitation[]; answer?
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)} className={cn('-mx-1.5 flex min-h-8 min-w-0 max-w-[calc(100%+0.75rem)] items-center gap-2 px-1.5 text-left hover:text-[var(--ds-ink)]', line, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING)}>
         <TileStack sites={sites} max={4} />
         <span className={cn('shrink-0 font-medium tabular-nums', INK)}>{count} sources</span>
-        <span className={CLIP_TEXT}>{sites.join(', ')}</span>
+        {/* On a narrow page the marks say who; names cut in the middle would not. */}
+        <span className={cn(CLIP_TEXT, 'hidden [@container(min-width:30rem)]:block')}>{sites.join(', ')}</span>
         <ChevronDown aria-hidden className={cn('size-4 shrink-0 transition-transform duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none', open && 'rotate-180')} />
       </button>
       <Collapse open={open} id={listId} className="-mx-2.5">

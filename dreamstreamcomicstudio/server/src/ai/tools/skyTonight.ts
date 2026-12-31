@@ -56,6 +56,7 @@ const inTime = async <T>(work: Promise<T>, signal: AbortSignal | undefined): Pro
         new Promise<never>((_, no) => {
           timer = setTimeout(() => no(Object.assign(new Error('no answer in time'), { late: true })), TOTAL_MS);
           stop = () => no(signal?.reason ?? new Error('stopped'));
+          if (signal?.aborted) return stop();
           signal?.addEventListener('abort', stop, { once: true });
         })
       ])

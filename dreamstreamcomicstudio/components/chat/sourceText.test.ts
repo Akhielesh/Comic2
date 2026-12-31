@@ -71,8 +71,8 @@ describe('claimAround', () => {
 });
 
 describe('canReadHere', () => {
-  it('a page with words, not a video, a map or a file', () => {
-    expect(canReadHere('https://andina.pe/a')).toBe(true);
-    for (const url of ['https://www.youtube.com/watch?v=x', 'https://www.google.com/maps/place/x', 'https://a.example/x.pdf', 'mailto:a@b.example']) expect(canReadHere(url), url).toBe(false);
+  it('a page with words or a file the reader opens, not a video or a map', () => {
+    for (const url of ['https://andina.pe/a', 'https://a.example/x.pdf']) expect(canReadHere(url), url).toBe(true);
+    for (const url of ['https://www.youtube.com/watch?v=x', 'https://www.google.com/maps/place/x', 'mailto:a@b.example']) expect(canReadHere(url), url).toBe(false);
   });
 });

@@ -124,6 +124,24 @@ const pyodideLock = async (dir: string) => {
   return { lock, from: `https://cdn.jsdelivr.net/pyodide/v${version}/full/` };
 };
 
+/** The files of these packages and of what they need, with their hashes. Names that are not in the list are ignored. */
+const filesOf = (lock: PyodideLock, names: readonly string[]): Map<string, string> => {
+  const files = new Map<string, string>();
+  const add = (name: string) => {
+    const p = Object.hasOwn(lock.packages, name) && !WITHHELD_PACKAGES.includes(name) ? lock.packages[name] : undefined;
+    if (!p || files.has(p.file_name)) return;
+    files.set(p.file_name, p.sha256);
+    p.depends?.forEach(add);
+  };
+  names.forEach((name) => add(String(name)));
+  return files;
+};
+
+/** Which of their files are not next to Pyodide (scripts/python-packages.ts asks). */
+export async function missingPackageFiles(names: readonly string[], dir = path.dirname(pyodidePath())): Promise<string[]> {
+  return [...filesOf((await pyodideLock(dir)).lock, names).keys()].filter((file) => !existsSync(path.join(dir, path.basename(file))));
+}
+
 const PACKAGE_FETCH_MS = 40_000;
 
 /**
@@ -133,16 +151,8 @@ const PACKAGE_FETCH_MS = 40_000;
 export async function fetchPackages(names: readonly string[], fetcher: typeof fetch = fetch, dir = path.dirname(pyodidePath())): Promise<void> {
   try {
     const { lock, from } = await pyodideLock(dir);
-    const files = new Map<string, string>();
-    const add = (name: string) => {
-      const p = Object.hasOwn(lock.packages, name) && !WITHHELD_PACKAGES.includes(name) ? lock.packages[name] : undefined;
-      if (!p || files.has(p.file_name)) return;
-      files.set(p.file_name, p.sha256);
-      p.depends?.forEach(add);
-    };
-    names.forEach((name) => add(String(name)));
     await Promise.all(
-      [...files].map(async ([file, sha256]) => {
+      [...filesOf(lock, names)].map(async ([file, sha256]) => {
         const target = path.join(dir, path.basename(file));
         if (existsSync(target)) return;
         const res = await fetcher(from + file, { signal: AbortSignal.timeout(PACKAGE_FETCH_MS) });

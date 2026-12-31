@@ -31,12 +31,13 @@ const Name: React.FC<{ name: string }> = ({ name }) => {
 };
 
 const Chip: React.FC<{ name: string; amount: string; reading?: boolean; picture?: string; onOpen(): void }> = ({ name, amount, reading = false, picture, onOpen }) => (
-  <button type="button" data-chat-file="" aria-label={`Open ${name}. ${amount}`} aria-busy={reading || undefined} onClick={onOpen} className={BOX}>
+  <button type="button" data-chat-file="" aria-busy={reading || undefined} onClick={onOpen} className={BOX}>
     <Mark name={name} {...(picture ? { picture } : {})} />
-    <span className="min-w-0" dir="auto">
+    <span className="sr-only">{`Open ${name}. ${amount}`}</span>
+    <span aria-hidden className="min-w-0" dir="auto">
       <Name name={name} />
       <span className={cn('flex min-w-0 items-center gap-1.5 text-xs leading-4', MUTED)}>
-        {reading ? <Loader2 aria-hidden className="size-3 shrink-0 animate-spin motion-reduce:animate-none" /> : null}
+        {reading ? <Loader2 className="size-3 shrink-0 animate-spin motion-reduce:animate-none" /> : null}
         <span className="truncate">{amount}</span>
       </span>
     </span>

@@ -35,7 +35,7 @@ export const CiteMark: React.FC<{ numbers: readonly number[]; said: React.ReactN
     return <SourceLink source={source} mark className={CITE} name={`Source ${n}: ${siteOf(source)} (opens in a new tab)`} preview={sources.preview}>{n}</SourceLink>;
   }
   return (
-    <SourcesButton sources={known.map((k) => k.source)} className={CITE} name={`Sources ${known.map((k) => `${k.n}: ${siteOf(k.source)}`).join(', ')}`}>
+    <SourcesButton sources={known.map((k) => k.source)} className={CITE} inline name={`Sources ${known.map((k) => `${k.n}: ${siteOf(k.source)}`).join(', ')}`}>
       {known.map((k) => k.n).join(', ')}
     </SourcesButton>
   );

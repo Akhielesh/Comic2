@@ -94,6 +94,18 @@ export const lookFor = (device: ComicDevice, env: Record<string, string | undefi
   ...(device.look || {})
 });
 
+/**
+ * Empties what earlier scenes of the same run kept in this browser (the library's shelf, drafts, open boards), so each scene
+ * is measured as it opens the first time. Chromium only, like the projects that walk every scene in one page.
+ */
+export const forgetStored = async (page: Page): Promise<void> => {
+  const { origin } = new URL(page.url());
+  if (origin === 'null') return;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb,local_storage' });
+  await cdp.detach();
+};
+
 export interface OpenOptions {
   /** Emulate the device's notch/home-indicator insets (default true on coarse devices). */
   safeArea?: boolean;

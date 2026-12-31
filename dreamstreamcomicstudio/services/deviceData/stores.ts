@@ -35,6 +35,7 @@ export const STORES = {
     'ds.composer-draft.v1.*',
     'ds.reader.asks.v1.*',
     'ds.studio.lastSeen.v1.*',
+    'ds.studio.lastTab.v1.*',
     'ds.library.autosave.v1.*',
     'ds.library.autosaved.v1.*',
     'ds.library.reads.v1.originals.*',

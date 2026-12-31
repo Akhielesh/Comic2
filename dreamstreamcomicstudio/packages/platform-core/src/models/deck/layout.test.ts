@@ -77,7 +77,7 @@ const maker = (seed: number) => {
 };
 
 describe('nothing overlaps, whatever is written', () => {
-  it('in every look and both sizes, for a slide of each kind with far too many words', () => {
+  it.each([...LOOK_IDS])('in the look %s and both sizes, for a slide of each kind with far too many words', (look) => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => i);
     const slides: Omit<StorySlide, 'id'>[] = [
       { title: LONG, say: LONG.repeat(3) },
@@ -89,11 +89,11 @@ describe('nothing overlaps, whatever is written', () => {
       { title: LONG, quote: { text: LONG.repeat(3), who: LONG.slice(0, 118) } },
       { title: 'Thanks', kind: 'closing', say: LONG.repeat(4) },
     ];
-    for (const look of LOOK_IDS) for (const size of ['16:9', '4:3'] as const) expect(clashes(deck(slides, { look, size })), `${look} ${size}`).toEqual([]);
+    for (const size of ['16:9', '4:3'] as const) expect(clashes(deck(slides, { look, size })), `${look} ${size}`).toEqual([]);
   });
 
-  it('in 120 decks put together at random, and no word of them is lost', () => {
-    for (let seed = 1; seed <= 120; seed++) {
+  it.each([1, 31, 61, 91])('in the thirty decks put together at random from number %i on, and no word of them is lost', (first) => {
+    for (let seed = first; seed < first + 30; seed++) {
       const m = maker(seed * 7919);
       const story: DeckStory = { v: 1, title: 'A deck', size: m.size(), look: m.look(), slides: Array.from({ length: m.many() }, (_, i) => m.slide(`s${i + 1}`)) };
       expect(clashes(story), `seed ${seed}`).toEqual([]);

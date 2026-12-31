@@ -48,7 +48,7 @@ import {
 const SourceChip: React.FC<{ Icon: LucideIcon; name: string; title?: string; onOff: () => void }> = ({ Icon, name, title, onOff }) => (
   <Button
     type="button" variant="outline" size="sm" onClick={onOff} title={title} aria-label={`${name}. Turn off for this chat`}
-    className="max-w-full gap-1.5 px-2.5 font-medium"
+    className="max-w-full shrink-0 gap-1.5 px-2.5 font-medium sm:shrink"
   >
     <Icon aria-hidden /> <span className="min-w-0 truncate">{name}</span> <X aria-hidden className="text-[var(--ds-muted)]" />
   </Button>
@@ -774,7 +774,7 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
       )}
 
       {sourcesOn && (
-        <div role="group" aria-label="On for this chat" data-composer-sources="" className="mb-1 flex flex-wrap items-center gap-1.5 px-1 pt-1">
+        <div role="group" aria-label="On for this chat" data-composer-sources="" className="ds-fade-edge-x mb-1 flex items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 pt-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:[animation:none] sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
           {dreamstreamAccess && (
             <SourceChip Icon={LayoutGrid} name="DreamStream" title="This chat can see your projects, account and usage. It cannot change them." onOff={() => onDreamstreamToggle(false)} />
           )}

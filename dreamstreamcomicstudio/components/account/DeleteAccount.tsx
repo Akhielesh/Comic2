@@ -15,6 +15,7 @@ import { SUPPORT_EMAIL } from '../legal/contacts';
 import {
   DELETION_GRACE_DAYS,
   deletionCopy,
+  deletionInBrowser,
   deletionDateLabel,
   isDeletionConfirmed,
   purgeAfterFor,
@@ -177,7 +178,7 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
           </div>
 
           <p className={cn(TEXT, WRAP_TEXT)}>{copy.grace}</p>
-          <p className={cn(TEXT, WRAP_TEXT)}>{copy.here}</p>
+          <p className={cn(TEXT, WRAP_TEXT)}>{deletionInBrowser(facts?.young ?? false)}</p>
           <p className={cn(SMALL, WRAP_TEXT)}>{copy.kept}</p>
 
           <div className="grid gap-1.5">

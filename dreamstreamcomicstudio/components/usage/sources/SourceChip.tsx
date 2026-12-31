@@ -32,14 +32,15 @@ const LiveChip: React.FC<{ className?: string }> = ({ className }) => {
       type="button"
       onClick={openChatSources}
       aria-haspopup="dialog"
-      aria-label={`${summary.spoken}. See all sources`}
       title={summary.spoken}
       data-source-chip={summary.kind}
       className={cn('flex h-9 shrink-0 items-center gap-1.5 px-2 text-[length:var(--ds-text-sm)] tabular-nums hover:bg-[var(--ds-hover)]', INK, RADIUS_PILL, TRANSITION, DENSITY.coarseSquare, FOCUS_RING, 'justify-center', className)}
     >
       <Mark summary={summary} />
-      <span>{summary.about ? <span aria-hidden className={MUTED}>≈</span> : null}{summary.figure}</span>
-      {summary.isLeft ? <span className={cn('hidden sm:inline', MUTED)}>left</span> : null}
+      {/* Heard as one sentence that has the figure in it; the figure itself is for the eye. */}
+      <span className="sr-only">{`${summary.spoken}. See all sources`}</span>
+      <span aria-hidden>{summary.about ? <span className={MUTED}>≈</span> : null}{summary.figure}</span>
+      {summary.isLeft ? <span aria-hidden className={cn('hidden sm:inline', MUTED)}>left</span> : null}
     </button>
   );
 };
@@ -55,14 +56,14 @@ const LiveLine: React.FC = () => {
       type="button"
       onClick={openChatSources}
       aria-haspopup="dialog"
-      aria-label={summary ? `${summary.spoken}. See all sources` : 'Usage and balances'}
       className={cn('flex w-full min-w-0 items-center gap-2.5 px-2 py-1.5 text-left text-[length:var(--ds-text-sm)] hover:bg-[var(--ds-hover)]', INK, RADIUS_CONTROL, TRANSITION, DENSITY.coarse, FOCUS_RING_FLUSH)}
     >
       <span className="grid w-7 shrink-0 place-items-center">{summary ? <Mark summary={summary} /> : <Gauge aria-hidden className={cn('size-4', MUTED)} />}</span>
-      <span className={cn(CLIP_TEXT, 'flex-1')}>{summary ? summary.name : 'Usage and balances'}</span>
+      <span className="sr-only">{summary ? `${summary.spoken}. See all sources` : 'Usage and balances'}</span>
+      <span aria-hidden className={cn(CLIP_TEXT, 'flex-1')}>{summary ? summary.name : 'Usage and balances'}</span>
       {summary ? (
-        <span className="shrink-0 tabular-nums">
-          {summary.about ? <span aria-hidden className={MUTED}>≈</span> : null}{summary.figure}{summary.isLeft ? <span className={MUTED}> left</span> : null}
+        <span aria-hidden className="shrink-0 tabular-nums">
+          {summary.about ? <span className={MUTED}>≈</span> : null}{summary.figure}{summary.isLeft ? <span className={MUTED}> left</span> : null}
         </span>
       ) : null}
     </button>

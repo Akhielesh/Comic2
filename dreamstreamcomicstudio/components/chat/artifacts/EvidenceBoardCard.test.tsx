@@ -137,7 +137,7 @@ describe('a copy saved by an older version', () => {
 describe('the board', () => {
   it('says how many other pages carry one story, in words that fit one page too', () => {
     show(board([{ ...review, copies: [{ url: 'https://copy.example/a', site: 'copy.example' }] }]));
-    expect(screen.getByRole('button', { name: '1 source: copy.example' }).textContent).toBe('The same study on 1 other site');
+    expect(screen.getByRole('button', { name: 'The same study on 1 other site: copy.example' })).toBeTruthy();
   });
 
   it('calls only those papers checked that were looked up', () => {
@@ -188,7 +188,7 @@ describe('the board', () => {
 
   it('counts pages with one story once and lists them', () => {
     show(board([{ ...agency, copies: [{ url: 'https://b.example/s', site: 'b.example' }, { url: 'https://c.example/s', site: 'c.example' }] }, review]));
-    expect(screen.getByRole('button', { name: '2 sources: b.example, c.example' }).textContent).toBe('The same story on 2 other sites');
+    expect(screen.getByRole('button', { name: 'The same story on 2 other sites: b.example, c.example' })).toBeTruthy();
     expect(counts()[0]).toBe('2 for');
     expect(say()).toContain('Read 4 pages.');
   });

@@ -37,13 +37,13 @@ test.describe('the Python playground loads its runtime from our origin only', ()
 
     await qa.open({ surface: 'kit', kit: 'python' }, { settle: 300 });
     const scene = page.getByTestId('kit-python');
-    await expect(scene.getByText('Python · Pyodide')).toBeVisible();
+    await expect(scene.getByRole('textbox', { name: 'Your Python code' })).toBeVisible();
     expect(requests.filter((r) => new URL(r.url()).pathname.startsWith('/pyodide')), 'the runtime is not downloaded until Python is run').toEqual([]);
 
     await scene.getByRole('button', { name: 'Run' }).click();
     // json + math + sys from the standard library: the interpreter, the stdlib archive and the lock file all loaded.
     // (Read from the console output only: the editor above it holds the program's own text.)
-    const output = scene.getByRole('log', { name: 'Console output' });
+    const output = scene.getByRole('log', { name: 'What it printed' });
     await expect(output.getByText('{"sum": 5050, "root": 42}'), 'the program printed its result').toBeVisible({ timeout: 75_000 });
     await expect(output.getByText('python 3')).toBeVisible();
     await qa.settle(500);
@@ -83,7 +83,7 @@ test.describe('the Python playground loads its runtime from our origin only', ()
     // Pyodide's own package loader, called from Python: the lock file knows numpy, the folder does not have it.
     await scene.getByRole('textbox').fill(['import pyodide_js', 'await pyodide_js.loadPackage("numpy")', 'try:', '    import numpy', '    print("numpy", "imported")', 'except ModuleNotFoundError:', '    print("numpy", "missing")'].join('\n'));
     await scene.getByRole('button', { name: 'Run' }).click();
-    const output = scene.getByRole('log', { name: 'Console output' });
+    const output = scene.getByRole('log', { name: 'What it printed' });
     await expect(output.getByText('numpy missing'), 'the import fails cleanly').toBeVisible({ timeout: 75_000 });
     await expect(output.getByText('numpy imported')).toHaveCount(0);
     await qa.settle(300);

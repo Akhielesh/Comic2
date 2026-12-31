@@ -198,7 +198,8 @@ export const openPdf = async (source: PdfSource, how: OpenPdfOptions = {}): Prom
     clock = setTimeout(() => reject(new ReaderError('slow')), how.within ?? (source instanceof Blob ? caps.firstContentMs : caps.firstContentMs * 3));
   });
   const stopped = new Promise<never>((_, reject) => {
-    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    if (signal?.aborted) reject(signal.reason);
+    else signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   try {
     const pdf = await Promise.race([task.promise, broken, late, stopped]);

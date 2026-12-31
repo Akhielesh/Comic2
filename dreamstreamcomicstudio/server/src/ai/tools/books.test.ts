@@ -2,7 +2,6 @@
 // Books: the shapes the sources document, the match, and what is said when one of them does not answer.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookFinderArtifact, FoundBook, ReadingShelfArtifact } from '../../../../apiTypes.js';
-import { __resetHostPace } from '../../lib/hostPace.js';
 import { __resetProviderUsage } from '../../lib/providerUsage.js';
 import { AUDIO, EDITIONS, INSIDE, INSIDE_WORKS, LIKE, LINE, NO_AUDIO, SEARCH, WORK } from './__fixtures__/books.js';
 import type { ToolContext } from './types.js';
@@ -103,6 +102,9 @@ describe('the question', () => {
   });
 });
 
+// The queue in front of the catalogue has its own tests (manners.test.ts); waiting for it here would only take time.
+vi.mock('../../lib/hostPace.js', async (original) => ({ ...(await original<object>()), hostTurn: () => undefined }));
+
 // ── The tools ────────────────────────────────────────────────────────────────
 
 type Reply = unknown | ((url: URL) => unknown);
@@ -127,7 +129,6 @@ const run = (args: Record<string, unknown>, ctx: ToolContext = IN_USA) => makeSe
 
 beforeEach(() => {
   __resetBooks();
-  __resetHostPace();
   __resetProviderUsage();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -161,9 +162,8 @@ describe('search_books', () => {
     expect(asked.length).toBe(n);
   });
   it('puts a free text in the library by itself only in the USA, and only one in the language that was asked for', async () => {
-    const reset = () => { __resetBooks(); __resetHostPace(); };
     for (const ctx of [{}, { location: { country: 'DE' } }]) {
-      reset();
+      __resetBooks();
       serve(ALL);
       const r = await run({ title: 'the example', author: 'Ann Author' }, ctx);
       expect(card(r).resources).toBeUndefined();
@@ -174,7 +174,7 @@ describe('search_books', () => {
     const translated = { numFound: 1, docs: [{ ...SEARCH.docs[1], id_standard_ebooks: undefined }] };
     const editions = (ids: Record<string, string>) => ({ ...EDITIONS, entries: EDITIONS.entries.map((e) => (e.key && ids[e.key] ? { ...e, identifiers: { project_gutenberg: [ids[e.key]] } } : e)) });
     const found = async (body: unknown, args: object = {}) => {
-      reset();
+      __resetBooks();
       serve([[/works\/OL2W\/editions/, body as Reply], [/search\.json\?q=title/, translated], ...ALL]);
       return card(await run({ title: 'the example', author: 'Ann Author', ...args }));
     };

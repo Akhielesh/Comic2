@@ -91,7 +91,7 @@ export function FilterChips<T extends string>({ value, onChange, options, label,
             className={`${cn(FILTER_CHIP, on ? FILTER_CHIP_ON : cn(CHIP_VARIANT.outline, 'hover:border-[var(--ds-control-border-hover)] hover:text-[var(--ds-ink)]'))} ${FOCUS_RING}`}
           >
             <span>{o.label}</span>
-            {typeof o.count === 'number' ? <span className="tabular-nums opacity-80">{o.count.toLocaleString()}</span> : null}
+            {typeof o.count === 'number' ? <span className="font-normal tabular-nums">{o.count.toLocaleString()}</span> : null}
           </button>
         );
       })}

@@ -164,6 +164,8 @@ const byDay = (plans: readonly Plan[]): [number, Plan[]][] => {
 
 /** So many of the plans after the day stand at once. */
 const LATER = 6;
+/** Free times shown to press under the week. */
+const WEEK_SLOTS = 6;
 
 const Desk: React.FC<{ data: CalendarAgendaArtifact; cal: CalendarState; plans: readonly Plan[]; free: readonly Slot[]; canFree: boolean; showFree: boolean; setShowFree(v: boolean): void; now: number; initialView: View }> = ({ data, cal, plans, free, canFree, showFree, setShowFree, now, initialView }) => {
   const ways = useWays();
@@ -267,6 +269,17 @@ const Desk: React.FC<{ data: CalendarAgendaArtifact; cal: CalendarState; plans: 
     </div>
   );
 
+  /** Free times to press: each opens a plan in that time. */
+  const freeRow = (slots: readonly Slot[], say: (s: Slot) => string, more?: number) => (
+    <div role="group" aria-label="Free time" className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className={WIDGET_LABEL}>Free</span>
+      {slots.map((s) => canWrite
+        ? <Button key={s.start} size="sm" variant="outline" title="Book something in this free time" onClick={() => { cal.clearError(); setForm({ kind: 'new', slot: s }); }}><Icon name="plus" size={16} />{say(s)}</Button>
+        : <span key={s.start} className={cn('tabular-nums', WIDGET_BODY)}>{say(s)}</span>)}
+      {more ? <span className={WIDGET_LABEL}>{more} more: open a day</span> : null}
+    </div>
+  );
+
   const dayView = (
     <LinkGroup className="grid min-w-0 gap-3">
       {strip}
@@ -280,14 +293,7 @@ const Desk: React.FC<{ data: CalendarAgendaArtifact; cal: CalendarState; plans: 
       {bars.length || freeBars.length ? <CalendarLine bars={bars} range={hoursFor(bars, minute)} minute={minute} free={freeBars} words={words} label={`${dayName(day, now, true)}, plan by plan`} names={2} onPick={(id) => setOpen(open === id ? null : id)} /> : null}
       <Warnings plans={plans} day={day} now={now} ways={ways} />
       {timed.length || whole.length ? rows([...whole, ...timed]) : null}
-      {mine.length ? (
-        <div role="group" aria-label="Free time" className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className={WIDGET_LABEL}>Free</span>
-          {mine.map((s) => canWrite
-            ? <Button key={s.start} size="sm" variant="outline" title="Book something in this free time" onClick={() => { cal.clearError(); setForm({ kind: 'new', slot: s }); }}><Icon name="plus" size={16} />{slotWords(s)}</Button>
-            : <span key={s.start} className={cn('tabular-nums', WIDGET_BODY)}>{slotWords(s)}</span>)}
-        </div>
-      ) : showFree && known && canFree ? <p className={cn('m-0', WIDGET_LABEL)}>{[0, 6].includes(new Date(day).getDay()) ? 'Free time is looked for on working days, 9 to 18.' : 'No free half hour between 9 and 18.'}</p> : null}
+      {mine.length ? freeRow(mine, slotWords) : showFree && known && canFree ? <p className={cn('m-0', WIDGET_LABEL)}>{[0, 6].includes(new Date(day).getDay()) ? 'Free time is looked for on working days, 9 to 18.' : 'No free half hour between 9 and 18.'}</p> : null}
       {later.length ? (
         <section className="mt-2 min-w-0">
           <h3 className={cn(WIDGET_TITLE, 'mb-2')}>After that</h3>
@@ -306,6 +312,7 @@ const Desk: React.FC<{ data: CalendarAgendaArtifact; cal: CalendarState; plans: 
   const weekBars = days.map((d) => barsOn(plans, d, ways));
   const hours = hoursFor(weekBars.flat(), week <= today && today < addDays(week, 7) ? minuteOn(now, today) : null);
   const sum = days.reduce((n, d) => n + busyMinutes(plans, d), 0);
+  const weekFree = showFree ? free.filter((s) => ms(s.start) >= week && ms(s.start) < addDays(week, 7)) : [];
   const most = [...days].sort((a, b) => busyMinutes(plans, b) - busyMinutes(plans, a))[0];
   const weekView = (
     <LinkGroup className="grid min-w-0 gap-2">
@@ -330,6 +337,7 @@ const Desk: React.FC<{ data: CalendarAgendaArtifact; cal: CalendarState; plans: 
           );
         })}
       </ul>
+      {weekFree.length ? freeRow(weekFree.slice(0, WEEK_SLOTS), (s) => `${dayName(startOfDay(ms(s.start)), now)} ${slotWords(s)}`, weekFree.length - WEEK_SLOTS > 0 ? weekFree.length - WEEK_SLOTS : undefined) : null}
     </LinkGroup>
   );
 
