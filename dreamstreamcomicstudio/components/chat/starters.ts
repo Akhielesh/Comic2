@@ -7,7 +7,7 @@
 
 import type { ToolCategory } from '../../toolCatalog';
 
-export type StarterId = 'trip' | 'spending' | 'cook' | 'study' | 'email' | 'comic';
+export type StarterId = 'trip' | 'spending' | 'cook' | 'study' | 'email' | 'website' | 'comic';
 
 export interface Starter {
   id: StarterId;
@@ -52,6 +52,12 @@ export const STARTERS: readonly Starter[] = [
     template: 'Go through my unread email from the last [number] days. Tell me what needs a reply and what can wait.',
     hint: 'Needs your Gmail connected',
     toolCategory: 'productivity'
+  },
+  {
+    id: 'website',
+    label: 'Build a website',
+    template: 'Build a website for [who or what it is for]. Visitors should be able to [what they come for].',
+    hint: 'A finished page you can change by asking, then download'
   },
   {
     id: 'comic',

@@ -693,8 +693,21 @@ describe('chat image tool — never platform image money outside the budget', ()
     expect(images.gemini).toHaveBeenCalledTimes(1);
   });
 
-  it('no image tool unless the user enabled it', async () => {
+  // Nothing in the app switches the tool on, so a request for a picture used to be refused by an app that can draw.
+  it('asking for a picture is the go-ahead for that message, on the user’s own key', async () => {
+    await post('/api/chat', { messages: ask.messages }, { 'x-test-user': freshUser(), 'x-test-gemini': 'byok' });
+    await imageTool()!.execute({ prompt: 'a cat' });
+    expect(images.gemini).toHaveBeenCalledWith('gemini-byok', 'a cat', '1:1', '1K', [], undefined);
+  });
+
+  it('asking for a picture never spends platform image money: without an own key it says how to add one', async () => {
     await post('/api/chat', { messages: ask.messages }, { 'x-test-user': freshUser(), 'x-test-gemini': 'platform' });
+    expect((await imageTool()!.execute({ prompt: 'a cat' })).content).toMatch(/No image-generation key is configured/);
+    expect(images.gemini).not.toHaveBeenCalled();
+  });
+
+  it('no image tool on a message that does not ask for a picture', async () => {
+    await post('/api/chat', { messages: [{ role: 'user', content: 'Why do cats like skateboards so much?' }] }, { 'x-test-user': freshUser(), 'x-test-gemini': 'byok' });
     expect(imageTool()).toBeUndefined();
   });
 });
@@ -869,6 +882,19 @@ describe('gate S9 — the real engine’s provider usage drives the settle', () 
     );
     expect(run.status).toBe(200);
     expect(seeds.list.find((x) => x.operation === 'chat.completion')?.inputTokens).toBeGreaterThanOrEqual(170_000);
+  });
+
+  it('a page or slides hold room for the whole of it, and an ordinary question does not', async () => {
+    const held = async (words: string): Promise<number> => {
+      seeds.list = [];
+      const r = await post('/api/chat', ask(words), { 'x-test-user': freshUser() });
+      expect(r.status).toBe(200);
+      return seeds.list.find((x) => x.operation === 'chat.completion')?.outputTokens ?? 0;
+    };
+    const plain = await held('Explain recursion with an example');
+    expect(await held('Build me a website for my bakery')).toBeGreaterThan(plain * 2);
+    expect(await held('Make me a snake game')).toBeGreaterThan(plain * 2);
+    expect(await held('Make slides about tide pools')).toBeGreaterThan(plain);
   });
 
   it('a pinned model the pricing table does not know is held at its live catalog price', async () => {

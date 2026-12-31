@@ -63,10 +63,12 @@ const pickFiles = (files: File[]) => {
   Object.defineProperty(input, 'files', { value: files, configurable: true });
   fireEvent.change(input);
 };
-/** Opens a chip's picker and taps one of its tiles. */
+/** Opens a chip's picker (a tap focuses the chip) and taps one of its tiles: the picker closes and the chip has the focus back. */
 const choose = async (id: string, tile: RegExp | string) => {
+  chip(id).focus();
   fireEvent.click(chip(id));
   fireEvent.click(await screen.findByRole('radio', { name: tile }));
+  await waitFor(() => expect(chip(id)).toHaveFocus());
 };
 
 describe('makeText and withSeed', () => {

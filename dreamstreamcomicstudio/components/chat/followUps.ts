@@ -12,6 +12,7 @@
 
 import type { ChatRequest } from '../../apiTypes';
 import { shownVariantIndex, type ChatSession, type ChatTurn } from '../../services/chatStorage';
+import { withoutPages } from '../../shared/websitePage';
 import { connectorMarkerFor } from './connectorPrivacy';
 
 /** Chips shown under one answer at most. */
@@ -26,7 +27,7 @@ export const buildMessages = (session: Pick<ChatSession, 'turns'>): ChatRequest[
   session.turns
     .filter((t) => (t.role === 'user' || t.role === 'assistant') && !t.error && !t.notice && t.content.trim())
     .slice(-6)
-    .map((t) => ({ role: t.role as 'user' | 'assistant', content: t.content.trim().slice(0, 8000), ...connectorMarkerFor(t) }));
+    .map((t) => ({ role: t.role as 'user' | 'assistant', content: withoutPages(t.content.trim()).slice(0, 8000), ...connectorMarkerFor(t) }));
 
 /** A real, completed answer: the only kind of turn follow-ups are asked for. */
 export const isAnswerTurn = (turn: ChatTurn | undefined): turn is ChatTurn =>

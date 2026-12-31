@@ -263,39 +263,6 @@ ppt/viewProps.xml
 <c:showBubbleSize val="0"/>
 <c:showLeaderLines val="0"/>
 </c:dLbls>
-<c:dPt>
-<c:idx val="0"/>
-<c:invertIfNegative val="0"/>
-<c:bubble3D val="0"/>
-<c:spPr>
-<a:solidFill>
-<a:srgbClr val="D97757"/>
-</a:solidFill>
-<a:effectLst/>
-</c:spPr>
-</c:dPt>
-<c:dPt>
-<c:idx val="1"/>
-<c:invertIfNegative val="0"/>
-<c:bubble3D val="0"/>
-<c:spPr>
-<a:solidFill>
-<a:srgbClr val="2F6F9F"/>
-</a:solidFill>
-<a:effectLst/>
-</c:spPr>
-</c:dPt>
-<c:dPt>
-<c:idx val="2"/>
-<c:invertIfNegative val="0"/>
-<c:bubble3D val="0"/>
-<c:spPr>
-<a:solidFill>
-<a:srgbClr val="E0A43A"/>
-</a:solidFill>
-<a:effectLst/>
-</c:spPr>
-</c:dPt>
 <c:cat>
 <c:multiLvlStrRef>
 <c:f>Sheet1!$A$2:$A$4</c:f>
@@ -414,9 +381,9 @@ ppt/viewProps.xml
 <c:axPos val="l"/>
 <c:majorGridlines>
 <c:spPr>
-<a:ln w="12700" cap="flat">
+<a:ln w="9525" cap="flat">
 <a:solidFill>
-<a:srgbClr val="888888"/>
+<a:srgbClr val="394050"/>
 </a:solidFill>
 <a:prstDash val="solid"/>
 <a:round/>
@@ -772,9 +739,9 @@ ppt/viewProps.xml
 <c:axPos val="l"/>
 <c:majorGridlines>
 <c:spPr>
-<a:ln w="12700" cap="flat">
+<a:ln w="9525" cap="flat">
 <a:solidFill>
-<a:srgbClr val="888888"/>
+<a:srgbClr val="394050"/>
 </a:solidFill>
 <a:prstDash val="solid"/>
 <a:round/>
@@ -926,13 +893,14 @@ ppt/viewProps.xml
 <a:pPr>
 <a:defRPr sz="1200" b="0" i="0" u="none" strike="noStrike">
 <a:solidFill>
-<a:srgbClr val="FFFFFF"/>
+<a:srgbClr val="F8FAFC"/>
 </a:solidFill>
 <a:latin typeface="Arial"/>
 </a:defRPr>
 </a:pPr>
 </a:p>
 </c:txPr>
+<c:dLblPos val="outEnd"/>
 <c:showLegendKey val="0"/>
 <c:showVal val="0"/>
 <c:showCatName val="0"/>
@@ -951,13 +919,14 @@ ppt/viewProps.xml
 <a:pPr>
 <a:defRPr sz="1200" b="0" i="0" u="none" strike="noStrike">
 <a:solidFill>
-<a:srgbClr val="FFFFFF"/>
+<a:srgbClr val="F8FAFC"/>
 </a:solidFill>
 <a:latin typeface="Arial"/>
 </a:defRPr>
 </a:pPr>
 </a:p>
 </c:txPr>
+<c:dLblPos val="outEnd"/>
 <c:showLegendKey val="0"/>
 <c:showVal val="0"/>
 <c:showCatName val="0"/>
@@ -3153,12 +3122,15 @@ xl/worksheets/sheet1.xml
 <a:lstStyle/>
 <a:p>
 <a:pPr algn="r" indent="0" marL="0">
+<a:spcAft>
+<a:spcPts val="600"/>
+</a:spcAft>
 <a:buNone/>
 </a:pPr>
 <a:r>
 <a:rPr lang="en-US" sz="2400" i="1" dirty="0">
 <a:solidFill>
-<a:srgbClr val="F8FAFC"/>
+<a:srgbClr val="1F2937"/>
 </a:solidFill>
 <a:latin typeface="Inter" pitchFamily="34" charset="0"/>
 <a:ea typeface="Inter" pitchFamily="34" charset="-122"/>

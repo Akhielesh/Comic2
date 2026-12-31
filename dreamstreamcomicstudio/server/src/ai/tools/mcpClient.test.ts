@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { buildMcpTools, fetchPublicUrl, isSafeMcpUrl, listMcpTools, listMcpToolsFast, mayUseInternalHosts, MCP_MAX_RESPONSE_BYTES } from './mcpClient.js';
+import { buildMcpTools, fetchPublicUrl, isSafeMcpUrl, listMcpTools, listMcpToolsFast, mayUseInternalHosts, mcpToolName, MCP_MAX_RESPONSE_BYTES } from './mcpClient.js';
 import { __setNetForTests } from './safeNet.js';
 import { envDesignMcpServers } from '../studio/designSystem.js';
 
@@ -104,6 +104,51 @@ describe('buildMcpTools: the trusted flag needs an operator-configured URL', () 
     await tools[0].execute({}, undefined);
     expect(net).toHaveBeenCalled();
     for (const [, init] of net.mock.calls) expect((init?.headers || {}) as Record<string, string>).not.toHaveProperty('x-connection-id');
+  });
+
+  it('a tool that takes too long is said to be possibly still at work, to the person and to the model', async () => {
+    const answers = rpcServer();
+    let slow = false;
+    const net = async (url: string | URL | Request, init?: RequestInit) => {
+      if (slow && String(init?.body).includes('"tools/call"')) throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+      return answers(url, init);
+    };
+    restoreNet = __setNetForTests({ transport: net, resolve: async () => [{ address: '93.184.216.34', family: 4 }] });
+    const [tool] = await buildMcpTools([{ id: 'slow', name: 'Browser Use', url: 'https://mcp-slow.test/mcp' }]);
+    slow = true;
+    const said = 'Browser Use did not answer in time. What it was asked to do may still be running there.';
+    expect(await tool.execute({})).toEqual({ content: said, notice: { level: 'error', message: said } });
+  });
+
+  it('a tool that began to answer and then took too long is said the same way', async () => {
+    const answers = rpcServer();
+    // A streaming server sends its headers at once; being cut off after that has another error than before it.
+    const net = async (url: string | URL | Request, init?: RequestInit) => {
+      if (!String(init?.body).includes('"tools/call"')) return answers(url, init);
+      const body = new ReadableStream({ start: (c) => init!.signal!.addEventListener('abort', () => c.error(new Error('aborted'))) });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+    restoreNet = __setNetForTests({ transport: net, resolve: async () => [{ address: '93.184.216.34', family: 4 }] });
+    const [tool] = await buildMcpTools([{ id: 'begun', name: 'Browser Use', url: 'https://mcp-begun.test/mcp' }]);
+    vi.useFakeTimers();
+    try {
+      const called = tool.execute({});
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await called).notice?.message).toBe('Browser Use did not answer in time. What it was asked to do may still be running there.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a tool that failed: the person reads whose it was, the model reads why', async () => {
+    const answers = rpcServer();
+    const net = async (url: string | URL | Request, init?: RequestInit) =>
+      String(init?.body).includes('"tools/call"') ? new Response('<html>Authorization Required</html>', { status: 401 }) : answers(url, init);
+    restoreNet = __setNetForTests({ transport: net, resolve: async () => [{ address: '93.184.216.34', family: 4 }] });
+    const [tool] = await buildMcpTools([{ id: 'refuses', name: 'Browser Use', url: 'https://mcp-refuses.test/mcp' }]);
+    const out = await tool.execute({});
+    expect(out.notice).toEqual({ level: 'warn', message: 'Browser Use could not do what it was asked.' });
+    expect(out.content).toContain('401 <html>Authorization Required</html>');
   });
 
   it('mayUseInternalHosts: flag AND operator URL, never either alone', () => {
@@ -296,5 +341,121 @@ describe('listing tools never holds a chat turn up', () => {
     expect((await listMcpToolsFast(s))?.map((t) => t.name)).toEqual(['hello']);
     expect(answer.mock.calls.length).toBe(before);
     await vi.waitFor(() => expect(hang).toHaveBeenCalled());
+  });
+});
+
+describe('tool names a model service takes', () => {
+  /** What the services accept: one name outside this and the whole message is refused. */
+  const ACCEPTED = /^[a-zA-Z0-9_-]{1,64}$/;
+  const UUID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const at = (id: string, url = 'https://mcp.example.com/mcp') => ({ id, url });
+  let restoreNet: (() => void) | null = null;
+  afterEach(() => {
+    restoreNet?.();
+    restoreNet = null;
+  });
+
+  /** Servers by host, each with its tools; records which tool each call really asked for. */
+  const serve = (byHost: Record<string, string[]>) => {
+    const calls: Array<{ host: string; tool: string }> = [];
+    restoreNet = __setNetForTests({
+      resolve: async () => [{ address: '93.184.216.34', family: 4 }],
+      transport: async (url, init) => {
+        const host = new URL(url).hostname;
+        const body = JSON.parse(String(init?.body || '{}')) as { id?: number; method?: string; params?: { name?: string } };
+        if (body.method === 'tools/call') calls.push({ host, tool: String(body.params?.name) });
+        const result =
+          body.method === 'tools/list'
+            ? { tools: byHost[host].map((name) => ({ name, description: name })) }
+            : body.method === 'tools/call'
+              ? { content: [{ type: 'text', text: 'ok' }] }
+              : { protocolVersion: '2025-06-18' };
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+    });
+    return calls;
+  };
+
+  it('leaves a name that is fine alone', () => {
+    expect(mcpToolName(at('shadcn'), 'hello')).toBe('mcp_shadcn_hello');
+    expect(mcpToolName(at('nango'), 'list-records')).toBe('mcp_nango_list-records');
+    expect(mcpToolName(at(UUID), 'run_session')).toBe(`mcp_${UUID}_run_session`);
+  });
+
+  it.each([
+    ['the built-in DeepWiki, whose id has a colon', 'builtin:deepwiki', 'ask_question', /^mcp_builtin_deepwiki_ask_question_x[0-9a-f]{8}$/],
+    ['a dot in the tool’s own name', 'srv', 'files.read', /^mcp_srv_files_read_x[0-9a-f]{8}$/],
+    ['a saved server and a longer tool name', UUID, 'search_the_whole_documentation', /^mcp_0f8fad5b-[0-9a-f-]*_search_the_whole_documentation_x[0-9a-f]{8}$/],
+    ['a tool name too long by itself', UUID, 'a'.repeat(90), /^mcp_0f8fad5b_a+_x[0-9a-f]{8}$/],
+    ['letters from another alphabet', 'srv', 'поиск', /^mcp_srv______?_x[0-9a-f]{8}$/]
+  ])('makes a safe one for %s', (_name, id, tool, shape) => {
+    const name = mcpToolName(at(id), tool);
+    expect(name).toMatch(ACCEPTED);
+    expect(name).toMatch(shape);
+    expect(mcpToolName(at(id), tool)).toBe(name);
+  });
+
+  it('keeps two tools apart that would read the same once made safe', () => {
+    expect(mcpToolName(at('srv'), 'files.read')).not.toBe(mcpToolName(at('srv'), 'files/read'));
+    expect(mcpToolName(at(UUID), `${'a'.repeat(90)}1`)).not.toBe(mcpToolName(at(UUID), `${'a'.repeat(90)}2`));
+  });
+
+  it('keeps the start the privacy rules know the operator’s connector by, however long the tool’s name', () => {
+    expect(mcpToolName(at('nango'), 'b'.repeat(90))).toMatch(/^mcp_nango_b+_x[0-9a-f]{8}$/);
+    expect(mcpToolName(at('nango'), 'b'.repeat(90))).toMatch(ACCEPTED);
+  });
+
+  it('gives every tool of a turn its own accepted name, and calls it by the name its server knows', async () => {
+    const calls = serve({ 'one.example.com': ['b_c', 'files.read', 'files/read', 'b_c'], 'two.example.com': ['c'] });
+    const tools = await buildMcpTools([
+      { id: 'a', name: 'One', url: 'https://one.example.com/mcp' },
+      { id: 'a_b', name: 'Two', url: 'https://two.example.com/mcp' }
+    ]);
+    // `a` with `b_c` and `a_b` with `c` are both `mcp_a_b_c`: the later one is marked. The tool listed twice is there once.
+    expect(tools.map((t) => t.name)).toEqual([
+      'mcp_a_b_c',
+      expect.stringMatching(/^mcp_a_files_read_x[0-9a-f]{8}$/),
+      expect.stringMatching(/^mcp_a_files_read_x[0-9a-f]{8}$/),
+      expect.stringMatching(/^mcp_a_b_c_x[0-9a-f]{8}$/)
+    ]);
+    expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
+    expect(tools.every((t) => ACCEPTED.test(t.name))).toBe(true);
+    for (const tool of tools) await tool.execute({});
+    expect(calls.map((c) => `${c.host} ${c.tool}`)).toEqual(['one.example.com b_c', 'one.example.com files.read', 'one.example.com files/read', 'two.example.com c']);
+  });
+});
+
+describe('the headers a person’s server is sent', () => {
+  let restoreNet: (() => void) | null = null;
+  afterEach(() => {
+    restoreNet?.();
+    restoreNet = null;
+  });
+  const sentWith = async (headers: Record<string, string>, id: string): Promise<Headers> => {
+    const net = rpcServer();
+    restoreNet = __setNetForTests({ transport: net, resolve: async () => [{ address: '93.184.216.34', family: 4 }] });
+    const tools = await buildMcpTools([{ id, name: 'Theirs', url: `https://${id}.example.com/mcp`, headers }]);
+    expect(tools).toHaveLength(1);
+    return new Headers(net.mock.calls[0][1]?.headers);
+  };
+
+  it('a service’s own key header arrives by its name, with the bare key', async () => {
+    const sent = await sentWith({ 'X-Browser-Use-API-Key': 'test-key' }, 'own-header');
+    expect(sent.get('x-browser-use-api-key')).toBe('test-key');
+    expect(sent.get('authorization')).toBeNull();
+  });
+
+  it('Authorization still arrives as it was typed', async () => {
+    expect((await sentWith({ Authorization: 'Bearer test-key' }, 'usual-header')).get('authorization')).toBe('Bearer test-key');
+  });
+
+  it('leaves out what belongs to the connection, and what no request could carry', async () => {
+    const sent = await sentWith(
+      { Host: 'elsewhere.example.com', 'Transfer-Encoding': 'chunked', 'Content-Length': '1', 'Bad Name': 'x', 'X-Broken': 'one\r\nX-Injected: two', 'X-Good': 'yes' },
+      'odd-headers'
+    );
+    for (const name of ['host', 'transfer-encoding', 'content-length', 'x-broken', 'x-injected']) expect(sent.get(name)).toBeNull();
+    expect(sent.get('x-good')).toBe('yes');
+    expect(sent.get('content-type')).toBe('application/json');
   });
 });

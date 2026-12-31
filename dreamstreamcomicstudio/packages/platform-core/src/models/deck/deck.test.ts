@@ -76,6 +76,25 @@ describe('DeckSpec schema', () => {
     const rename = { op: 'update_slide', id: 'op-y', baseRev: 0, slideId: 'sl1', slide: { id: 'sl9', layout: 'end', elements: [] } };
     expect(checkDeckOp(rename)).toMatchObject({ ok: false, errors: [{ path: 'slide.id', code: 'literal' }] });
   });
+
+  it('space after a paragraph is optional and stays within its cap', () => {
+    const spaced = (spaceAfter: number) => checkSlide(slideOf([{ kind: 'text', id: 't', rect: [0, 0, 1, 1], layer: 'content', spaceAfter, paragraphs: [{ runs: [{ text: 'a' }] }] }]));
+    expect(spaced(0).ok && spaced(DECK_LIMITS.spaceAfterMax).ok).toBe(true);
+    expect(spaced(-1)).toMatchObject({ ok: false, errors: [{ path: 'elements[0].spaceAfter', code: 'below-min' }] });
+    expect(spaced(DECK_LIMITS.spaceAfterMax + 1)).toMatchObject({ ok: false, errors: [{ path: 'elements[0].spaceAfter', code: 'above-max' }] });
+  });
+
+  it('a number may be 200 points high, so that it fills a slide, and no higher', () => {
+    const sized = (fontSize: number) => checkSlide(slideOf([{ kind: 'text', id: 't', rect: [0, 0, 1, 1], layer: 'content', fontSize, paragraphs: [{ runs: [{ text: '7' }] }] }]));
+    expect(sized(200).ok).toBe(true);
+    expect(sized(201)).toMatchObject({ ok: false, errors: [{ path: 'elements[0].fontSize', code: 'above-max' }] });
+  });
+
+  it('words may have a colour of their own, and only a plain hex one', () => {
+    const coloured = (color: string) => checkSlide(slideOf([{ kind: 'text', id: 't', rect: [0, 0, 1, 1], layer: 'content', color, paragraphs: [{ runs: [{ text: 'a' }] }] }]));
+    expect(coloured('#F4B400').ok).toBe(true);
+    expect(coloured('red').ok).toBe(false);
+  });
 });
 
 describe('overlapCheck', () => {

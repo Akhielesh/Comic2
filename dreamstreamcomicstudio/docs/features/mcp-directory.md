@@ -78,9 +78,38 @@ Saved auth headers are **never echoed back** — responses expose only `hasAuth`
 `services/mcpServers.ts` keeps a localStorage registry
 (key `dreamstream_mcp_servers`, `mcpServers.ts:8`) with add/update/remove and a
 `dreamstream:mcp-servers-changed` window event for reactive UIs (`:9`, `:70-75`).
-Auth is stored as an `Authorization` header on the config (`:40-51`). Enabled local
+The key is stored on the config as an `Authorization` header, word for word as typed, or under the
+header a ready-made choice names (`McpPreset.authHeader`), then as the bare key. `updateMcpServer`
+keeps a new key in the header the old one was in. Enabled local
 servers travel **in the chat request body**; the server-side registry (above) is the
 synced successor — both sources are merged per request.
+
+### Ready-made choices that need the person's own key
+
+`RECOMMENDED_MCP` (`services/mcpServers.ts`) fills in the form in Settings → API configuration →
+custom MCP servers (`components/ApiConfiguration.tsx`): Hugging Face and Context7 (an `Authorization`
+header) and **Browser Use** (`https://api.browser-use.com/v3/mcp`, the bare key in
+`X-Browser-Use-API-Key`, keys from <https://cloud.browser-use.com>). They are never one-tap toggles:
+`BUILTIN_MCP_SERVERS` holds only public servers without a key.
+
+Browser Use runs a real browser on browser-use.com and that person's account pays for it, so the panel
+says so before anything is added, with no price: a run can take minutes, it can act on websites, and
+passwords never belong in the chat.
+
+- **Not tested against the live service** (2026-12-30): there was no key to test with, and its site
+  could not be reached from where this was built. The address and the header were given for this change
+  and agree with what a web search shows of its documentation.
+- A tool call here waits 15 s for each request and 30 s in all. Its documentation, as that search shows
+  it, has one tool that starts a run and one that is asked how the run is going, so a long run should
+  outlast the call that started it: the answer can end before the run does, and the person asks again.
+  If a tool of theirs waits for the whole run instead, it is cut off here while the run goes on, and is
+  paid for, over there.
+- The key is on this device, like every custom server's, and travels with the chat request to our
+  server, which sends it only to that address (redirects are not followed).
+
+**Not possible as shared servers.** Browser Use's own open-source server, `nexu-io/open-design` and
+`nexu-io/codex-slides` were looked at too. Each runs on one person's own computer and speaks MCP over
+stdio to a program on that same computer, so there is no address this app could connect to.
 
 ## How enabled servers reach the agentic loop
 
@@ -100,7 +129,15 @@ synced successor — both sources are merged per request.
    url+headers — keyed on headers so two users with different auth never share a
    tool list, `:208-234`).
 3. Each remote tool is wrapped as a regular `ChatTool` named
-   `mcp_<serverId>_<toolName>` (collision-proof namespacing, `:290`), description
+   `mcp_<serverId>_<toolName>` (`mcpToolName`). Model services take only letters, digits, `_`
+   and `-`, 64 at most, and one bad name fails the whole message, so a name outside that (the
+   colon in `builtin:deepwiki`, a dot in a tool's name, a saved server's 36-character id with a
+   longer tool name) is made safe: odd characters become `_`, the server's id is shortened
+   before the tool's name, and `_x` with eight hex digits of a hash closes it, the same every
+   time. Two servers that still meet on one name get the same mark on the later one. The call
+   itself uses the tool's original name. A name that was fine is unchanged, and `mcp_nango_`
+   always survives (the privacy rules know the connector by it). What people read goes through
+   `plainMcpToolName` (`shared/mcpToolName.ts`). Description
    prefixed `[Server Name]`, max **40 tools per server** (`:297-299`). Execution
    proxies `tools/call` and maps the full MCP content array — text, images,
    resource links, `structuredContent` as fenced JSON (`:236-287`). Errors become a
@@ -189,6 +226,13 @@ Supported JSON-RPC methods (`:129-169`): `initialize` (protocol `2025-06-18`),
 strict clients like Claude/Cursor break otherwise, `:138-142`), `ping`,
 `tools/list` (built-in specs converted via `toToolSpec`), and `tools/call`
 (result as `{ content: [{type:'text',…}], isError }`). Anything else → `-32601`.
+
+## Headers a server is sent
+
+A person's server is sent its saved headers whatever their names, except those that belong to the
+connection (`Host`, `Content-Length`, `Transfer-Encoding`, `Proxy-*` and the like) and any that no
+request could carry (a space in the name, a line break in the value); those are left out
+(`personHeaders` in `mcpClient.ts`). An operator's own server is sent exactly its environment's headers.
 
 ## Gotchas
 

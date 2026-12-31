@@ -191,7 +191,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
     description: 'Convert between fiat currencies using official ECB reference rates.',
     auth: 'none', rateLimit: 'Unlimited fair use (no key)',
     license: 'commercial-ok', licenseNote: 'Open-source service over official ECB reference rates (public data).',
-    dataShape: 'Text: converted amount(s) + rate date.', docsUrl: 'https://www.frankfurter.app',
+    dataShape: 'Text: converted amount(s) + rate date.', docsUrl: 'https://frankfurter.dev/v1/',
     keywords: ['currency', 'exchange', 'convert', 'usd', 'eur', 'gbp', 'forex', 'rate', 'money']
   },
   {
@@ -240,7 +240,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
     name: 'convert_currency', label: 'Currency converter (widget)', category: 'finance', kind: 'api', provider: 'Frankfurter (ECB)',
     description: 'An interactive live currency converter card — current ECB rate, editable amount, 30-day trend and a "vs 30-day average" verdict.',
     auth: 'none', rateLimit: 'Unlimited fair use (no key)',
-    dataShape: 'Converter card: rate, amount ⇄, 30-day sparkline, verdict.', docsUrl: 'https://www.frankfurter.app',
+    dataShape: 'Converter card: rate, amount ⇄, 30-day sparkline, verdict.', docsUrl: 'https://frankfurter.dev/v1/',
     keywords: ['convert currency', 'currency converter', 'exchange rate widget', 'good time to exchange', 'fx trend', 'money for trip', 'convert money']
   },
   {
@@ -871,10 +871,10 @@ export const TOOL_CATALOG: ToolMeta[] = [
   },
   {
     name: 'run_python', label: 'Run Python (sandbox)', category: 'codegen', kind: 'builtin', provider: 'DreamStream (Pyodide sandbox)',
-    description: 'Write and run Python in a sandboxed Pyodide (CPython/WASM) runtime to compute, convert/transform data, or convert/resize/modify images. Pillow, numpy and pandas are available. Reads attached files from /input/, writes results to /output/, and returns stdout plus any images/files produced.',
+    description: 'Write and run Python in a sandboxed Pyodide (CPython/WASM) runtime to compute, convert/transform data, or convert/resize/modify images. numpy, pandas, Pillow, matplotlib and scipy load on import. Reads attached files from /input/; what it writes to /output/ reaches the person, pictures in the chat and other files with a Download button.',
     auth: 'none', rateLimit: 'Runs in a memory-sandboxed WASM runtime (no host filesystem/network); a single instance serializes runs with a per-run timeout.',
-    dataShape: 'stdout text + produced images (shown inline) and small text/data files (echoed inline).', docsUrl: 'https://pyodide.org',
-    keywords: ['run python', 'python', 'code', 'convert image', 'process file', 'compute', 'script', 'pillow', 'numpy', 'pandas']
+    dataShape: 'stdout text, pictures (shown inline) and a card of made files (CSV, PDF, ZIP, text: up to 4 MB each), each with a Download button.', docsUrl: 'https://pyodide.org',
+    keywords: ['run python', 'python', 'code', 'convert image', 'process file', 'compute', 'script', 'pillow', 'numpy', 'pandas', 'matplotlib', 'csv file', 'downloadable file']
   },
   // ------------------------------------------------------------ connectors -----
   // Per-user account connectors (Gmail/Drive/Calendar/Sheets/Maps). These act on the

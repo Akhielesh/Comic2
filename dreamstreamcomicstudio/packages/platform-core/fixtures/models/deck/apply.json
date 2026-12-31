@@ -194,6 +194,8 @@
                 "layer": "content",
                 "role": "quote",
                 "align": "right",
+                "spaceAfter": 6,
+                "color": "#1F2937",
                 "paragraphs": [
                   {
                     "runs": [
@@ -1162,6 +1164,8 @@
                 "layer": "content",
                 "role": "quote",
                 "align": "right",
+                "spaceAfter": 6,
+                "color": "#1F2937",
                 "paragraphs": [
                   {
                     "runs": [

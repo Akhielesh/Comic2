@@ -11,7 +11,9 @@ import { UsageDetails } from '../usage/UsageMeter';
 import { useUsageAllowance } from '../usage/useUsageAllowance';
 import { showsUsageMeter } from '../../services/usageAllowance';
 import { cn } from '../../lib/utils';
-import { HAIRLINE, INK, MUTED, RADIUS_PANEL, WRAP_TEXT } from './studioDesign';
+import { RunLine, RunStrip, type RunStep } from './RunStrip';
+import { HAIRLINE, INK, MUTED, OVERLINE, RADIUS_PANEL, RISE_IN, TONE_TEXT, WRAP_TEXT } from './studioDesign';
+import type { AnswerNote } from './turnNotes';
 
 // The one card a turn without a finished answer shows: what happened, and the ways forward that fit the cause. Ink on
 // paper throughout, because Retry runs the turn again and spends: no colour sits on or beside it.
@@ -37,13 +39,66 @@ export const TurnNotice: React.FC<TurnNoticeProps> = ({ Icon, title, children, a
   </div>
 );
 
-/** A quiet line for an answer that ended early but is still there (stopped, out of length). */
-export const TurnNote: React.FC<{ children: React.ReactNode; actions?: React.ReactNode }> = ({ children, actions }) => (
-  <div data-turn-note="" className={cn('flex w-full flex-wrap items-center gap-x-3 gap-y-2 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
-    <span className={WRAP_TEXT}>{children}</span>
-    {actions}
+/** An answer that ended somewhere in the middle, with nothing more to say about how far it got. */
+const PART_WAY: readonly RunStep[] = ['done'];
+
+/**
+ * The end of an answer that is not the whole of it (stopped, out of length or steps). It stands where the reader is when
+ * that matters. The rule above it is the run itself, and trails off where the answer did.
+ */
+export const TurnNote: React.FC<{ children: React.ReactNode; actions?: React.ReactNode; steps?: readonly RunStep[] }> = ({ children, actions, steps = PART_WAY }) => (
+  <div data-turn-note="" className={cn('w-full text-[length:var(--ds-text-base)] leading-6', INK)}>
+    <RunLine steps={steps} />
+    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <span className={WRAP_TEXT}>{children}</span>
+      {actions}
+    </div>
   </div>
 );
+
+/** The first few are read, the rest wait behind a line: a basket of failed lookups must not push the answer away. */
+const READ_AT_ONCE = 2;
+
+const KEYS_FIX = /API Configuration/i;
+
+/**
+ * What to know before reading an answer: what is missing from it, or not checked, and what would put it right. The frame
+ * is open at the top where its name stands, so it reads as a note on the page and not as one more card.
+ */
+export const ReadFirst: React.FC<{ notes: readonly AnswerNote[]; onOpenKeys?: () => void }> = ({ notes, onOpenKeys }) => {
+  const [open, setOpen] = useState(false);
+  if (!notes.length) return null;
+  const more = notes.length - READ_AT_ONCE;
+  const viaKeys = (n: AnswerNote): boolean => Boolean(onOpenKeys && n.fix && KEYS_FIX.test(n.fix));
+  const needsKey = notes.some(viaKeys);
+  return (
+    <fieldset data-read-first="" className={cn('m-0 mb-3 mt-2 w-full min-w-0 px-4 pb-3 pt-1.5', HAIRLINE, RADIUS_PANEL, RISE_IN)}>
+      <legend className={cn('-ml-1 px-2', OVERLINE)}>Before you read</legend>
+      <ul className="m-0 list-none space-y-1.5 p-0">
+        {(open ? notes : notes.slice(0, READ_AT_ONCE)).map((n) => (
+          <li key={`${n.message}${n.fix ?? ''}`} className={cn('flex items-start gap-3 text-[length:var(--ds-text-base)] leading-6', INK)}>
+            <RunStrip steps={[n.level === 'info' ? 'done' : 'failed']} className={cn('mt-[5px]', n.level === 'info' ? MUTED : TONE_TEXT.warning)} />
+            <span className={WRAP_TEXT}>
+              {n.message}
+              {n.count > 1 ? <span className={cn('ml-1.5 tabular-nums', MUTED)}>×{n.count}</span> : null}
+              {n.fix && !viaKeys(n) ? <span className={MUTED}> {n.fix}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {more > 0 || needsKey ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-4">
+          {needsKey ? <Button type="button" variant="outline" size="sm" onClick={onOpenKeys}>Open API settings</Button> : null}
+          {more > 0 ? (
+            <Button type="button" variant="ghost" size="sm" aria-expanded={open} className={needsKey ? undefined : '-ml-2.5'} onClick={() => setOpen((v) => !v)}>
+              {open ? 'Show fewer' : `${more} more`}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </fieldset>
+  );
+};
 
 export const RetryButton: React.FC<{ label?: string; disabled?: boolean; onClick: () => void }> = ({ label = 'Retry', disabled, onClick }) => (
   <Button type="button" variant="outline" size="sm" onClick={onClick} disabled={disabled}>

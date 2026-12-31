@@ -56,7 +56,8 @@ export { HISTORY_NOW, HISTORY_TZ };
 
 /** Let the fake API's promises and the effects they trigger settle. */
 export const settle = async (rounds = 4): Promise<void> => {
-  for (let i = 0; i < rounds; i += 1) await new Promise((r) => setTimeout(r, 0));
+  // A round is a timer and then React's turn (a setImmediate): on a busy machine the timer alone can go first.
+  for (let i = 0; i < rounds; i += 1) await new Promise<void>((r) => setTimeout(() => setImmediate(() => r()), 0));
 };
 
 /** Every interactive element in a root. */

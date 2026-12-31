@@ -1,8 +1,14 @@
-import React, { lazy, Suspense, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useContext, useMemo, useState } from 'react';
 import { Copy, Check, Download, ChevronDown, ChevronUp, Eye, Code2, Play, Loader2 } from 'lucide-react';
 import { downloadTextFile, languageToExt } from '../../services/chatUtils';
 import { cn } from '../../lib/utils';
-import { DENSITY, FOCUS_RING } from './studioDesign';
+import { SLIDES_LANG } from '../../shared/slideDeck';
+import { isWebPage, PAGE_EDIT_LANG } from '../../shared/websitePage';
+import { LiveDot } from '../ds/LiveDot';
+import { AnswerArriving, StillArriving } from './answerContext';
+import { SlidesCard } from './SlidesCard';
+import { WebsiteCard } from './WebsiteCard';
+import { DENSITY, FOCUS_RING, HAIRLINE, MAKING_DOT, MAKING_TEXT, RADIUS_CONTROL } from './studioDesign';
 
 const ReactPlayground = lazy(() => import('./ReactPlayground'));
 
@@ -25,7 +31,43 @@ const isPreviewable = (lang: string, code: string): boolean => {
   return !lang && /^\s*<(!doctype|html|svg|body|div|section|main)/i.test(code);
 };
 
+const DOCTYPE = '<!doctype html>';
+
+/** Too little of the block has arrived to say what it is, and so far it could be a page. */
+const mayBePage = (code: string, lang: string): boolean => {
+  const start = code.trimStart().toLowerCase();
+  return /^html?$/i.test(lang) && start.length < DOCTYPE.length && DOCTYPE.startsWith(start);
+};
+
+/**
+ * A change to the chat's web page while it is written. The server puts it into the page before the answer is saved,
+ * so a finished answer shows the page; one that was stopped says so instead of showing the change's raw lines.
+ */
+const PageChange: React.FC<{ arriving: boolean }> = ({ arriving }) => (
+  <div role="status" className={cn('my-2 flex items-center gap-2.5 bg-[var(--ds-surface)] px-3 py-2.5 text-[13px] font-medium', HAIRLINE, RADIUS_CONTROL)}>
+    {arriving ? (
+      <>
+        <LiveDot className={MAKING_DOT} />
+        <span className={MAKING_TEXT}>Updating the page</span>
+      </>
+    ) : (
+      <span className="text-[var(--ds-muted)]">This change was not finished, so the page is as it was. Ask for it again.</span>
+    )}
+  </div>
+);
+
+/** A fenced block of an answer: a web page is shown as the page, slides as slides, anything else as code. */
 export const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang }) => {
+  const arriving = useContext(StillArriving);
+  const answerArriving = useContext(AnswerArriving);
+  // The change goes in when the answer ends, some sentences after its block.
+  if (lang === PAGE_EDIT_LANG) return <PageChange arriving={arriving || answerArriving} />;
+  if (lang === SLIDES_LANG) return <SlidesCard code={code} streaming={arriving} />;
+  if (isWebPage(code) || (arriving && mayBePage(code, lang))) return <WebsiteCard code={code} streaming={arriving} />;
+  return <Snippet code={code} lang={lang} />;
+};
+
+const Snippet: React.FC<CodeBlockProps> = ({ code, lang }) => {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [view, setView] = useState<View>('code');

@@ -103,8 +103,10 @@ person's request with the same id stops nothing, and a run that ended is forgott
 - **Tools have a deadline** (`ai/tools/toolDeadline.ts`): 12 s for a lookup, 20 s for a build or a lookup with a backup
   source, 30 s for a tool on someone's own server, 90 s for a Python script. The model is told there is no result. Tools
   that run models or render keep their own limits.
-- **A script's 90 s has parts** (`services/pyodideRunner.ts`): up to 60 s in line, 45 s for its packages, and 15 s of its
-  own that start when the script does. One whose turn was stopped is skipped if it is still in line.
+- **A script's 90 s has parts** (`services/pyodideRunner.ts`): up to 60 s in line, 45 s for its packages, and 15 s of
+  its own that start when the script does. One whose turn was stopped is skipped if it is still in line. When the script
+  before was somebody else's, a new Python starts first: about 2 s on the server, not part of the script's own 15 s, on
+  top of the wait in line.
 
 ## Version 2 of the stream
 

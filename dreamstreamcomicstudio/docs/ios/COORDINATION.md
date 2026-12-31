@@ -53,6 +53,44 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **A character's or place's picture may read `status: "stale"`** after a change of clothes, look or colours. The picture is
   still there and is still the one to show; the next drawing of its pages makes a new one first.
 
+### 2026-12-30 · Web · Chat: pages, games and slides are blocks of the answer
+
+- **Three new fenced blocks in an answer's own text**, no new card type: ` ```html ` holds a whole page or game (starts
+  with `<!doctype html>`), ` ```slides ` a Markdown deck, ` ```html-edit ` a change that was not finished (rare in a
+  saved answer). Until the app draws them they show as code, which is correct but long: please fold a long block.
+- **If the app shows a page:** a web view with no app data, no cookies, no bridge and no network beyond Google Fonts and
+  pictures, sound and film from https addresses. `components/chat/websitePreview.ts` has the policy the web uses.
+- **Pictures in a page are addresses.** `picture:1a2b3c4d` stands for a picture of the same chat, by the hash in
+  `shared/pagePictures.ts` over its data URL. An app that shows the page puts the picture in; an unknown one stays empty.
+  When sending the conversation, an assistant message may carry `pictures: [{ id, title? }]` for the pictures it made, so
+  a later page can use them. Leaving it out is fine.
+- **A page may import `three`** and the add-ons listed in `shared/pageModules.ts`. They are not on the network for it:
+  the web puts them in from its own bundle (`components/chat/pageLibraries.ts`).
+- **New tool name in `tool` events: `more_tools`,** the AI looking for the right tool. It is never in the saved
+  `toolEvents`.
+- **Notices.** `notices` is unchanged on the wire, with one new `tool` value, `step_limit`: the answer ran out of steps
+  and "Continue from where you stopped." goes on. `toolEvents[].ok` is now false for a tool that ran and came back with
+  nothing but a reason, so "did not work" can be shown from it. A lookup that failed and then worked with the same
+  arguments leaves no entry in `notices`; its first step still has `ok: false`.
+- **Slides.** A saved ` ```slides ` block holds no code fence of its own: code on a slide is `inline code` lines. A text
+  on a slide may be up to 200 pt (`DECK_LIMITS.fontSizeMax`). A deck that is mostly Arabic or Hebrew is laid out from
+  the right: a text box set to the right that holds such a letter runs from the right in every paragraph, and a table
+  does when most of its letters do.
+
+### 2026-12-30 · Web · Chat: a card for files a script made
+
+- **New chat card type `made_files`.** When the answer ran Python and the script wrote a file that is not a picture, the
+  answer carries `{ "type": "made_files", "data": { title, files: [{ name, mimeType, size, dataUrl?, note? }], more? }
+  }`. Pictures stay where they were, in `images`. The shape is `MadeFilesArtifact` in `apiTypes.ts`.
+- **The bytes are in the card.** `dataUrl` is base64, up to 4 MB a file and 6 MB for one run. There is no address to
+  fetch, and none should be guessed from the name, which may hold a folder (`site/style.css`).
+- **A file without `dataUrl` was left out.** `note` says why, in words for the person: show it, with no download. `more`
+  counts left-out files that are not named.
+- **If the app draws it:** one line a file with its name, kind and size, and the system share sheet. A page
+  (`text/html`) needs a web view that is closed off: no app data, no cookies, no bridge.
+- **An app that does not know the type** draws nothing for it, and the answer's own words still name the file. Same
+  question as for the comic cards of 2026-12-29: please confirm an unknown chat card type is ignored.
+
 ### 2026-12-30 · Web · Report this picture, and Block this creator (IOS-4)
 
 - **The contract is [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4).** The report route

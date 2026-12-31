@@ -26,6 +26,9 @@ on:
       - 'dreamstreamcomicstudio/shared/**'
       # The shared platform contract (pure TypeScript), imported by the backend's platform tools.
       - 'dreamstreamcomicstudio/packages/platform-core/**'
+      # Two pure helpers of the renderer (picture sizes, readable ink), used by shared/slideDeck.ts.
+      - 'dreamstreamcomicstudio/packages/platform-render/src/imageSize.ts'
+      - 'dreamstreamcomicstudio/packages/platform-render/src/style.ts'
       - 'dreamstreamcomicstudio/apiTypes.ts'
       - 'dreamstreamcomicstudio/toolCatalog.ts'
       - 'dreamstreamcomicstudio/types.ts'

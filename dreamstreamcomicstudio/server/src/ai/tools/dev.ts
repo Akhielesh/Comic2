@@ -5,6 +5,7 @@
 import type { ChatTool } from './types.js';
 import type { DataTableArtifact, MetricBoardArtifact, MetricTile } from '../../../../apiTypes.js';
 import { fetchJson, envKey } from './http.js';
+import { failedLookup } from './failedLookup.js';
 
 // --- GitHub repository search ---------------------------------------------------
 export interface GHRepo {
@@ -80,7 +81,7 @@ export const githubRepoTool: ChatTool = {
         artifacts: [{ type: 'data_table', data: reposToTable(query, repos) }]
       };
     } catch (err) {
-      return { content: `GitHub search failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`GitHub search failed: ${(err as Error)?.message || 'unknown error'}.`, 'GitHub could not be searched right now.');
     }
   }
 };
@@ -148,7 +149,8 @@ export const npmPackageTool: ChatTool = {
       };
     } catch (err) {
       const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No npm package found named "${name}".` : `npm lookup failed: ${msg}.` };
+      if (msg.includes('404')) return { content: `No npm package found named "${name}".` };
+      return failedLookup(`npm lookup failed: ${msg}.`, 'The npm package could not be looked up right now.');
     }
   }
 };
@@ -208,7 +210,8 @@ export const pypiPackageTool: ChatTool = {
       };
     } catch (err) {
       const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No PyPI package found named "${name}".` : `PyPI lookup failed: ${msg}.` };
+      if (msg.includes('404')) return { content: `No PyPI package found named "${name}".` };
+      return failedLookup(`PyPI lookup failed: ${msg}.`, 'The Python package could not be looked up right now.');
     }
   }
 };
@@ -251,21 +254,23 @@ export const predictNameTool: ChatTool = {
     if (!name) return { content: 'No name was provided.' };
     const q = encodeURIComponent(name);
     try {
+      // One guess that is missing is only "unknown"; with none of the three there is nothing to say.
       const [age, gender, nat] = await Promise.all([
-        fetchJson<{ age?: number; count?: number }>(`https://api.agify.io?name=${q}`, { signal }).catch(() => ({} as { age?: number; count?: number })),
-        fetchJson<{ gender?: string; probability?: number }>(`https://api.genderize.io?name=${q}`, { signal }).catch(() => ({} as { gender?: string; probability?: number })),
-        fetchJson<{ country?: { country_id: string; probability: number }[] }>(`https://api.nationalize.io?name=${q}`, { signal }).catch(() => ({} as { country?: { country_id: string; probability: number }[] }))
+        fetchJson<{ age?: number; count?: number }>(`https://api.agify.io?name=${q}`, { signal }).catch(() => null),
+        fetchJson<{ gender?: string; probability?: number }>(`https://api.genderize.io?name=${q}`, { signal }).catch(() => null),
+        fetchJson<{ country?: { country_id: string; probability: number }[] }>(`https://api.nationalize.io?name=${q}`, { signal }).catch(() => null)
       ]);
-      const countries = (nat.country || []).slice(0, 3).map((c) => `${c.country_id} (${Math.round(c.probability * 100)}%)`).join(', ');
+      if (!age && !gender && !nat) throw new Error('none of the name sources answered');
+      const countries = (nat?.country || []).slice(0, 3).map((c) => `${c.country_id} (${Math.round(c.probability * 100)}%)`).join(', ');
       const content =
         `Statistical prediction for the name "${name}":\n` +
-        `• Likely age: ${age.age != null ? `~${age.age} years` : 'unknown'}${age.count ? ` (from ${age.count.toLocaleString()} records)` : ''}\n` +
-        `• Likely gender: ${gender.gender ? `${gender.gender} (${Math.round((gender.probability || 0) * 100)}% confidence)` : 'unknown'}\n` +
+        `• Likely age: ${age?.age != null ? `~${age.age} years` : 'unknown'}${age?.count ? ` (from ${age.count.toLocaleString()} records)` : ''}\n` +
+        `• Likely gender: ${gender?.gender ? `${gender.gender} (${Math.round((gender.probability || 0) * 100)}% confidence)` : 'unknown'}\n` +
         `• Likely nationality: ${countries || 'unknown'}\n` +
         `(Population-level estimates — not a statement about any specific person.)`;
       return { content };
     } catch (err) {
-      return { content: `Name prediction failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Name prediction failed: ${(err as Error)?.message || 'unknown error'}.`, 'The guess about the name could not be made right now.');
     }
   }
 };

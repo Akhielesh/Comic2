@@ -13,7 +13,7 @@ import {
   getToolStats, summarizeToolStats, resetToolStats, onToolAnalyticsChanged,
   type ToolStats, type ToolStat
 } from '../../services/toolAnalytics';
-import { listMcpServers, onMcpServersChanged, addMcpServer } from '../../services/mcpServers';
+import { addMcpServer, listMcpServers, mcpHasKey, onMcpServersChanged } from '../../services/mcpServers';
 import type { McpServerConfig } from '../../apiTypes';
 import { buildApiUrl } from '../../services/clientConfig';
 import { useAuth } from '../../contexts/AuthContext';
@@ -633,7 +633,7 @@ export const ToolsDashboard: React.FC = () => {
                   <Server className="w-4 h-4 text-[var(--ds-muted)]" />
                   <span className="font-semibold text-sm text-[var(--ds-ink)] truncate">{s.name}</span>
                   <KindBadge kind="mcp" />
-                  {s.headers?.Authorization && <AuthBadge auth="required" />}
+                  {mcpHasKey(s) && <AuthBadge auth="required" />}
                 </div>
                 <div className="text-[10px] text-[var(--ds-muted)] mt-0.5 truncate" title={s.url}>{s.url}</div>
               </div>

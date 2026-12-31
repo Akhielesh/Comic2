@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Copy, Check, GitBranch, AlertTriangle,
-  Download, FileArchive, ChevronDown, ChevronUp, Cpu, Play,
+  Copy, Check, GitBranch,
+  Download, FileArchive, Cpu, Play,
   RefreshCw, Pencil, ChevronLeft, ChevronRight, Info, KeyRound, MessageSquarePlus,
   MoreHorizontal,
   type LucideIcon
@@ -13,14 +13,17 @@ import { ChatMarkdown } from './ChatMarkdown';
 import { ChatArtifacts } from './artifacts/ChatArtifacts';
 import { TurnImages } from './artifacts/TurnImages';
 import { TurnActivity } from './TurnActivity';
-import { FailureNotice, InterruptedNoticeCard, RetryButton, TurnNote, type TurnFailureAction } from './TurnNotice';
+import { FailureNotice, InterruptedNoticeCard, ReadFirst, RetryButton, TurnNote, type TurnFailureAction } from './TurnNotice';
+import { stripOf, turnNotesOf } from './turnNotes';
+import { receiptStepsOf } from './turnStage';
+import { AskAgain } from './answerContext';
 import { useChatPanel } from './panelContext';
 import type { ChatTurn } from '../../services/chatStorage';
 import { extractCodeBlocks, codeBlockFilename, downloadTextFile, triggerDownload, buildPlaygroundFiles } from '../../services/chatUtils';
 import { FeedbackButtons } from '../feedback/FeedbackButtons';
 import {
-  HAIRLINE, INK, MUTED, TRANSITION, ACCENT_TEXT, WRAP_TEXT,
-  CONTROL_BTN, DENSITY, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, TONE_SURFACE, TONE_TEXT
+  HAIRLINE, MUTED, TRANSITION, ACCENT_TEXT,
+  CONTROL_BTN, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, TONE_SURFACE, TONE_TEXT
 } from './studioDesign';
 import { cn } from '../../lib/utils';
 import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
@@ -137,7 +140,6 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
   onFailureAction, onContinue, canUseAuto = false, nextModel, autoSpeak = false
 }) => {
   const [copied, setCopied] = useState(false);
-  const [noticesOpen, setNoticesOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(turn.content);
@@ -213,6 +215,11 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
     <Button type="button" variant="outline" size="sm" onClick={onContinue} disabled={busy}>Continue</Button>
   ) : null;
 
+  // What the server had to say about this answer, each where it helps: before it, or at its end.
+  const notes = useMemo(() => turnNotesOf({ notices: turn.notices, toolEvents: turn.toolEvents }), [turn.notices, turn.toolEvents]);
+  // A card in the newest answer may offer a next message (WebsiteCard's "Fix it").
+  const askAgain = useMemo(() => (isAnswer && isLast && !generating ? { busy: Boolean(busy) } : null), [isAnswer, isLast, generating, busy]);
+
   return (
     <div
       ref={rootRef}
@@ -255,6 +262,8 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
             <TurnActivity turn={turn} generating={generating} onFaster={generating && onFailureAction ? () => onFailureAction('faster') : undefined} />
           )}
 
+          {isAnswer && !generating && <ReadFirst notes={notes.first} onOpenKeys={onFailureAction ? () => onFailureAction('open-keys') : undefined} />}
+
           {isUser && editing ? (
             <div className="w-full">
               <textarea
@@ -286,7 +295,9 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
           ) : unfinished ? (
             <InterruptedNoticeCard kind="connection-lost" message={INTERRUPTED_COPY['connection-lost']} busy={busy} onRetry={retryHere} />
           ) : hasWords ? (
-            <ChatMarkdown text={words} streaming={generating} className="text-[length:var(--ds-text-md)]" />
+            <AskAgain.Provider value={askAgain}>
+              <ChatMarkdown text={words} streaming={generating} className="text-[length:var(--ds-text-md)]" />
+            </AskAgain.Provider>
           ) : null}
 
           {!isUser && <ChatArtifacts artifacts={turn.artifacts} />}
@@ -325,58 +336,15 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
             <FailureNotice failure={failure} busy={busy} onRetry={retryHere} onAction={onFailureAction} canUseAuto={canUseAuto} nextModelName={nextModelName} kept={variantCount > 0 && typeof turn.durationMs === 'number'} />
           </div>
         )}
-        {isAnswer && !generating && (legacyCut || turn.stopped || turn.finishReason || turn.partial) && (
-          <div className={cn('w-full px-0.5', (hasWords || hasCards) && 'mt-2')}>
+        {isAnswer && !generating && (legacyCut || turn.stopped || turn.finishReason || turn.partial || notes.unfinished) && (
+          <div className={cn('w-full px-0.5', (hasWords || hasCards) && 'mt-3')}>
             {legacyCut ? <TurnNote>This answer was cut off. {legacyCut.note}</TurnNote>
               : turn.stopped ? <TurnNote actions={!showRow && retryHere ? <RetryButton onClick={retryHere} disabled={busy} /> : undefined}>You stopped this answer.</TurnNote>
               : turn.partial ? <TurnNote>The model could not write this up. What it found is above.</TurnNote>
-              : <TurnNote actions={continueButton}>{turn.finishReason === 'length' ? 'This answer reached its length limit.' : 'The model stopped part-way.'}</TurnNote>}
+              : turn.finishReason ? <TurnNote actions={continueButton}>{turn.finishReason === 'length' ? 'This answer reached its length limit.' : 'The model stopped part-way.'}</TurnNote>
+              : <TurnNote actions={continueButton} steps={stripOf(receiptStepsOf(turn.toolEvents))}>{notes.unfinished}</TurnNote>}
           </div>
         )}
-
-        {/* Capability gaps: honest flags about what the AI couldn't fully deliver.
-            DEDUPED — a tool that fails 7 times in one turn produced 7 identical rows
-            of red noise; now each distinct message renders once with a ×N count. */}
-        {!isUser && turn.notices && turn.notices.length > 0 && (() => {
-          const grouped = new Map<string, { n: (typeof turn.notices)[number]; count: number }>();
-          for (const n of turn.notices) {
-            const key = `${n.level}:${n.message}:${n.fix ?? ''}`;
-            const hit = grouped.get(key);
-            if (hit) hit.count += 1;
-            else grouped.set(key, { n, count: 1 });
-          }
-          const entries = [...grouped.values()];
-          const Line: React.FC<{ n: (typeof turn.notices)[number]; count: number }> = ({ n, count }) => (
-            <li className={cn('flex items-start gap-2 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
-              {n.level === 'error' ? <AlertTriangle aria-hidden className={cn('mt-0.5 size-4 shrink-0', STATUS_INK.error)} /> : <Info aria-hidden className="mt-0.5 size-4 shrink-0" />}
-              <span className={cn('min-w-0', WRAP_TEXT)}>
-                {n.message}
-                {n.fix ? <span className={INK}> {n.fix}</span> : null}
-                {count > 1 ? <span className="ml-1 tabular-nums">×{count}</span> : null}
-              </span>
-            </li>
-          );
-          const list = <ul className="m-0 w-full list-none space-y-1 p-0">{entries.map((e, i) => <Line key={i} n={e.n} count={e.count} />)}</ul>;
-          // One or two read fine under the answer; many (say, a basket of failed tickers) wait behind one line.
-          return (
-            <div className="mt-2 w-full px-0.5">
-              {entries.length <= 2 ? list : (
-                <>
-                  <button
-                    onClick={() => setNoticesOpen((v) => !v)}
-                    aria-expanded={noticesOpen}
-                    className={cn('inline-flex min-h-7 items-center gap-2 text-[length:var(--ds-text-sm)] hover:text-[var(--ds-ink)]', MUTED, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING)}
-                  >
-                    <Info aria-hidden className="size-4 shrink-0" />
-                    <span>{entries.length} notices</span>
-                    {noticesOpen ? <ChevronUp aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
-                  </button>
-                  {noticesOpen ? <div className="mt-1">{list}</div> : null}
-                </>
-              )}
-            </div>
-          );
-        })()}
 
         {showRow && (
           // One quiet row of the actions people actually use; everything else lives in "More". On desktop it fades in

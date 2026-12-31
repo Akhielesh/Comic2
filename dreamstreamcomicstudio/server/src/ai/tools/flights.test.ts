@@ -88,7 +88,9 @@ describe('search_flights tool (no keys / validation)', () => {
     expect(data.live).toBe(false);
     expect(data.searchUrl).toContain('google.com/travel/flights');
     expect(decodeURIComponent(data.searchUrl!)).toContain('IAD');
-    expect(r.notice?.message).toMatch(/Amadeus/i);
+    // The person reads what the card does. Which key is missing is in the fix, for whoever runs the server.
+    expect(r.notice?.message).toBe('Fares are not shown here. The link opens them on Google Flights.');
+    expect(r.notice?.fix).toMatch(/AMADEUS_API_KEY/);
     // Must steer the model AWAY from quoting date-inaccurate web-snippet fares.
     expect(r.content).toMatch(/do not quote/i);
   });

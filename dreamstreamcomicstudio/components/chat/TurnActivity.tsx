@@ -11,6 +11,8 @@ import type { ChatAttempt } from '../../shared/chatStream';
 import { sameModel } from '../../shared/modelIdentity';
 import { aboutDuration, answeredBy, answerTime, deriveTurnStage, liveStepsOf, receiptStepsOf, switchWords, type ReceiptStep, type ToolIcon } from './turnStage';
 import { SourceCard } from './SourceCard';
+import { RunStrip } from './RunStrip';
+import { stripOf } from './turnNotes';
 import { announce } from '../ds/announce';
 import { Collapse } from '../ds/Collapse';
 import { LiveDot } from '../ds/LiveDot';
@@ -96,6 +98,8 @@ const receiptParts = (turn: ActivityTurn, steps: readonly ReceiptStep[]): string
   if (lost && model) parts.push(switchWords(lost.modelName || nameOf(lost.model), lost.code));
   else if (model && turn.model && turn.requestedModel && !sameModel(turn.requestedModel, turn.model)) parts.push(`asked for ${nameOf(turn.requestedModel)}`);
   if (steps.length) parts.push(`${steps.length} ${steps.length === 1 ? 'tool' : 'tools'}`);
+  const failed = steps.filter((s) => s.state === 'failed').length;
+  if (failed) parts.push(`${failed} did not work`);
   const sources = turn.citations?.length ?? 0;
   if (sources) parts.push(`${sources} ${sources === 1 ? 'source' : 'sources'}`);
   if (typeof turn.durationMs === 'number' && turn.durationMs >= 0) parts.push(answerTime(turn.durationMs));
@@ -144,9 +148,11 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
   const parts = generating ? [] : receiptParts(turn, steps);
   if (!generating && !parts.length && !hasDetails) return null;
 
+  // The run so far as bars, one per step. While it is on, the dot that pings is the step it is at.
+  const strip = stripOf(steps);
   const words = stage ? (
     <>
-      <LiveDot className={cn('mx-0.5 shrink-0', INK)} />
+      {strip.length ? <RunStrip className={INK} steps={strip.includes('running') ? strip : [...strip, 'running']} /> : <LiveDot className={cn('mx-0.5 shrink-0', INK)} />}
       <span className={cn('flex min-w-0 items-baseline gap-2')}>
         <span key={stage.key} className={cn(FADE_IN, stage.thought ? 'shrink-0' : WRAP_TEXT)}>{stage.text}</span>
         {stage.thought ? <span className={cn('hidden sm:block', CLIP_TEXT)}>{stage.thought}</span> : null}
@@ -154,7 +160,10 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
       {stage.seconds !== null ? <span className="shrink-0 tabular-nums">{stage.seconds} s</span> : null}
     </>
   ) : (
-    <span className={cn('tabular-nums', CLIP_TEXT)}>{parts.length ? parts.join(' · ') : 'How it answered'}</span>
+    <>
+      {strip.length > 1 ? <RunStrip steps={strip} /> : null}
+      <span className={cn('tabular-nums', CLIP_TEXT)}>{parts.length ? parts.join(' · ') : 'How it answered'}</span>
+    </>
   );
 
   return (

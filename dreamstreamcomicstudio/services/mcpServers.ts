@@ -54,20 +54,56 @@ export const getMcpServersByIds = (ids: string[]): McpServerConfig[] => {
   return ids.map((id) => all.find((s) => s.id === id)).filter((s): s is McpServerConfig => Boolean(s));
 };
 
-export const addMcpServer = (input: { name: string; url: string; authorization?: string }): McpServerConfig => {
+export interface McpPreset {
+  name: string;
+  url: string;
+  /** The header this service reads its key from, as the bare key. Without it: Authorization, as the person types it. */
+  authHeader?: string;
+  /** Where the person gets their key. */
+  keyUrl?: string;
+  /** What it does and what it costs them, said beside it before they add it. */
+  note?: string;
+}
+
+/**
+ * Popular remote servers the settings offer to fill in. Each needs the person's own key, so none is a built-in toggle.
+ */
+export const RECOMMENDED_MCP: McpPreset[] = [
+  { name: 'Hugging Face', url: 'https://huggingface.co/mcp' },
+  { name: 'Context7', url: 'https://mcp.context7.com/mcp' },
+  {
+    name: 'Browser Use',
+    url: 'https://api.browser-use.com/v3/mcp',
+    authHeader: 'X-Browser-Use-API-Key',
+    keyUrl: 'https://cloud.browser-use.com',
+    note: 'Browser Use runs a real browser on browser-use.com with your own key, and your account there pays for it. A run can take minutes, and it can act on websites. Never put passwords in the chat.'
+  }
+];
+
+/** The preset an address belongs to, so an address typed by hand is treated the same. */
+export const mcpPresetFor = (url: string): McpPreset | undefined =>
+  RECOMMENDED_MCP.find((p) => p.url === url.trim().replace(/\/+$/, ''));
+
+/** The header a key is sent in. A service with its own header takes the bare key, so a pasted "Bearer " goes. */
+const authHeaders = (value: string, header = 'Authorization'): Record<string, string> | undefined => {
+  const key = /^authorization$/i.test(header) ? value.trim() : value.trim().replace(/^Bearer\s+/i, '');
+  return key ? { [header]: key } : undefined;
+};
+
+export const addMcpServer = (input: { name: string; url: string; authorization?: string; authHeader?: string }): McpServerConfig => {
+  const headers = authHeaders(input.authorization ?? '', input.authHeader);
   const entry: McpServerConfig = {
     id: uuid(),
     name: input.name.trim() || 'MCP server',
     url: input.url.trim(),
-    ...(input.authorization && input.authorization.trim()
-      ? { headers: { Authorization: input.authorization.trim() } }
-      : {})
+    ...(headers ? { headers } : {})
   };
   write([...read(), entry]);
   return entry;
 };
 
-export const updateMcpServer = (id: string, patch: { name?: string; url?: string; authorization?: string }) => {
+/** A new key replaces the old one in the header it was in; name another header to move it. */
+export const updateMcpServer = (id: string, patch: { name?: string; url?: string; authorization?: string; authHeader?: string }) => {
   write(
     read().map((s) => {
       if (s.id !== id) return s;
@@ -75,7 +111,7 @@ export const updateMcpServer = (id: string, patch: { name?: string; url?: string
       if (typeof patch.name === 'string') next.name = patch.name.trim() || next.name;
       if (typeof patch.url === 'string' && patch.url.trim()) next.url = patch.url.trim();
       if (patch.authorization !== undefined) {
-        next.headers = patch.authorization.trim() ? { Authorization: patch.authorization.trim() } : undefined;
+        next.headers = authHeaders(patch.authorization, patch.authHeader ?? Object.keys(s.headers ?? {})[0]);
       }
       return next;
     })
@@ -83,6 +119,9 @@ export const updateMcpServer = (id: string, patch: { name?: string; url?: string
 };
 
 export const removeMcpServer = (id: string) => write(read().filter((s) => s.id !== id));
+
+/** Whether a key is saved with the server, whatever header it goes in. */
+export const mcpHasKey = (server: McpServerConfig): boolean => Object.keys(server.headers ?? {}).length > 0;
 
 export const onMcpServersChanged = (handler: () => void): (() => void) => {
   if (typeof window === 'undefined') return () => undefined;

@@ -21,6 +21,7 @@ import { retrieveItems } from '../../connectors/retrieval.js';
 import { ConnectorAuthError, type AccountConnector, type NormalizedItem } from '../../connectors/types.js';
 import { GoogleCalendarConnector } from '../../connectors/connectors/googleCalendar.js';
 import { findFreeSlots, describeSlot } from '../../../../shared/freeTime.js';
+import { failedLookup } from './failedLookup.js';
 
 interface DisplayItem {
   title?: string | null;
@@ -80,7 +81,7 @@ const resolve = async (
   try {
     connection = await getActiveConnection(ctx.userId, connectorId);
   } catch {
-    return { fail: { content: `Could not look up the ${label} connection right now.`, notice: { level: 'warn', message: 'lookup failed' } } };
+    return { fail: failedLookup(`Could not look up the ${label} connection right now.`, `Your ${label} connection could not be checked right now.`) };
   }
   if (!connection) return { fail: notConnected(label) };
   return { connection, connector };
@@ -107,7 +108,7 @@ const fetchAndFormat = async (
     return formatItems(label, (data?.items || []) as DisplayItem[], query);
   } catch (err) {
     if (err instanceof ConnectorAuthError) return needsAuth(label);
-    return { content: `${label} request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: `${label} error` } };
+    return failedLookup(`${label} request failed: ${(err as Error)?.message || 'unknown error'}.`, `${label} could not be reached right now.`);
   }
 };
 
@@ -219,7 +220,7 @@ const emailWidget = async (
     };
   } catch (err) {
     if (err instanceof ConnectorAuthError) return needsAuth('Gmail');
-    return { content: `Gmail request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Gmail error' } };
+    return failedLookup(`Gmail request failed: ${(err as Error)?.message || 'unknown error'}.`, 'Gmail could not be reached right now.');
   }
 };
 
@@ -372,7 +373,7 @@ const calendarAgendaWidget = async (
     };
   } catch (err) {
     if (err instanceof ConnectorAuthError) return needsAuth('Calendar');
-    return { content: `Calendar request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Calendar error' } };
+    return failedLookup(`Calendar request failed: ${(err as Error)?.message || 'unknown error'}.`, 'Your calendar could not be reached right now.');
   }
 };
 
@@ -623,7 +624,7 @@ const makeSheetsRead = (ctx?: ToolContext): ChatTool => ({
       return { content: `Read ${rows.length} row(s) from the sheet. Analyze/summarize as asked:\n${preview}` };
     } catch (err) {
       if (err instanceof ConnectorAuthError) return needsAuth('Google Sheets');
-      return { content: `Sheets read failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Sheets error' } };
+      return failedLookup(`Sheets read failed: ${(err as Error)?.message || 'unknown error'}.`, 'Your sheet could not be read right now.');
     }
   }
 });
@@ -676,7 +677,7 @@ const makeConnectedSearch = (ctx?: ToolContext): ChatTool => ({
       }));
       return formatItems('Connected data', display, String(args.query || ''));
     } catch (err) {
-      return { content: `Connected-data search failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'search error' } };
+      return failedLookup(`Connected-data search failed: ${(err as Error)?.message || 'unknown error'}.`, 'Your connected accounts could not be searched right now.');
     }
   }
 });
@@ -798,7 +799,7 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
       };
     } catch (err) {
       if (err instanceof ConnectorAuthError) return needsAuth('Calendar');
-      return { content: `Calendar request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Calendar error' } };
+      return failedLookup(`Calendar request failed: ${(err as Error)?.message || 'unknown error'}.`, 'Your calendar could not be reached right now.');
     }
   }
 });

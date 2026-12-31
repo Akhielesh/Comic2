@@ -124,6 +124,22 @@ export const luminance = (hex: string): number => {
 /** Black-ish or white text, whichever reads better on `fill` (`RRGGBB`). */
 export const textOn = (fill: string): string => (luminance(fill) > 0.4 ? '1A1915' : 'FFFFFF');
 
+// The letters of Hebrew, Arabic and their sister scripts, and those of scripts that run from the left.
+const FROM_THE_RIGHT = '\\u0591-\\u06EF\\u06FA-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFC';
+const FROM_THE_LEFT = 'A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02B8\\u0370-\\u058F\\u0900-\\u1FFF\\u2C00-\\u2DFF\\u3005-\\uD7FF\\uF900-\\uFB1C\\uFF21-\\uFF3A\\uFF41-\\uFF5A\\uFF66-\\uFFDC';
+const ONE_FROM_THE_RIGHT = new RegExp(`[${FROM_THE_RIGHT}]`);
+const STARTS_AT_THE_RIGHT = new RegExp(`^[^${FROM_THE_LEFT}${FROM_THE_RIGHT}]*[${FROM_THE_RIGHT}]`);
+
+/** It holds a letter of a script that runs from the right. */
+export const hasRightToLeft = (text: string): boolean => ONE_FROM_THE_RIGHT.test(text);
+/** Its first letter is of such a script: the rule of HTML's `dir="auto"`. */
+export const startsAtTheRight = (text: string): boolean => STARTS_AT_THE_RIGHT.test(text);
+/** Most of its letters are. */
+export const mostlyFromTheRight = (text: string): boolean => {
+  const count = (letters: string): number => (text.match(new RegExp(`[${letters}]`, 'g')) || []).length;
+  return count(FROM_THE_RIGHT) > count(FROM_THE_LEFT);
+};
+
 /**
  * Text as it may go into an Office XML part: XML 1.0 forbids C0 controls other than tab, LF and CR, and lone
  * surrogates; bidi embedding and override characters could disguise text, so they go too (the contract refuses all

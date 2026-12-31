@@ -237,6 +237,34 @@ describe('chat route: build_3d_design on a design turn', () => {
     expect(designTool(p)?.description).toContain('Three-leg stool');
   });
 
+  it('a page or a game stays a page, in 3D too: the tool waits in the spare list', async () => {
+    for (const [text, design3d] of [['Build me a 3D racing game', undefined], ['Make a website for this stool', STOOL], ['Make a presentation about my 3D printed stool', STOOL]] as const) {
+      const p = await prepared('user-1', text, { design3d });
+      expect(designTool(p), text).toBeUndefined();
+      expect(p.website ?? p.slides, text).toMatchObject({ mode: 'new' });
+      expect(p.spareTools?.map((t) => t.name), text).toContain(DESIGN3D_TOOL_NAME);
+    }
+  });
+
+  it('beside a design, words about the object stay with the object', async () => {
+    for (const text of ['Make it so I can rotate the seat', 'Make a knob you can spin', 'Create a hinge so you can click it shut', 'Design the lower deck', 'Make a flight deck on top']) {
+      const p = await prepared('user-1', text, { design3d: STOOL });
+      expect(designTool(p)?.description, text).toContain('Three-leg stool');
+      expect([p.website ?? null, p.slides ?? null], text).toEqual([null, null]);
+    }
+    // A page or slides by name are still what they are.
+    expect((await prepared('user-1', 'Make a landing page for it', { design3d: STOOL })).website).toMatchObject({ mode: 'new' });
+    expect((await prepared('user-1', 'Make a deck about how it is made', { design3d: STOOL })).slides).toMatchObject({ mode: 'new' });
+  });
+
+  it('a model of a thing is a design, not a page', async () => {
+    for (const text of ['Make a 3D model of a chess piece', 'Make an interactive 3D model of an engine', 'Design a phone case in 3D', 'Make a 3D model of a drone I can rotate', 'Design a drone I can fly indoors']) {
+      const p = await prepared('user-1', text);
+      expect(designTool(p), text).toBeDefined();
+      expect(p.website ?? null, text).toBeNull();
+    }
+  });
+
   it('stays within the cap, ahead of what the keyword router picked', async () => {
     // A trip question fills the menu with the travel toolkit; the design tool is still there, and nothing overflows.
     const p = await prepared('user-1', 'Plan a trip to Lisbon in May with flights to Porto, the weather, a map and places to eat', { design3d: STOOL });
@@ -281,6 +309,13 @@ describe('chat route: build_3d_design on a design turn', () => {
 });
 
 describe('chat route: the CHAT_3D_DESIGN switch', () => {
+  it('someone left out does not find it in the spare list either', async () => {
+    vi.stubEnv('CHAT_3D_DESIGN', 'admins');
+    const names = async (user: string) => (await prepared(user, PLAIN)).spareTools?.map((t) => t.name) ?? [];
+    expect(await names('admin-1')).toContain(DESIGN3D_TOOL_NAME);
+    expect(await names('user-1')).not.toContain(DESIGN3D_TOOL_NAME);
+  });
+
   it('off: never offered, and a design in the request is ignored, for an admin too', async () => {
     vi.stubEnv('CHAT_3D_DESIGN', 'off');
     for (const user of ['user-1', 'admin-1']) {

@@ -136,6 +136,8 @@ const deckText = s.object({
   role: s.optional(s.enum(['title', 'subtitle', 'body', 'caption', 'quote'])),
   align: s.optional(s.enum(['left', 'center', 'right'])),
   fontSize: s.optional(s.number({ min: D.fontSizeMin, max: D.fontSizeMax })),
+  spaceAfter: s.optional(s.number({ min: 0, max: D.spaceAfterMax })),
+  color: s.optional(hex),
   paragraphs: s.array(
     s.object({ runs: runsOf(D.runsPerParagraph), bullet: s.optional(s.bool()), indent: s.optional(s.int({ min: 0, max: MODEL_LIMITS.listIndentMax })) }),
     { max: D.paragraphs },

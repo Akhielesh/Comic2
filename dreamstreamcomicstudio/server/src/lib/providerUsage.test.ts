@@ -61,6 +61,12 @@ describe('providerForUrl', () => {
     expect(providerForUrl('https://lz4.overpass-api.de/api/interpreter')).toBe('overpass');
     expect(providerForUrl('not a url')).toBe('unknown');
   });
+
+  it('counts the currency service under one name at its new address and its old one', () => {
+    expect(providerForUrl('https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR')).toBe('frankfurter');
+    expect(providerForUrl('https://api.frankfurter.app/latest?from=USD&to=EUR')).toBe('frankfurter');
+    expect(providerForUrl('https://frankfurter.dev.example.com/v1/latest')).toBe('frankfurter.dev.example.com');
+  });
 });
 
 describe('budget enforcement', () => {
@@ -135,7 +141,7 @@ describe('usage snapshot & health', () => {
 
   it('flags near-cap usage', () => {
     process.env.PROVIDER_BUDGETS = JSON.stringify({ frankfurter: { perMin: 10_000, perDay: 10 } });
-    const fx = 'https://api.frankfurter.app/latest?from=USD&to=EUR';
+    const fx = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR';
     for (let i = 0; i < 9; i++) assertProviderBudget(fx, T0 + i * 120_000);
     const row = getProviderUsageSnapshot(T0 + 20 * 60_000).find((r) => r.provider === 'frankfurter')!;
     expect(row.dayUsedPct).toBe(90);
@@ -146,7 +152,7 @@ describe('usage snapshot & health', () => {
 describe('account-wise cloud deltas', () => {
   it('attributes deltas to the ALS account and accumulates per day', async () => {
     const { runWithAccount } = await import('./accountContext.js');
-    const url = 'https://api.frankfurter.app/latest?from=USD&to=EUR';
+    const url = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR';
     const call = (ok: boolean, at: number) => {
       assertProviderBudget(url, at);
       noteProviderCall(url, ok, at);
@@ -168,7 +174,7 @@ describe('account-wise cloud deltas', () => {
     const { runWithAccount } = await import('./accountContext.js');
     const { setUsageCloudSink, flushUsageDeltas, __pendingUsageDeltas } = await import('./providerUsage.js');
     process.env.PROVIDER_BUDGETS = JSON.stringify({ frankfurter: { perMin: 1, perDay: 1000 } });
-    const url = 'https://api.frankfurter.app/latest?from=USD&to=EUR';
+    const url = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR';
     runWithAccount('user-9', () => {
       assertProviderBudget(url, T0);
       expect(() => assertProviderBudget(url, T0 + 100)).toThrow(ProviderBudgetError);
@@ -191,7 +197,7 @@ describe('account connector persistence', () => {
   it('replays the same batch after an ambiguous write and keeps new activity separate', async () => {
     const { runWithAccount } = await import('./accountContext.js');
     const persisted = new Map<string, number>();
-    const url = 'https://api.frankfurter.app/latest';
+    const url = 'https://api.frankfurter.dev/v1/latest';
     const count = (id: string) => runWithAccount(id, () => assertProviderBudget(url, T0));
     let failOnce = true;
     let finish!: () => void;

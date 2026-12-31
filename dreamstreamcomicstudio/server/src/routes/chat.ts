@@ -24,7 +24,7 @@ import { makeSwarmTool, SWARM_TOOL_NAME } from '../ai/agents/swarmTool.js';
 import { makeDelegateTool, DELEGATE_TOOL_NAME } from '../ai/agents/delegateTool.js';
 import { makeDeepResearchTool, DEEP_RESEARCH_TOOL_NAME } from '../ai/research/deepResearchTool.js';
 import { geoFromEdgeHeader } from '../ai/clientGeo.js';
-import { makeImageTool, imageGenAvailable, type ImageKeys } from '../ai/tools/imageGen.js';
+import { limitPictures, makeImageTool, imageGenAvailable, type ImageKeys } from '../ai/tools/imageGen.js';
 import { sanitizeCustomAgents } from '../ai/agents/registry.js';
 import type { AgentDefinition } from '../ai/agents/registry.js';
 import { loadCustomAgentDefinitions } from '../services/customAgents.js';
@@ -65,6 +65,7 @@ import { boardBlock, coercePlannerBoard, parseBoardPlan, plannerSystemPrompt, ti
 import { selectRelevantTools, ROUTABLE_TOOL_NAMES, PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
 import { addressesPastedIn, addressesTypedIn, bindPlatformScope, platformDocsFor, platformToolContext } from '../ai/tools/platformDocs.js';
 import { buildMcpTools, MCP_LIST_BUDGET_MS } from '../ai/tools/mcpClient.js';
+import { makeMoreTools } from '../ai/tools/moreTools.js';
 import { enabledMcpConfigs } from '../services/mcpRegistry.js';
 import { ALWAYS_ON_STUDIO_MCP_SERVERS, envDesignMcpServers, externalMcpEnabled } from '../ai/studio/designSystem.js';
 import { applyGuardrails } from '../ai/guardrails.js';
@@ -89,6 +90,13 @@ import {
 import { spokenModelName } from '../../../shared/modelIdentity.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import type { LimitExceededDetails } from '../../../shared/types/billing.js';
+import { withoutPages } from '../../../shared/websitePage.js';
+import { isOnlyHandled } from '../ai/studio/buildIntent.js';
+import { messageCharLimit, websiteTurnOf, withinHistory, withNewestPageOnly, type WebsiteTurn } from '../ai/studio/websiteBuilder.js';
+import { buildRule, buildTools, websiteGuidance, websiteHoldTokens } from '../ai/studio/websiteGuidance.js';
+import { chatPictures, type ChatPicture } from '../ai/studio/chatPictures.js';
+import { isPictureIntent } from '../ai/studio/pictureIntent.js';
+import { isOnlyADeck, SLIDES_HOLD_TOKENS, slidesGuidance, slidesTurnOf, withNewestSlidesOnly, type SlidesTurn } from '../ai/studio/slideBuilder.js';
 import { logger } from '../lib/logger.js';
 import {
   CLIENT_MEMORY_HEADING,
@@ -138,7 +146,8 @@ const sanitizeMessage = (raw: unknown): ChatMessage | null => {
 
   // Plain string content.
   if (typeof record.content === 'string') {
-    const text = record.content.trim().slice(0, MAX_TEXT_CHARS);
+    const said = record.content.trim();
+    const text = said.slice(0, messageCharLimit(role, said, MAX_TEXT_CHARS));
     if (!text) return null;
     return { role, content: text };
   }
@@ -295,6 +304,14 @@ type PreparedChat = {
   memoryNoQueryEmbedding?: boolean;
   /** The person asked for this pinned model and no other (ChatRequest.onlyThisModel). */
   onlyThisModel?: boolean;
+  /** A web page is asked for, or the chat has one (ai/studio/websiteBuilder.ts). */
+  website?: WebsiteTurn;
+  /** Slides are asked for, or the chat has some (ai/studio/slideBuilder.ts). */
+  slides?: SlidesTurn;
+  /** Pictures of the chat that a page or a deck can show (ai/studio/chatPictures.ts). */
+  pictures?: ChatPicture[];
+  /** Every other tool the turn may use, for the model to ask for (ai/tools/moreTools.ts). */
+  spareTools?: ChatTool[];
   /** Notices about the turn's set-up, shown with the answer (a server of theirs that did not answer). */
   prepNotices?: CapabilityNotice[];
 };
@@ -376,7 +393,10 @@ const readTurnMessages = (body: Partial<ChatRequest>): { error: { status: number
   if (exceedsCount || chars > MAX_INLINE_ATTACHMENT_CHARS) {
     return { error: { status: 400, body: { error: { message: 'Attach up to ten files and keep the total under 6 MB.' } } } };
   }
-  const messages = incoming.map(sanitizeMessage).filter((m): m is ChatMessage => m !== null).slice(-MAX_HISTORY);
+  // The page is chosen over the whole chat: the one that is meant can be older than the messages that go back.
+  const messages = withNewestSlidesOnly(
+    withinHistory(withNewestPageOnly(incoming.map(sanitizeMessage).filter((m): m is ChatMessage => m !== null)), MAX_HISTORY)
+  );
 
   if (messages.length === 0) {
     return { error: { status: 400, body: { error: { message: 'At least one message is required.' } } } };
@@ -412,6 +432,8 @@ const startTurnLookups = (req: any, body: Partial<ChatRequest>, provider: string
 
 /** Tools offered to the model in one turn: every spec rides on every call of the tool loop. */
 const MAX_MODEL_TOOLS = 14;
+/** Pictures one build may draw with the person's own key without being asked for each. */
+const MAX_BUILD_PICTURES = 3;
 /** Room kept for the tools of the person's own MCP servers. */
 const MCP_MIN_TOOLS = 6;
 
@@ -429,6 +451,17 @@ const closestTools = (tools: ChatTool[], text: string, max: number): ChatTool[] 
     .sort((a, b) => b.score - a.score || a.at - b.at)
     .slice(0, max)
     .map((x) => x.tool);
+};
+
+/** A name no other file of the turn has: "image.png", then "image-2.png". Python opens the files by these names, and
+ *  every picture pasted from a browser is called image.png. */
+const ownName = (name: string, taken: Set<string>): string => {
+  const dot = name.lastIndexOf('.');
+  const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  let own = name;
+  for (let n = 2; taken.has(own); n += 1) own = `${stem}-${n}${ending}`;
+  taken.add(own);
+  return own;
 };
 
 // 3D design intent. When a message asks for a physical thing in 3D, build_3d_design is put on the table even if
@@ -541,7 +574,20 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // The 3D design this chat already shows (ChatRequest.design3d), read as data: a safe scene, or nothing when it
   // is not a design or is too long to carry. With one, or with a message that asks for one, the turn is a design turn.
   const design3d = design3dOn ? readRequestDesign(body.design3d) : null;
-  const design3dTurn = design3dOn && (design3d !== null || is3DDesignIntent(lastUserText));
+  const wantsObject = design3dOn && (design3d !== null || is3DDesignIntent(lastUserText));
+
+  // A web page to build, or one this chat already has (ai/studio/websiteBuilder.ts). "A drone I can rotate" and, in a
+  // chat with a design, "a flight deck on top" are the object, not a page or slides.
+  let website = websiteTurnOf(messages);
+  if (wantsObject && website?.mode === 'new' && isOnlyHandled(lastUserText)) website = website.page ? { mode: 'edit', page: website.page } : null;
+  const newPage = website?.mode === 'new';
+  // Slides to make, or some this chat already has (ai/studio/slideBuilder.ts). "A website for my slides" is a website.
+  let slides = newPage ? null : slidesTurnOf(messages);
+  if (design3d !== null && slides?.mode === 'new' && isOnlyADeck(lastUserText)) slides = null;
+
+  // A new page or deck is no design turn, however 3D it is ("a 3D racing game", "a website for this drone"): the tool
+  // waits in the spare list, one step away.
+  const design3dTurn = wantsObject && !newPage && slides?.mode !== 'new';
 
   // Connected-account privacy: does the history already carry connector content (provenance markers,
   // connector tool calls/results, the connector context block, or — for the plain text today's client
@@ -683,6 +729,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     // strong path — keep them off the fast lane so the model tier and that guidance agree.
     !isStudyIntent(lastUserText) &&
     !isTripIntent(lastUserText) &&
+    !website &&
+    !slides &&
     // A design turn writes a whole object as parts with sizes (or changes one): the strong path too, however
     // short the message reads ("can you make the arms longer?").
     !design3dTurn &&
@@ -799,12 +847,12 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // a recent year, events). A writing, coding, planning or explanation turn answers from the model
   // and keeps the web_search TOOL for when it decides it needs the web — instead of paying a search
   // round-trip (and its cost) up front on every real message.
-  const webSearch = groundedTurn && !hasFreeSuffix(model) && needsFreshData(lastUserText);
+  const webSearch = groundedTurn && !newPage && !hasFreeSuffix(model) && needsFreshData(lastUserText);
   // Lower the sampling temperature on non-trivial turns (the same set that gets the strong
   // model + live grounding): factual/agentic answers want precision, not the 0.7 creative
   // default that added hallucination noise to tool selection and synthesis. Trivial/small-talk
-  // turns keep the model's own default (undefined) so casual replies stay natural.
-  const chatTemperature = groundedTurn ? 0.3 : undefined;
+  // turns keep the model's own default (undefined) so casual replies stay natural, and so does something new to make.
+  const chatTemperature = groundedTurn && !newPage && slides?.mode !== 'new' ? 0.3 : undefined;
   let systemPrompt =
     typeof body.systemPrompt === 'string' && body.systemPrompt.trim() ? body.systemPrompt.trim().slice(0, 8000) : undefined;
 
@@ -835,6 +883,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // Resolve image references against this request's current user message, never a stored account file.
   const lastImages = Array.isArray(lastUserMessage?.content) ? lastUserMessage.content.flatMap(p => p.type === 'image_url' ? [p.image_url.url] : []) : [];
   const attachments: ChatAttachmentInput[] = [];
+  const attachedNames = new Set<string>();
   for (const a of Array.isArray(body.attachments) ? body.attachments : []) {
     if (!a || typeof a !== 'object' || typeof a.name !== 'string' || typeof a.mimeType !== 'string') continue;
     let dataUri: unknown;
@@ -845,7 +894,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       dataUri = lastImages[a.messageImageIndex];
     } else dataUri = a.dataUri;
     if (typeof dataUri === 'string' && dataUri.startsWith('data:') && dataUri.length <= MAX_INLINE_ATTACHMENT_CHARS) {
-      attachments.push({ name: a.name.slice(0, 200), mimeType: a.mimeType.slice(0, 120), dataUri });
+      attachments.push({ name: ownName(a.name.slice(0, 200), attachedNames), mimeType: a.mimeType.slice(0, 120), dataUri });
     }
   }
 
@@ -881,11 +930,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // the JSON protocol when it's enabled (Phase 10). Either way, smart-route to the most
   // relevant handful for this message rather than handing over the whole suite.
   const toolsEnabledForProvider = resolved.provider === 'openrouter' || JSON_TOOL_PROTOCOL_ENABLED;
+  // build_3d_design is not a candidate for someone the CHAT_3D_DESIGN switch leaves out.
   const routable = platformDocs.enabled ? [...ROUTABLE_TOOL_NAMES, ...PLATFORM_ROLLOUT_TOOL_NAMES] : ROUTABLE_TOOL_NAMES;
-  let routedToolNames = toolsEnabledForProvider
-    ? // build_3d_design is not a candidate for someone the CHAT_3D_DESIGN switch leaves out.
-      selectRelevantTools(lastUserText, design3dOn ? routable : routable.filter((n) => n !== DESIGN3D_TOOL_NAME), MAX_MODEL_TOOLS)
-    : [];
+  const allToolNames = design3dOn ? routable : routable.filter((n) => n !== DESIGN3D_TOOL_NAME);
+  let routedToolNames = toolsEnabledForProvider ? selectRelevantTools(lastUserText, allToolNames, MAX_MODEL_TOOLS) : [];
   // On study/exam intent, guarantee the core learning tools are on the table so the
   // EXAM/STUDY guidance can actually deliver practice (quiz/flashcards/guide) even when
   // the message didn't literally say "quiz" (e.g. "explain how recursion works for my exam").
@@ -916,6 +964,11 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   ) {
     routedToolNames = [...routedToolNames.slice(0, MAX_MODEL_TOOLS - 1), 'pin_live_board'];
   }
+  // A new page is fed by tools (facts, pictures, computed data); tools that only show a card wait in the spare list.
+  if (toolsEnabledForProvider && newPage) routedToolNames = buildTools(routedToolNames, MAX_MODEL_TOOLS);
+  if (slides?.mode === 'new') routedToolNames = routedToolNames.filter((n) => n !== DESIGN3D_TOOL_NAME);
+  // One way to make slides per turn: where the deck tool is switched on (PLATFORM_DOCS), it makes them.
+  if (routedToolNames.includes('deck_create')) slides = null;
   // When the user attached files, force run_python onto the table so the model can
   // actually read/convert/process them with real code (its keywords may not match).
   if (toolsEnabledForProvider && attachments.length) {
@@ -988,6 +1041,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     ? { fallbackModel: undefined, noPaidRetry: true, timeoutMs: TEXT_REQUEST_TIMEOUT_MS }
     : { fallbackModel: TEXT_FALLBACK, timeoutMs: TEXT_REQUEST_TIMEOUT_MS };
   const metaTools: ChatTool[] = [];
+  /** Tools that need this request (keys, credentials, the person's servers) and are not on the table. */
+  const spareExtras: ChatTool[] = [];
   if (resolved.provider === 'openrouter' && swarmRequested) {
     metaTools.push(
       makeSwarmTool({
@@ -1006,7 +1061,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     );
   }
   // BYOK image generation: built with the user's OWN image-account keys (gemini/ideogram/flux),
-  // appended when the user enabled the generate_image tool and a key is configured. Provider-agnostic
+  // appended when the user enabled the generate_image tool and a key is configured, or when this very
+  // message asks for a picture (ai/studio/pictureIntent.ts): asking is the go-ahead for that one turn. Provider-agnostic
   // (uses its own image keys, not the chat model's provider).
   const ak = (req as { apiKeys?: Record<string, any> }).apiKeys || {};
   const imageKeys: ImageKeys = {
@@ -1019,8 +1075,12 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     // Their own OpenRouter key too, except while they are on free models only: these pictures are paid.
     openrouterKey: ak.openRouterByok && !freeOnly ? ak.openRouterKey : undefined
   };
-  const imageRequested = Array.isArray(body.tools) && body.tools.some((t) => t === 'generate_image');
-  if (imageRequested) {
+  const pictureAsked = !newPage && !slides && isPictureIntent(lastUserText);
+  const imageRequested = pictureAsked || (Array.isArray(body.tools) && body.tools.some((t) => t === 'generate_image'));
+  // A page or a deck is asked to be made, and pictures are part of making one: with a key of theirs the AI may draw a
+  // few (never on a Free only turn, where nothing may cost money). For a change it has to ask for the tool first.
+  const forBuild = !imageRequested && !freeOnly && Boolean(website || slides);
+  if (imageRequested || forBuild) {
     // Usage budget: middleware/keys.ts falls back to the PLATFORM Gemini / Ideogram / Flux keys,
     // and this tool reserves nothing — so on a platform key a governed user would spend platform
     // image money outside their usage (even once it's used up). The tool is BYOK by contract
@@ -1028,31 +1088,34 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     // (admins, metering off). Everyone else gets their own keys only, and with none the tool
     // answers honestly how to add one ($0).
     const platformImageKeysOk = !meteringEnabled() || (await isUsageExemptAdmin(req));
-    if (platformImageKeysOk) {
-      if (imageGenAvailable(imageKeys)) metaTools.push(makeImageTool(imageKeys));
-    } else {
-      metaTools.push(
-        makeImageTool({
+    // Pictures nobody asked for are drawn on the person's own key alone, whoever they are.
+    const keys: ImageKeys = platformImageKeysOk && !forBuild
+      ? imageKeys
+      : {
           ...imageKeys,
           geminiKey: hasByokForProvider(req, 'gemini') ? imageKeys.geminiKey : undefined,
           ideogramKey: hasByokForProvider(req, 'ideogram') ? imageKeys.ideogramKey : undefined,
           pixazoKey: hasByokForProvider(req, 'pixazo') ? imageKeys.pixazoKey : undefined
-        })
-      );
+        };
+    if (forBuild) {
+      if (imageGenAvailable(keys)) (newPage || slides?.mode === 'new' ? metaTools : spareExtras).push(limitPictures(makeImageTool(keys), MAX_BUILD_PICTURES));
+    } else if (!platformImageKeysOk || pictureAsked || imageGenAvailable(keys)) {
+      // Asked for by name, the tool is there without a key too: it says which key to add.
+      metaTools.push(makeImageTool(keys));
     }
   }
 
-  // Deep research is a HEAVY tool (multi-search + page reads + 2 model calls), so it is
-  // offered only when the user's message actually signals a research intent — not on every
+  // Deep research is a HEAVY tool (multi-search + page reads + 2 model calls), so it is on the
+  // table only when the user's message actually signals a research intent — not on every
   // chat (always-on, the model over-invoked it and turned ordinary turns into multi-minute
-  // runs). A natural-language "research X thoroughly / deep dive on Y" still triggers it;
+  // runs); otherwise it waits in the spare list, one deliberate step away. A natural-language "research X thoroughly / deep dive on Y" still triggers it;
   // the /research slash command runs the engine directly regardless.
   const researchIntent =
     /\b(deep[\s-]?research|deep[\s-]?dive|thorough(ly)?|comprehensive|in[\s-]?depth|investigate|dossier|literature review|white\s?paper|sourced\s+(report|brief|analysis)|research\s+(report|brief|paper|on|about|into))\b/i.test(
       lastUserText
     );
-  if (resolved.provider === 'openrouter' && researchIntent) {
-    metaTools.push(
+  if (resolved.provider === 'openrouter') {
+    (researchIntent ? metaTools : spareExtras).push(
       makeDeepResearchTool({
         provider: resolved.provider,
         apiKey: resolved.apiKey,
@@ -1070,11 +1133,12 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // cross-verification — no swarm toggle required (that's the user-facing ask: "let the
   // agent delegate without activating swarm"). Skipped when the user already turned the
   // heavier swarm on (that's the explicit, broader path). OpenRouter only (helpers are
-  // web-grounded). Intent-gated so ordinary single-answer turns don't pay for it.
+  // web-grounded). Intent-gated so ordinary single-answer turns don't pay for it: without the
+  // intent it waits in the spare list.
   const delegationIntent =
     /\b(verify|cross[\s-]?check|fact[\s-]?check|double[\s-]?check|confirm (whether|if|that)|is it true|gather|compile|aggregate|cross[\s-]?reference|reconcile|each of (these|them|the)|for each|multiple sources|several (sources|claims|things|items)|compare\b[^.?!]*\b(and|vs\.?|versus)\b)/i;
-  if (resolved.provider === 'openrouter' && !swarmRequested && delegationIntent.test(lastUserText)) {
-    metaTools.push(
+  if (resolved.provider === 'openrouter' && !swarmRequested) {
+    (delegationIntent.test(lastUserText) ? metaTools : spareExtras).push(
       makeDelegateTool({
         provider: resolved.provider,
         apiKey: resolved.apiKey,
@@ -1133,8 +1197,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
           });
         }
       });
-      // MCP tools share the menu's limit with the built-in ones; the least relevant of each go.
-      mcpTools = closestTools(mcpTools, lastUserText, Math.max(MCP_MIN_TOOLS, MAX_MODEL_TOOLS - builtinTools.length));
+      // MCP tools share the menu's limit with the built-in ones; the least relevant of each wait in the spare list.
+      const closest = closestTools(mcpTools, lastUserText, Math.max(MCP_MIN_TOOLS, MAX_MODEL_TOOLS - builtinTools.length));
+      spareExtras.push(...mcpTools.filter((t) => !closest.includes(t)));
+      mcpTools = closest;
       const room = MAX_MODEL_TOOLS - mcpTools.length;
       if (builtinTools.length > room) {
         const forced = (t: ChatTool) =>
@@ -1210,6 +1276,20 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     bindConnectorTurnDecision(clientContext, { connectorData: Boolean(connectorPrivacy?.connectorData), freeTurn });
   }
 
+  // Every other tool, named to the model in one line and put on the table when it asks (ai/tools/moreTools.ts). What
+  // was withheld above stays withheld: connected-account tools are in it only when this turn already runs under the
+  // connected-account rules, which are decided from the tools it starts with.
+  const mayReadAccounts = Boolean(connectorPrivacy?.connectorData) && hasConnections === true;
+  const onTable = new Set(tools.map((t) => t.name));
+  const spareTools =
+    tools.length && !isTrivialChat(lastUserText)
+      ? [
+          ...resolveTools(allToolNames.filter((n) => !onTable.has(n) && !(slides && n === 'deck_create')), toolContext),
+          ...spareExtras
+        ].filter((t) => mayReadAccounts || !(isConnectorToolName(t.name) || isConnectorMcpToolName(t.name)))
+      : [];
+  const pictures = website || slides ? chatPictures(incoming, attachments) : [];
+
   // Server memory retrieval embeds its query, the last user message (≤ 8,000 chars), with the platform
   // Gemini key (services/userMemory.ts). That message can carry connected content (a follow-up chip
   // built from a connected reply, a pasted item), so until the owner confirms `gemini`
@@ -1250,6 +1330,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       ...(connectorPrivacy ? { connectorPrivacy } : {}),
       ...(memoryNoQueryEmbedding ? { memoryNoQueryEmbedding: true } : {}),
       ...(onlyThisModel ? { onlyThisModel: true } : {}),
+      ...(website ? { website } : {}),
+      ...(slides ? { slides } : {}),
+      ...(pictures.length ? { pictures } : {}),
+      ...(spareTools.length ? { spareTools } : {}),
       ...(prepNotices.length ? { prepNotices } : {})
     }
   };
@@ -1260,13 +1344,14 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
 // the response notices (which the UI already renders) and the capability audit log.
 const withGuardrailNotices = (result: {
   text: string;
-  toolEvents?: { tool: string }[];
+  toolEvents?: { tool: string; ok?: boolean }[];
   citations?: { url: string }[];
   notices?: CapabilityNotice[];
 }): CapabilityNotice[] | undefined => {
   const guardNotices = applyGuardrails({
     text: result.text || '',
-    toolRan: (result.toolEvents?.length || 0) > 0,
+    // A lookup that failed is no source for a figure.
+    toolRan: (result.toolEvents ?? []).some((e) => e.ok !== false),
     citationCount: result.citations?.length || 0
   });
   const merged = [...(result.notices || []), ...guardNotices];
@@ -1418,6 +1503,8 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   // context never reached the model.)
   connectorContext: Boolean(p.userId) && !p.connectorPrivacy?.withheld,
   tools: p.tools,
+  ...(p.spareTools ? { spareTools: p.spareTools } : {}),
+  ...(p.pictures ? { pictures: p.pictures } : {}),
   clientContext: p.clientContext,
   attachments: p.attachments,
   // The provider-level paid retry is never sent on a free-models-only plan (nothing reserved for
@@ -1430,6 +1517,8 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   autoRouted: !p.requestedModel,
   modelNameOf: modelNames(),
   ...(p.onlyThisModel ? { onlyThisModel: true } : {}),
+  ...(p.website ? { website: p.website } : {}),
+  ...(p.slides ? { slides: p.slides } : {}),
   timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
   // Governed per-turn cap: no further tool round once the metered spend exceeds the hold.
   budget: turnBudgetFor(reserve, p),
@@ -1446,13 +1535,17 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
 export const CHAT_HOLD_OUTPUT_TOKENS = 2_048;
 
 // ── Tool-round allowance (governed per-turn cap, owner decision: conservative) ──────────────────
-// A turn with tools can run up to 9 model⇄tool rounds (ai/chat.ts MAX_TOOL_ITERATIONS), each
+// A turn with tools can run up to 14 model⇄tool rounds (ai/chat.ts MAX_TOOL_ITERATIONS), each
 // re-sending the whole context plus every tool result so far, and a round can run paid meta-tools.
 // The route holds ONCE, so the hold now covers the first call plus a bounded number of rounds, and
 // the engine stops offering tools once the turn's metered spend exceeds the hold (TurnBudget) —
 // the overshoot is at most one round's model call. Settlement records the real size either way.
 
-/** Tool rounds a chat hold covers beyond the first call (a third of the engine's maximum). */
+/** The answer size of this turn's hold: a web page or a deck is a much longer answer than words are. */
+const answerHoldTokens = (p: { website?: WebsiteTurn; slides?: SlidesTurn }): number =>
+  Math.max(CHAT_HOLD_OUTPUT_TOKENS, p.website ? websiteHoldTokens(p.website) : 0, p.slides ? SLIDES_HOLD_TOKENS : 0);
+
+/** Tool rounds a chat hold covers beyond the first call. */
 export const CHAT_HOLD_TOOL_ROUNDS = 3;
 /** Prompt tokens a typical tool result adds to every later round (a third of the CHAT_TOOL_OUTPUT_MAX cap). */
 export const CHAT_HOLD_TOOL_RESULT_TOKENS = Math.ceil(CHAT_TOOL_OUTPUT_MAX / 4 / 3);
@@ -1464,12 +1557,13 @@ export const CHAT_HOLD_TOOL_CALL_TOKENS = 512;
  * the turn has tools, CHAT_HOLD_TOOL_ROUNDS rounds (round k re-sends the context and k tool
  * results, and emits its tool-call arguments).
  */
-export const chatHoldTokens = (p: { tools?: unknown[] }, inputTokens: number): { inputTokens: number; outputTokens: number } => {
-  if (!p.tools?.length) return { inputTokens, outputTokens: CHAT_HOLD_OUTPUT_TOKENS };
+export const chatHoldTokens = (p: { tools?: unknown[]; website?: WebsiteTurn; slides?: SlidesTurn }, inputTokens: number): { inputTokens: number; outputTokens: number } => {
+  const answer = answerHoldTokens(p);
+  if (!p.tools?.length) return { inputTokens, outputTokens: answer };
   const rounds = CHAT_HOLD_TOOL_ROUNDS;
   return {
     inputTokens: inputTokens * (1 + rounds) + (CHAT_HOLD_TOOL_RESULT_TOKENS * rounds * (rounds + 1)) / 2,
-    outputTokens: CHAT_HOLD_OUTPUT_TOKENS + CHAT_HOLD_TOOL_CALL_TOKENS * rounds
+    outputTokens: answer + CHAT_HOLD_TOOL_CALL_TOKENS * rounds
   };
 };
 
@@ -1482,9 +1576,9 @@ const isTextLikeFile = (mimeType: string, name: string) =>
 
 /**
  * Prompt tokens one model call of this turn sends (≈ chars / 4): the persona and custom system
- * prompt, the DreamStream context, the whole kept history (an image part ≈ 1k tokens), the tool
- * specs and the inlined text of attached files. `extraChars` adds caller text (a recipe's
- * instructions, a distill transcript).
+ * prompt, the DreamStream context, the rules for something to build, the whole kept history (an image
+ * part ≈ 1k tokens), the tool specs with the list of the other tools, and the inlined text of attached
+ * files. `extraChars` adds caller text (a recipe's instructions, a distill transcript).
  */
 export const preparedInputTokens = (
   p: {
@@ -1492,6 +1586,9 @@ export const preparedInputTokens = (
     systemPrompt?: string;
     dreamstreamContextJson?: string;
     tools?: { name: string; description?: string; parameters?: unknown }[];
+    spareTools?: ChatTool[];
+    website?: WebsiteTurn;
+    slides?: SlidesTurn;
     attachments?: { name: string; mimeType: string; dataUri: string }[];
   },
   extraChars = 0
@@ -1501,9 +1598,16 @@ export const preparedInputTokens = (
     if (typeof m.content === 'string') chars += m.content.length;
     else if (Array.isArray(m.content)) for (const part of m.content) chars += part.type === 'text' ? part.text.length : IMAGE_PART_CHARS;
   }
-  if (p.tools?.length) {
-    chars += JSON.stringify(p.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }))).length;
+  const tools = p.tools?.length ? [...p.tools, ...(p.spareTools?.length ? [makeMoreTools(p.spareTools, () => undefined)] : [])] : [];
+  if (tools.length) {
+    chars += JSON.stringify(tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }))).length;
   }
+  // The same rules as ai/chat.ts adds, on every call of the turn.
+  const names = new Set(tools.map((t) => t.name));
+  const asked = p.messages.length ? textOf(p.messages[p.messages.length - 1]) : '';
+  if (p.website) chars += websiteGuidance(p.website, asked, names).length;
+  if (p.slides) chars += slidesGuidance(p.slides, asked).length;
+  if (!p.website && !p.slides) chars += buildRule(names).length;
   let inlineBudget = ATTACHMENTS_INLINE_TOTAL_CHARS;
   for (const a of p.attachments || []) {
     if (!isTextLikeFile(a.mimeType || '', a.name || '') || inlineBudget <= 0) continue;
@@ -1636,7 +1740,7 @@ type ChatReservation = Extract<Awaited<ReturnType<typeof reserveForOperation>>, 
  * priced exactly the way the settle prices it (buildSettleEstimateFromUsage: the reported cost, or
  * the tokens at the model's price), exceeds the hold. Admins, BYOK and signed-out turns get none.
  */
-export const turnBudgetFor = (reserve: ChatReservation | null, p: Pick<PreparedChat, 'model'>): TurnBudget | undefined => {
+export const turnBudgetFor = (reserve: ChatReservation | null, p: Pick<PreparedChat, 'model' | 'website' | 'slides'>): TurnBudget | undefined => {
   const reservation = reserve?.reservation;
   if (!reservation?.governed || reservation.byokBypass) return undefined;
   const raw = Number(reservation.estimated?.estimatedProviderCostUsd);
@@ -1653,11 +1757,11 @@ export const turnBudgetFor = (reserve: ChatReservation | null, p: Pick<PreparedC
         : (await buildSettleEstimateFromUsage({ ...reserve!.seed, model: p.model }, usage)).estimatedProviderCostUsd,
     // One more call of another model, sized like the hold: its catalog price, else the pricing table's.
     callUsd: async (model, inputTokens) =>
-      (await catalogHoldFloorUsd([model], inputTokens, CHAT_HOLD_OUTPUT_TOKENS)) ??
+      (await catalogHoldFloorUsd([model], inputTokens, answerHoldTokens(p))) ??
       (
         await buildSettleEstimateFromUsage(
           { ...reserve!.seed, model },
-          { promptTokens: inputTokens, candidatesTokens: CHAT_HOLD_OUTPUT_TOKENS, totalTokens: inputTokens + CHAT_HOLD_OUTPUT_TOKENS }
+          { promptTokens: inputTokens, candidatesTokens: answerHoldTokens(p), totalTokens: inputTokens + answerHoldTokens(p) }
         )
       ).estimatedProviderCostUsd
   };
@@ -1711,6 +1815,7 @@ export const freeModelsOnlyPlan = async (p: PreparedChat): Promise<PreparedChat 
   const withhold = Boolean(privacy && privacy.hasConnections !== false);
   // Flagged client memory is stripped whatever the connections (a user may have removed them all).
   const stripMemory = Boolean(privacy && (withhold || privacy.memoryConnected));
+  const free = (t: ChatTool) => !PAID_META_TOOLS.has(t.name) && !isConnectorMcpToolName(t.name) && !(withhold && isConnectorToolName(t.name));
   return {
     ...p,
     model: chain[0],
@@ -1718,9 +1823,8 @@ export const freeModelsOnlyPlan = async (p: PreparedChat): Promise<PreparedChat 
     // OpenRouter's web plugin is billed per request even on free models; the web_search TOOL
     // (keyless) stays available.
     webSearch: false,
-    tools: p.tools.filter(
-      (t) => !PAID_META_TOOLS.has(t.name) && !isConnectorMcpToolName(t.name) && !(withhold && isConnectorToolName(t.name))
-    ),
+    tools: p.tools.filter(free),
+    ...(p.spareTools ? { spareTools: p.spareTools.filter(free) } : {}),
     freeModelsOnly: true,
     ...(privacy
       ? {
@@ -2197,7 +2301,7 @@ chatRouter.post('/title', async (req, res, next) => {
     }
 
     const transcript = turns
-      .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${textOf(t)}`)
+      .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${withoutPages(textOf(t))}`)
       .join('\n')
       .slice(0, 4000);
 
@@ -2276,7 +2380,7 @@ chatRouter.post('/memory', async (req, res, next) => {
     if (existingConnected && unconfirmedPlatformProvider(req, resolved.provider)) return res.json({ memory: existing });
 
     const transcript = turns
-      .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${textOf(t)}`)
+      .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${withoutPages(textOf(t))}`)
       .join('\n')
       .slice(0, 6000);
 
@@ -2409,8 +2513,8 @@ const maybeAutoRemember = (
     try {
       const transcript = p.messages
         .slice(-6)
-        .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${textOf(t)}`)
-        .concat(`Assistant: ${answerText.slice(0, 1_500)}`)
+        .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${withoutPages(textOf(t))}`)
+        .concat(`Assistant: ${withoutPages(answerText).slice(0, 1_500)}`)
         .join('\n')
         .slice(0, 6_000);
       const model = helperModelFor(p.resolved.provider);
@@ -2599,7 +2703,7 @@ chatRouter.post('/followups', async (req, res, next) => {
     if (await helperWithheld(req, resolved.provider, incoming)) return res.json({ suggestions: [] });
 
     const transcript = turns
-      .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${textOf(t)}`)
+      .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${withoutPages(textOf(t))}`)
       .join('\n')
       .slice(0, 6000);
 

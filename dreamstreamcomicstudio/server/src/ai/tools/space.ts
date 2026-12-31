@@ -5,6 +5,7 @@
 import type { ChatTool } from './types.js';
 import type { DataTableArtifact, MapMarker } from '../../../../apiTypes.js';
 import { fetchJson, envKey } from './http.js';
+import { failedLookup } from './failedLookup.js';
 
 // --- ISS current position (Where the ISS at?) -----------------------------------
 
@@ -60,7 +61,7 @@ export const issLocationTool: ChatTool = {
       /* unreachable: answered below */
     }
     if (!telemetry) {
-      return { content: 'Could not get the ISS position right now (the tracking service is unreachable).' };
+      return failedLookup('Could not get the ISS position right now (the tracking service is unreachable).', 'The position of the space station could not be looked up right now.');
     }
     return {
       content: `The ISS is currently at ${telemetry.latitude.toFixed(2)}°, ${telemetry.longitude.toFixed(2)}°${extra}. (A live map with the ISS ground point is shown to the user.)`,
@@ -129,7 +130,7 @@ export const earthquakesTool: ChatTool = {
         citations: quakes.filter((q) => q.properties?.url).map((q) => ({ url: q.properties!.url!, title: q.properties!.place }))
       };
     } catch (err) {
-      return { content: `Earthquake lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Earthquake lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Earthquakes could not be looked up right now.');
     }
   }
 };
@@ -195,12 +196,14 @@ export const spaceLaunchesTool: ChatTool = {
         artifacts: [{ type: 'data_table', data: launchesToTable(sorted, when) }]
       };
     } catch (err) {
-      return { content: `Launch lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Launch lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Rocket launches could not be looked up right now.');
     }
   }
 };
 
 // --- NASA Astronomy Picture of the Day ------------------------------------------
+const NO_PICTURE = 'The astronomy picture of the day could not be loaded right now.';
+
 export const nasaApodTool: ChatTool = {
   name: 'nasa_apod',
   description:
@@ -217,7 +220,7 @@ export const nasaApodTool: ChatTool = {
         `https://api.nasa.gov/planetary/apod?api_key=${key}${date}`,
         { signal }
       );
-      if (!d.title) return { content: 'Could not fetch the Astronomy Picture of the Day.' };
+      if (!d.title) return failedLookup('Could not fetch the Astronomy Picture of the Day.', NO_PICTURE);
       const content = `NASA APOD${d.date ? ` (${d.date})` : ''} — ${d.title}${d.copyright ? ` © ${d.copyright.trim()}` : ''}:\n${(d.explanation || '').slice(0, 500)}…\n${d.url || ''}`;
       const isImage = d.media_type !== 'video' && (d.url || d.hdurl);
       return {
@@ -226,7 +229,7 @@ export const nasaApodTool: ChatTool = {
         ...(d.url ? { citations: [{ url: d.url, title: d.title }] } : {})
       };
     } catch (err) {
-      return { content: `NASA APOD lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`NASA APOD lookup failed: ${(err as Error)?.message || 'unknown error'}.`, NO_PICTURE);
     }
   }
 };

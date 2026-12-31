@@ -6,6 +6,7 @@
 import type { ChatTool } from './types.js';
 import type { DocumentArtifact, MetricBoardArtifact, MetricTile } from '../../../../apiTypes.js';
 import { fetchJson } from './http.js';
+import { failedLookup } from './failedLookup.js';
 
 const decode = (s: string): string =>
   s
@@ -83,7 +84,7 @@ export const findRecipeTool: ChatTool = {
         artifacts: [{ type: 'document', data: recipeToDocument(meal) }]
       };
     } catch (err) {
-      return { content: `Recipe lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Recipe lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Recipes could not be looked up right now.');
     }
   }
 };
@@ -141,7 +142,7 @@ export const findCocktailTool: ChatTool = {
         artifacts: [{ type: 'document', data: cocktailToDocument(drink) }]
       };
     } catch (err) {
-      return { content: `Cocktail lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Cocktail lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Cocktails could not be looked up right now.');
     }
   }
 };
@@ -213,7 +214,8 @@ export const pokemonInfoTool: ChatTool = {
       };
     } catch (err) {
       const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No Pokémon found named "${name}".` : `Pokémon lookup failed: ${msg}.` };
+      if (msg.includes('404')) return { content: `No Pokémon found named "${name}".` };
+      return failedLookup(`Pokémon lookup failed: ${msg}.`, 'The Pokémon could not be looked up right now.');
     }
   }
 };
@@ -249,7 +251,7 @@ export const triviaQuestionsTool: ChatTool = {
         .join('\n\n');
       return { content };
     } catch (err) {
-      return { content: `Trivia lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Trivia lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Trivia questions could not be loaded right now.');
     }
   }
 };
@@ -324,7 +326,8 @@ export const tvShowTool: ChatTool = {
       };
     } catch (err) {
       const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No TV show found for "${query}".` : `TV show lookup failed: ${msg}.` };
+      if (msg.includes('404')) return { content: `No TV show found for "${query}".` };
+      return failedLookup(`TV show lookup failed: ${msg}.`, 'The TV show could not be looked up right now.');
     }
   }
 };
@@ -398,12 +401,14 @@ export const animeInfoTool: ChatTool = {
         artifacts: [{ type: 'document', data: animeToDocument(a) }]
       };
     } catch (err) {
-      return { content: `Anime lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Anime lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'The anime could not be looked up right now.');
     }
   }
 };
 
 // --- Dad joke -------------------------------------------------------------------
+const NO_JOKE = 'A joke could not be loaded right now.';
+
 // Deliberately text-only: a one-line joke needs delivery, not a widget.
 export const randomJokeTool: ChatTool = {
   name: 'random_joke',
@@ -412,14 +417,16 @@ export const randomJokeTool: ChatTool = {
   execute: async (_args, signal) => {
     try {
       const d = await fetchJson<{ joke?: string }>('https://icanhazdadjoke.com/', { signal, accept: 'application/json' });
-      return { content: d.joke || 'Could not fetch a joke right now.' };
+      return d.joke ? { content: d.joke } : failedLookup('Could not fetch a joke right now.', NO_JOKE);
     } catch (err) {
-      return { content: `Joke lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Joke lookup failed: ${(err as Error)?.message || 'unknown error'}.`, NO_JOKE);
     }
   }
 };
 
 // --- Advice slip ----------------------------------------------------------------
+const NO_ADVICE = 'A piece of advice could not be loaded right now.';
+
 // Deliberately text-only: a single sentence of advice reads best as prose.
 export const randomAdviceTool: ChatTool = {
   name: 'random_advice',
@@ -428,14 +435,16 @@ export const randomAdviceTool: ChatTool = {
   execute: async (_args, signal) => {
     try {
       const d = await fetchJson<{ slip?: { advice?: string } }>(`https://api.adviceslip.com/advice?t=${Date.now()}`, { signal });
-      return { content: d.slip?.advice || 'Could not fetch advice right now.' };
+      return d.slip?.advice ? { content: d.slip.advice } : failedLookup('Could not fetch advice right now.', NO_ADVICE);
     } catch (err) {
-      return { content: `Advice lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Advice lookup failed: ${(err as Error)?.message || 'unknown error'}.`, NO_ADVICE);
     }
   }
 };
 
 // --- Useless / random fact ------------------------------------------------------
+const NO_FACT = 'A random fact could not be loaded right now.';
+
 // Deliberately text-only: the payload is one sentence — a card would outweigh the fact.
 export const uselessFactTool: ChatTool = {
   name: 'useless_fact',
@@ -444,10 +453,10 @@ export const uselessFactTool: ChatTool = {
   execute: async (_args, signal) => {
     try {
       const d = await fetchJson<{ text?: string; source_url?: string }>('https://uselessfacts.jsph.pl/api/v2/facts/random?language=en', { signal });
-      if (!d.text) return { content: 'Could not fetch a fact right now.' };
+      if (!d.text) return failedLookup('Could not fetch a fact right now.', NO_FACT);
       return { content: d.text, ...(d.source_url ? { citations: [{ url: d.source_url, title: 'Source' }] } : {}) };
     } catch (err) {
-      return { content: `Fact lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Fact lookup failed: ${(err as Error)?.message || 'unknown error'}.`, NO_FACT);
     }
   }
 };

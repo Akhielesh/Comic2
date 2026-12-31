@@ -1,4 +1,4 @@
-# Credit: Open Design (nexu-io/open-design)
+# Credits: Open Design, refero_skill and Codex Slides
 
 The brand-grade **design-system presets** (`DESIGN_PRESETS` in
 `server/src/ai/studio/designSystem.ts`, first built for the now-retired Code Studio and kept for
@@ -29,5 +29,18 @@ onboarded the part that makes our agents design better:
 
 ## License
 
-Apache-2.0 © the Open Design contributors. See https://github.com/nexu-io/open-design for the
-full license and NOTICE. Our adaptation is design prose/guidance, not a copy of their source.
+Apache-2.0, Copyright 2026 Open Design contributors. The licence is kept in
+[`licences/open-design-APACHE-2.0.txt`](licences/open-design-APACHE-2.0.txt).
+
+## Pages and games built in chat (2026-12-30)
+
+[ADR 0011](../decisions/0011-build-in-the-answer.md) says why these are used as rules and not as MCP servers.
+
+| Ours | From | Licence | Changed |
+|---|---|---|---|
+| `server/src/ai/studio/websiteStyles.ts` | open-design at `aab2390249f4`, `design-systems/*/tokens.css` (each look names its source) | Apache-2.0 | Trimmed to what a page uses, sizes made fluid, loadable fonts, new names, colours under 4.5:1 darkened |
+| Page rules in `server/src/ai/studio/websiteGuidance.ts` | open-design at `aab2390249f4`, `craft/` (anti-ai-slop, typography, color, accessibility-baseline) and its one-document output | Apache-2.0 | Condensed, rewritten for one answer in a chat |
+| The parts of those `craft/` files that come from [refero_skill](https://github.com/referodesign/refero_skill) | as above | [MIT](licences/refero_skill-MIT.txt) | as above |
+| Slide rules in `server/src/ai/studio/slideBuilder.ts`, palettes in `shared/slideDeck.ts` | [codex-slides](https://github.com/nexu-io/codex-slides) at `f33cb5d54bd2`: its scenario rules and template palettes | [MIT](licences/codex-slides-MIT.txt) | Condensed, laid out by our own code, colours set so words stay readable |
+
+Codex Slides' community styles and pictures (CC BY 4.0) are not used. No code of these projects runs here.

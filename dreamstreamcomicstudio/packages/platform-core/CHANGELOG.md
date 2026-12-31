@@ -119,6 +119,12 @@ Tagged `platform-core-v1.0.0` after admin QA.
   New test helpers: `FAKE_WIRE_CRYPTO`, `FAKE_APP_SECRET`, `FAKE_KEY_ID`, `FAKE_SUB_SECRET`, `fakeSub`,
   `fakeKeyRing`, `fakeClientConfig` (the real client against the fake).
 
+- **`DeckText` gains `spaceAfter?` and `color?`** (additive: optional, absent means as before), and `DECK_LIMITS` gains
+  `spaceAfterMax`. A deck made in chat spaces its points and puts words on filled slides. Both schemas and the PowerPoint
+  file read them.
+- **`DECK_LIMITS.fontSizeMax` is 200** (additive: it was 120, and every deck that was valid still is). One number can fill
+  a slide.
+
 ### Release (W1.11)
 
 - `.github/workflows/release-platform-core.yml` attaches both flavours, `MANIFEST.json` (`clean === true` asserted)

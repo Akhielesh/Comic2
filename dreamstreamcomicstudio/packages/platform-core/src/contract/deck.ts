@@ -66,6 +66,10 @@ export interface DeckText {
   align?: 'left' | 'center' | 'right';
   /** Points, `DECK_LIMITS.fontSizeMin`–`DECK_LIMITS.fontSizeMax`; absent lets the theme size it by role. */
   fontSize?: number;
+  /** Points of space after each paragraph, 0–`DECK_LIMITS.spaceAfterMax`; absent means none. */
+  spaceAfter?: number;
+  /** The colour of the words; absent takes the theme's (words on a filled slide need their own). */
+  color?: HexColor;
   paragraphs: DeckParagraph[];
 }
 
@@ -184,5 +188,6 @@ export const DECK_LIMITS = {
   /** A category or series name. */
   label: 100,
   fontSizeMin: 8,
-  fontSizeMax: 120,
+  fontSizeMax: 200,
+  spaceAfterMax: 60,
 } as const;

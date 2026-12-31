@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { REFRESHABLE_TOOLS } from '../../../apiTypes';
 import { LiveDataContext, type LiveDataApi } from './kit';
-import type { ChatArtifact, ImageResultsArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
+import type { ChatArtifact, ImageResultsArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, MadeFilesArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
 import type { DashboardArtifact, LiveBoardArtifact, TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact, BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact, GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact } from '../../../apiTypes';
 import type { MacroTilesArtifact, EconCalendarArtifact, EarningsCalendarArtifact, CentralBankWatchArtifact, PnlCalendarArtifact, DebtClockArtifact, FlightStatusArtifact, TripBudgetArtifact, LocalCheatsheetArtifact, LoyaltyWalletArtifact, WidgetStackArtifact, DirectionsArtifact } from '../../../apiTypes';
 import { ArtifactBoundary } from './ArtifactBoundary';
@@ -35,6 +35,8 @@ import { DocumentCard } from './DocumentCard';
 import { Flashcards } from './Flashcards';
 import { SqlPlayground } from './SqlPlayground';
 import { ResourceBundle } from './ResourceBundle';
+import { MadeFilesCard } from './MadeFilesCard';
+import { MADE_FILES } from './madeFiles.model';
 import { CodePlayground } from './CodePlayground';
 import { GenerativeUICard } from './GenerativeUICard';
 import { DashboardCard } from './DashboardCard';
@@ -202,6 +204,7 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   flashcards: (d, k) => <Flashcards key={k} data={d as FlashcardsArtifact} />,
   sql_exercise: (d, k) => <SqlPlayground key={k} data={d as SqlExerciseArtifact} />,
   resource_bundle: (d, k) => <ResourceBundle key={k} data={d as ResourceBundleArtifact} />,
+  made_files: (d, k) => <MadeFilesCard key={k} data={d as MadeFilesArtifact} />,
   code_exercise: (d, k) => <CodePlayground key={k} data={d as CodeExerciseArtifact} />,
   generative_ui: (d, k) => <GenerativeUICard key={k} data={d as GenerativeUIArtifact} />,
   dashboard: (d, k) => <DashboardCard key={k} data={d as DashboardArtifact} />,
@@ -277,6 +280,7 @@ export const DENSITY_AWARE_TYPES = new Set([
   'places_results',
   'video_results',
   'image_results',
+  'made_files',
   'research_report',
   'swarm_trace',
   'agent_activity',
@@ -447,7 +451,8 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
         densityHint={hint === 'compact' || hint === 'detailed' ? hint : undefined}
         densityAware={DENSITY_AWARE_TYPES.has(current.type)}
         origin={canRefresh ? origin : undefined}
-        snapshot={canRefresh ? undefined : current.type === IMAGE_RESULTS ? imageSnapshot(current.data) : { type: current.type, data: current.data }}
+        // A board keeps its cards in the browser's small storage: files with their bytes stay in the chat.
+        snapshot={canRefresh || current.type === MADE_FILES ? undefined : current.type === IMAGE_RESULTS ? imageSnapshot(current.data) : { type: current.type, data: current.data }}
         instanceKey={widgetInstanceKey(artifact)}
         title={widgetTitle(current)}
       >
@@ -492,7 +497,7 @@ const renderArtifact = (artifact: ChatArtifact, index: number, key: string, turn
 // KPI boards, news) ride a narrower column so several pack into view at once — e.g.
 // "compare gold, oil and the S&P" → three quote cards you swipe through instead of a
 // tall stack you scroll past.
-const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft', 'design_3d']);
+const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'made_files', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft', 'design_3d']);
 
 // When an assistant turn produces several cards, present them as a horizontal
 // scrolling gallery (snap + edge fades + arrows + dots) rather than a tall vertical

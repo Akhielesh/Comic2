@@ -8,12 +8,15 @@
 // guards block private/loopback hosts and require https. Full streaming-SSE servers
 // and OAuth flows are follow-ups.
 
+import { createHash } from 'node:crypto';
 import type { McpServerConfig } from '../../../../apiTypes.js';
+import { MCP_NAME_MARK } from '../../../../shared/mcpToolName.js';
 import type { ChatTool, ToolExecResult } from './registry.js';
 import { capToolOutput, MCP_TOOL_OUTPUT_MAX } from './capToolOutput.js';
 import { envDesignMcpServers } from '../studio/designSystem.js';
 import { isPrivateAddress, pinnedFetch, resolveHost } from './safeNet.js';
 import { readTextCapped } from './cappedBody.js';
+import { failedLookup } from './failedLookup.js';
 
 const MCP_TIMEOUT_MS = 15_000;
 /**
@@ -159,6 +162,23 @@ const parseRpcBody = (text: string): any => {
   }
 };
 
+/** Belong to the connection, never to a person's settings: Host would aim the request at another site on that address. */
+const CONNECTION_HEADERS = /^(?:host|connection|content-length|transfer-encoding|te|trailer|upgrade|expect|keep-alive|proxy-.*)$/i;
+
+/**
+ * The headers a person's server is sent, whatever their names (a service may read its key from its own header). One that
+ * could not be sent is left out: the transport's own error for it would quote the value, which is their key.
+ */
+const personHeaders = (headers: unknown): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (!headers || typeof headers !== 'object' || Array.isArray(headers)) return out;
+  for (const [name, value] of Object.entries(headers)) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || CONNECTION_HEADERS.test(name)) continue;
+    if (typeof value === 'string' && /^[\t\x20-\x7e\x80-\xff]*$/.test(value)) out[name] = value;
+  }
+  return out;
+};
+
 interface McpSession {
   sessionId?: string;
   /** Version the server negotiated at initialize — echoed on every later request. */
@@ -191,7 +211,7 @@ const rpc = async (
         // (strict servers 400 without it). Omitted on the initialize call itself.
         ...(session?.protocolVersion ? { 'MCP-Protocol-Version': session.protocolVersion } : {}),
         ...(session?.sessionId ? { 'Mcp-Session-Id': session.sessionId } : {}),
-        ...(server.headers || {})
+        ...(allowInternal ? server.headers || {} : personHeaders(server.headers))
       },
       body: JSON.stringify({
         jsonrpc: '2.0',
@@ -218,6 +238,10 @@ const rpc = async (
     const json = parseRpcBody(text);
     if (json?.error) throw new Error(`MCP ${method} error: ${json.error.message || 'unknown'}`);
     return { result: json?.result, sessionId: sid };
+  } catch (err) {
+    // One name for being cut off: fetch and node:http word it differently, and differently again once an answer has begun.
+    if (controller.signal.aborted) throw Object.assign(new Error(`MCP ${method} was cut off`), { name: 'AbortError' });
+    throw err;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
@@ -389,8 +413,26 @@ const callMcpTool = async (
   };
 };
 
-// Namespaced tool id so MCP tools never collide with built-ins or each other.
-const mcpToolName = (serverId: string, tool: string) => `mcp_${serverId}_${tool}`;
+/** The longest tool name every model service takes, and all it may be made of. */
+const TOOL_NAME_MAX = 64;
+const TOOL_NAME_OK = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/**
+ * Namespaced tool id so MCP tools never collide with built-ins or each other. One name a model service does not take
+ * fails the whole message, so a name that is too long (a saved server's UUID alone is 36 characters) or holds other
+ * characters ("builtin:deepwiki", a dot in the tool's own name) is changed: the odd characters become "_", the server's
+ * id gives way before the tool's name does, and a mark made from the originals keeps it unique and the same every time.
+ * An id of up to eight characters is never cut: the privacy rules know the operator's `mcp_nango_` by its start.
+ */
+export const mcpToolName = (server: { id: string; url: string }, tool: string, marked = false): string => {
+  const plain = `mcp_${server.id}_${tool}`;
+  if (!marked && TOOL_NAME_OK.test(plain)) return plain;
+  const mark = MCP_NAME_MARK + createHash('sha256').update(JSON.stringify([server.id, server.url, tool])).digest('hex').slice(0, 8);
+  const safe = (text: string) => text.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const room = TOOL_NAME_MAX - 'mcp__'.length - mark.length;
+  const id = safe(server.id).slice(0, Math.max(8, room - tool.length));
+  return `mcp_${id}_${safe(tool).slice(0, room - id.length)}${mark}`;
+};
 
 /**
  * Build ChatTools for all tools exposed by the given MCP servers (best-effort per server).
@@ -440,7 +482,7 @@ export const buildMcpTools = async (
   } = {}
 ): Promise<ChatTool[]> => {
   const wrap = (server: McpServerConfig & { trusted?: boolean }, tool: McpTool, allowInternal: boolean): ChatTool => ({
-    name: mcpToolName(server.id, tool.name),
+    name: mcpToolName(server, tool.name),
     description: `[${server.name}] ${tool.description || tool.name}`,
     parameters:
       tool.inputSchema && typeof tool.inputSchema === 'object'
@@ -450,8 +492,13 @@ export const buildMcpTools = async (
       try {
         return await callMcpTool(server, tool.name, args, allowInternal, sig);
       } catch (err) {
+        // Cut off by the clock: the server may still be at work, so neither the person nor the model may take it for undone.
+        if ((err as Error)?.name === 'AbortError') {
+          const waited = `${server.name} did not answer in time. What it was asked to do may still be running there.`;
+          return { content: waited, notice: { level: 'error', message: waited } };
+        }
         const message = (err as Error)?.message || 'unknown error';
-        return { content: `MCP call failed: ${message}`, notice: { level: 'error', message: `${server.name}: ${message}` } };
+        return failedLookup(`MCP call failed: ${message}`, `${server.name} could not do what it was asked.`);
       }
     }
   });
@@ -461,7 +508,7 @@ export const buildMcpTools = async (
   const operatorServers = envDesignMcpServers();
   const operatorUrls = new Set(operatorServers.map((s) => s.url));
   const settled = await Promise.allSettled(
-    servers.map(async (requested): Promise<ChatTool[]> => {
+    servers.map(async (requested): Promise<{ server: McpServerConfig; tool: McpTool; built: ChatTool }[]> => {
       const allowInternal = mayUseInternalHosts(requested, operatorUrls);
       // The internal (unpinned, http-allowed) path talks to the operator's server exactly as the
       // operator configured it: its URL and ITS headers (env *_HEADERS), never headers a request
@@ -473,8 +520,18 @@ export const buildMcpTools = async (
         opts.onSkipped?.(requested);
         return [];
       }
-      return tools.slice(0, MAX_TOOLS_PER_SERVER).map((tool) => wrap(server, tool, allowInternal));
+      const once = [...new Map(tools.map((tool) => [tool.name, tool])).values()];
+      return once.slice(0, MAX_TOOLS_PER_SERVER).map((tool) => ({ server, tool, built: wrap(server, tool, allowInternal) }));
     })
   );
-  return settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  // Two servers can still meet on one name (`a` with `b_c`, `a_b` with `c`): the later one takes its marked name.
+  const taken = new Set<string>();
+  const out: ChatTool[] = [];
+  for (const { server, tool, built } of settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))) {
+    const name = [built.name, mcpToolName(server, tool.name, true)].find((n) => !taken.has(n));
+    if (!name) continue;
+    taken.add(name);
+    out.push({ ...built, name });
+  }
+  return out;
 };

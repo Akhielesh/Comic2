@@ -219,7 +219,8 @@ Cloudflare account are *not* DreamStream.)
   never folded into the backend.)
 - **Memory baseline (1 GiB instance):** Pyodide (`server/src/services/pyodideRunner.ts`)
   loads packages on demand via `loadPackagesFromImports` — never re-add eager preloading
-  (WASM memory never shrinks, so it permanently pins ~500MB). Node heap is capped in both
+  (WASM memory never shrinks, so it permanently pins ~500MB). One Python worker serves one
+  person at a time, is limited to 512 MB and is replaced once it has grown past 300 MB. Node heap is capped in both
   Dockerfiles (`NODE_OPTIONS=--max-old-space-size=512`).
 - **`pyodide` is one exact version for the backend AND the browser.** The chat's Python
   playground loads the same package's files from our own origin (`/pyodide/<version>/`), pinned by

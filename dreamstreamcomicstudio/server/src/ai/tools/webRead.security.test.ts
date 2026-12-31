@@ -209,9 +209,9 @@ describe('fetchJson / fetchText: the deadline and the caller cancel cover the bo
 
   it('a non-JSON body is still an honest error, and a good one still parses', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>oops</html>', { status: 200 })));
-    await expect(fetchJson('https://api.frankfurter.app/latest')).rejects.toThrow(/invalid \(non-JSON\) response/);
+    await expect(fetchJson('https://api.frankfurter.dev/v1/latest')).rejects.toThrow(/invalid \(non-JSON\) response/);
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":1}', { status: 200 })));
-    expect(await fetchJson('https://api.frankfurter.app/latest')).toEqual({ ok: 1 });
+    expect(await fetchJson('https://api.frankfurter.dev/v1/latest')).toEqual({ ok: 1 });
   });
 });
 

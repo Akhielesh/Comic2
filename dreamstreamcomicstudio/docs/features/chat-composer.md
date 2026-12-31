@@ -75,6 +75,12 @@ recommended, and the ones that just answered are recommended first. A name is sa
 picker, the box and the chat (`spokenModelName`). With no report (an older
 server) no state is claimed at all. All of it is ink: the price is in the row.
 
+**Models that cannot chat are not offered.** The picker, the locked model and the text defaults in Settings, and the
+suggestions all ask `canAnswerInChat` (`shared/modelCapabilities.ts`), the same rule the server refuses by
+(`MODEL_NOT_CHAT_CAPABLE`), so a batch-only model never appears there. One saved earlier as the lock or the default
+counts as no choice (Auto). A chat that was set to one keeps it, and its failure card offers "Choose a model" and
+"Retry with Auto".
+
 **When the chosen model cannot answer.** With "Free only" on, as it is until someone turns it off, the server never moves
 the message to a paid model by itself. The card names the model and what happened, and offers "Retry with Auto", Retry
 and "Choose a model". With it off, another model answers, the live line says so ("Mistral Large did not answer. Using
@@ -194,11 +200,23 @@ Not yet 44 px, and owned by the package that edits that file this release: the f
 
 - **One line** (`TurnActivity.tsx`, words in `turnStage.ts`) names the model, says what it is doing (choosing, waiting,
   thinking, using a tool, writing), and says when it is slower than usual or was switched to another model and why. When
-  the answer is done it closes into a receipt: who answered and how long it took. It opens to show every step.
+  the answer is done it closes into a receipt: who answered and how long it took. It opens to show every step. The run
+  itself is drawn beside the words as one small bar per step (`RunStrip.tsx`): whole when it worked, broken when not.
 - **Stopped, cut off, failed** (`TurnNotice.tsx`, causes in `services/chatErrors.ts`). Words that arrived stay, with one
   line saying why they end there and Continue or Retry. With no words there is no empty answer and no Copy: only the
   notice. A failure is a card with its own cause and the action that helps that cause (a model that is busy offers a
   faster one, a missing key opens the key settings), and it is never written into the answer. Every retry is a tap.
+- **Every tool is within reach** (`server/src/ai/tools/moreTools.ts`). A turn starts with up to 14 tools, picked by the
+  message. The rest are named in one line of the `more_tools` tool, and the ones the model asks for join from its next
+  step; one it calls straight by its listed name runs at once. Asked for a tool that is there already, it says so. A
+  turn has 14 steps. Connected-account tools are listed only on turns that already run under the connected-account
+  rules.
+- **Notices go where they help** (`turnNotes.ts` sorts them, tests beside it). What the model got past by itself (a
+  script that failed and then ran, a lookup that worked when it was asked again, one page that did not open) is only a
+  broken bar and its step. What changes how far to trust the answer (data left out, a figure with no source, a key that
+  is missing) stands before it as **Before you read**, with the fix when it is one the person can make. Running out of
+  steps, length or usage stands at the end, under a rule made of the run's own steps that trails off into dots, with
+  **Continue**.
 - **Retry that brings nothing** (stopped or failed before a word) puts the earlier answer back.
 - **The stream** (`shared/chatStream.ts`, version 2) carries status, attempts, failures and a receipt. A server that does
   not know the version answers as before, and the client works out the same states from what it sends.

@@ -31,6 +31,12 @@ describe('buildAttachmentsBlock', () => {
     expect(block).not.toContain('iVBORw0KGgo=');
   });
 
+  it('says where Python finds the file of an image, when there is Python', () => {
+    const photo = [{ name: 'photo.png', mimeType: 'image/png', dataUri: 'data:image/png;base64,iVBORw0KGgo=' }];
+    expect(buildAttachmentsBlock(photo, { canRunPython: true })).toContain('/input/photo.png');
+    expect(buildAttachmentsBlock(photo, { canRunPython: false })).not.toContain('/input/');
+  });
+
   it('points binary files at run_python when tools are available', () => {
     const block = buildAttachmentsBlock(
       [{ name: 'report.pdf', mimeType: 'application/pdf', dataUri: 'data:application/pdf;base64,JVBERi0=' }],

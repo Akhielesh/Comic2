@@ -89,6 +89,17 @@ describe('imageGen (BYOK)', () => {
       expect(r.images).toBeUndefined();
     });
 
+    it('the person is told the same sentence, so the step does not pass for a picture that was drawn', async () => {
+      gatewayFailure.next = new Error('OpenAI /images/generations failed: 402 Payment Required (insufficient_credits)');
+      const r = await makeImageTool({ openaiKey: 'k' }).execute({ prompt: 'x' });
+      expect(r.notice).toEqual({ level: 'warn', message: sentence('OpenAI', 'it is out of credit') });
+
+      vi.mocked(generateGeminiImage).mockResolvedValueOnce({ dataUrl: '' } as Awaited<ReturnType<typeof generateGeminiImage>>);
+      const none = await makeImageTool({ geminiKey: 'k' }).execute({ prompt: 'x' });
+      expect(none.images).toBeUndefined();
+      expect(none.notice).toEqual({ level: 'warn', message: 'No picture came back. A more exact description may help.' });
+    });
+
     it('out of credit, refused and busy each get their own words', async () => {
       vi.mocked(generateGeminiImage).mockRejectedValueOnce(tagged(429, 'You exceeded your current quota, please check your plan and billing details.'));
       expect((await makeImageTool({ geminiKey: 'k' }).execute({ prompt: 'x' })).content).toBe(sentence('Google', 'it is out of credit'));
@@ -189,6 +200,7 @@ describe('imageGen (BYOK)', () => {
       const r = await draw({ openrouterKey: 'r' }, { model: 'gpt-image-2.6-flare' });
       expect(imagesApi.calls).toHaveLength(0);
       expect(r.content).toMatch(/connected accounts/);
+      expect(r.notice).toEqual({ level: 'warn', message: r.content });
     });
 
     it('a Google key without Nano Banana 3 gets the picture from 2.1, and the answer says so', async () => {
@@ -204,5 +216,18 @@ describe('imageGen (BYOK)', () => {
       await draw({ geminiKey: 'g' });
       expect(generateGeminiImage).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('pictures for a build', () => {
+  it('draws no more than it may, and says so', async () => {
+    const { limitPictures, makeImageTool } = await import('./imageGen.js');
+    const tool = limitPictures(makeImageTool({ geminiKey: 'g' }), 2);
+    for (let i = 0; i < 2; i += 1) expect((await tool.execute({ prompt: 'a harbour' })).images).toHaveLength(1);
+    const third = await tool.execute({ prompt: 'a harbour' });
+    expect(third.images).toBeUndefined();
+    expect(third.content).toMatch(/2 pictures for this answer are used up/);
+    // A limit the model works within is nothing to warn the person about.
+    expect(third.notice).toBeUndefined();
   });
 });

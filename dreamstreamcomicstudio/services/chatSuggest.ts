@@ -5,6 +5,7 @@
 
 import type { CatalogModel } from './modelCatalog';
 import { getCapabilities } from './modelCapabilities';
+import { canAnswerInChat } from '../shared/modelCapabilities';
 import { scoreTools } from '../toolCatalog';
 
 export interface GoalNeeds {
@@ -105,8 +106,8 @@ export const recommendModels = (
     longContext: words.longContext || Boolean(extra.longContext),
     free: words.free || Boolean(extra.free)
   };
-  // Chat = text-capable models only (exclude pure image generators).
-  const candidates = models.filter((m) => !m.supportsImageOutput);
+  // Chat = text-capable models only (exclude pure image generators, and what the chat route refuses).
+  const candidates = models.filter((m) => !m.supportsImageOutput && canAnswerInChat(m));
 
   const scored: ModelSuggestion[] = candidates.map((model) => {
     const caps = getCapabilities(model);

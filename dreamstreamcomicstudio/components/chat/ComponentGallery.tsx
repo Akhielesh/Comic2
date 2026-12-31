@@ -1,5 +1,15 @@
 import React from 'react';
 import { ChatMarkdown } from './ChatMarkdown';
+import { WebsiteCard } from './WebsiteCard';
+import { SlidesCard } from './SlidesCard';
+import { AskAgain, JustWritten } from './answerContext';
+import { ChatMessageView } from './ChatMessageView';
+import { SAMPLE_BROKEN_GAME, SAMPLE_GAME } from './gallery/sampleGame';
+import { SAMPLE_LEAVING_PAGE, SAMPLE_PAGE } from './gallery/samplePage';
+import { SAMPLE_SCENE } from './gallery/sampleScene';
+import { SAMPLE_GOT_PAST, SAMPLE_READ_FIRST, SAMPLE_UNFINISHED } from './gallery/sampleTurns';
+import { SAMPLE_FILE, SAMPLE_FILES, SAMPLE_FILES_LEFT_OUT, samplePageFiles } from './gallery/sampleFiles';
+import { SAMPLE_SLIDES } from './gallery/sampleSlides';
 import { WeatherStation } from './artifacts/WeatherStation';
 import { NewsDigest } from './artifacts/NewsDigest';
 import { MarketCard } from './artifacts/MarketCard';
@@ -26,6 +36,7 @@ import { DocumentCard } from './artifacts/DocumentCard';
 import { Flashcards } from './artifacts/Flashcards';
 import { SqlPlayground } from './artifacts/SqlPlayground';
 import { ResourceBundle } from './artifacts/ResourceBundle';
+import { MadeFilesCard } from './artifacts/MadeFilesCard';
 import { CodePlayground } from './artifacts/CodePlayground';
 import { GenerativeUICard } from './artifacts/GenerativeUICard';
 import { DashboardCard } from './artifacts/DashboardCard';
@@ -1614,6 +1625,18 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Market card (hover · range timeline · candlesticks)', type: 'stock_quote', category: 'Finance', node: <MarketCard data={stock} /> },
   { title: 'Comparison chart (overlay 2–6 assets · % rebase ⇄ price · range tabs · legend toggle)', type: 'stock_comparison', category: 'Finance', node: <ComparisonChart data={comparison} /> },
   { title: 'Custom React component (agent-written TSX · sandboxed run · code view)', type: 'react_component', category: 'Agents & code', node: <LiveComponentCard data={reactComponentDemo} /> },
+  { title: 'Web page built in chat (desktop · phone · code · full size · download)', category: 'Agents & code', label: 'Website', line: 'A finished page from one message. Change it by asking, then download it.', prompt: 'Build a website for my bakery', needs: ['create', 'work'], node: <WebsiteCard code={SAMPLE_PAGE} /> },
+  { title: 'Game built in chat (tried out by itself · play at full size · download)', category: 'Agents & code', label: 'Game', line: 'A game you can play in the chat, tried out before you get it. Change it by asking.', prompt: 'Build a snake game with a night theme', needs: ['create'], node: <JustWritten.Provider value><WebsiteCard code={SAMPLE_GAME} /></JustWritten.Provider> },
+  { title: '3D page built in chat (drag to look around · open at full size · one file to download)', category: 'Agents & code', label: '3D scene', line: 'A place you can turn and light yourself, built from one message. Change it by asking.', prompt: 'Build a 3D lighthouse island I can turn from day to night', needs: ['create'], node: <JustWritten.Provider value><WebsiteCard code={SAMPLE_SCENE} /></JustWritten.Provider> },
+  { title: 'Game that breaks when it is tried', category: 'Agents & code', state: true, node: <AskAgain.Provider value={{ busy: false }}><JustWritten.Provider value><WebsiteCard code={SAMPLE_BROKEN_GAME} /></JustWritten.Provider></AskAgain.Provider> },
+  { title: 'Web page, while it is being built', category: 'Agents & code', state: true, node: <WebsiteCard code={SAMPLE_PAGE.slice(0, 2600)} streaming /> },
+  { title: 'Web page that stopped before its end', category: 'Agents & code', state: true, node: <WebsiteCard code={SAMPLE_PAGE.slice(0, -400)} /> },
+  { title: 'Web page that sends itself to another site (one line · open it again)', category: 'Agents & code', state: true, node: <WebsiteCard code={SAMPLE_LEAVING_PAGE} /> },
+  { title: 'Slides made in chat (every slide · speaker notes · PowerPoint file)', category: 'Agents & code', label: 'Slides', line: 'Designed slides from one message. Change them by asking, then download the PowerPoint file.', prompt: 'Make slides about our first season', needs: ['create', 'work'], node: <SlidesCard code={SAMPLE_SLIDES} /> },
+  { title: 'Slides, while they are being made', category: 'Agents & code', state: true, node: <SlidesCard code={SAMPLE_SLIDES.slice(0, 760)} streaming /> },
+  { title: 'Answer that got past two failed steps (the run as bars · steps inside)', category: 'Agents & code', state: true, node: <ChatMessageView turn={SAMPLE_GOT_PAST} /> },
+  { title: 'Answer with something to know first (what is missing · what puts it right)', category: 'Agents & code', state: true, node: <ChatMessageView turn={SAMPLE_READ_FIRST} onFailureAction={() => {}} /> },
+  { title: 'Answer that ran out of steps (how far it got · Continue)', category: 'Agents & code', state: true, node: <ChatMessageView turn={SAMPLE_UNFINISHED} onContinue={() => {}} /> },
   { title: 'Code Studio app (retired · read-only code + .zip)', type: 'code_studio', category: 'Agents & code', node: <LegacyCodeStudioCard data={legacyCodeStudioDemo} /> },
   { title: 'News digest (compact · source-branded · snippets)', type: 'news_results', category: 'News & knowledge', node: <NewsDigest data={news} /> },
   { title: 'Email terminal (inbox · search · reading pane · open/reply)', type: 'email_inbox', category: 'News & knowledge', node: <EmailTerminal data={emailInboxDemo} /> },
@@ -1662,6 +1685,10 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Code playground (run real JS · console + errors)', type: 'code_exercise', category: 'Learning', node: <CodePlayground data={codeExerciseDemo} /> },
   { title: 'Code playground — Python (Pyodide · real tracebacks)', type: 'code_exercise', category: 'Learning', label: 'Python practice', line: 'Real Python that runs here, errors and all.', prompt: 'Give me a Python exercise on list comprehensions', needs: ['study'], node: <CodePlayground data={pythonExerciseDemo} /> },
   { title: 'Resource bundle (per-file download + all as .zip)', type: 'resource_bundle', category: 'News & knowledge', node: <ResourceBundle data={resourceBundleDemo} /> },
+  { title: 'Made files (download each · all as .zip · look inside)', type: 'made_files', category: 'Agents & code', node: <MadeFilesCard data={SAMPLE_FILES} /> },
+  { title: 'Made files: one file', type: 'made_files', category: 'Agents & code', state: true, node: <MadeFilesCard data={SAMPLE_FILE} /> },
+  { title: 'Made files: one was too big for the chat', type: 'made_files', category: 'Agents & code', state: true, node: <MadeFilesCard data={SAMPLE_FILES_LEFT_OUT} /> },
+  { title: 'Made files: a web page and its data', type: 'made_files', category: 'Agents & code', state: true, node: <MadeFilesCard data={samplePageFiles(SAMPLE_PAGE)} /> },
   { title: 'Markdown table (inline)', category: 'Data & charts', state: true, node: <ChatMarkdown text={tableMd} /> },
   { title: 'Ticker tape (live scrolling market strip · pause on hover)', type: 'ticker_tape', category: 'Finance', node: <TickerTape data={tickerTapeDemo} /> },
   { title: 'Fear & Greed (live sentiment gauges · components · history)', type: 'market_sentiment', category: 'Finance', node: <MarketSentiment data={sentimentDemo} /> },

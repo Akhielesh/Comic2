@@ -191,6 +191,7 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | `flashcards` | `Flashcards.tsx` | Flip-card deck with known/review marking, shuffle, persisted progress, CSV export. | yes | yes |
 | `sql_exercise` | `SqlPlayground.tsx` | Runnable SQL editor against a sandboxed server-side sql.js database. | no | yes |
 | `resource_bundle` | `ResourceBundle.tsx` | Multi-file kit with per-file and .zip download. | no | yes |
+| `made_files` | `MadeFilesCard.tsx` | Files a Python run wrote for the person: a line per file with Download, all of them as a .zip, the first lines of a table, text or code, and a web page shown on the page card. A file over the limit (4 MB each, 6 MB and 20 files a run) is named with the reason. The bytes are in the chat, so the card is never pinned to a board. Pictures stay on `image_results`. | yes | yes |
 | `code_exercise` | `CodePlayground.tsx` | JS/Python playground in a sandboxed Web Worker (Python via Pyodide, served from our own origin and pinned by hash — see "Python runtime" below). Run, Copy and Reset are 44 px on touch, the ⌘/Ctrl + Enter hint hides there, and Reset offers Undo, in its toast and in the button itself (it turns into Undo reset, so keyboard focus stays on it), until the next edit (`chat-composer.md`). | no | yes |
 | `generative_ui` | `GenerativeUICard.tsx` | Agent-composed layout from a whitelisted block tree of kit elements. | no | yes |
 | `design_3d` | `Design3DCard.tsx` | A physical object as named parts, drawn live in 3D with engine reports (`docs/features/design-3d.md`). Tool `build_3d_design`; opens in the side panel. | yes | yes |
@@ -210,6 +211,47 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | `goal_tracker` | `GoalTracker.tsx` | /goal tracker: milestone timeline with persisted check-offs (`ds.goal.v1`), metric, next actions. | yes | yes |
 | `code_review` | `CodeReviewCard.tsx` | /code-review verdict card: severity-grouped findings, file:line chips, suggested fixes. | yes | yes |
 | `live_monitor` | `LiveMonitorCard.tsx` | /loop wrapper: reads one refreshable tool again on Refresh or when you come back after its cadence (never on a timer); embedded card inherits density. | yes | yes |
+
+## Built in the answer: pages, games and slides
+
+Not artifacts: a fenced block of the answer is the thing itself, and `CodeBlock.tsx` shows it as what it is
+([ADR 0011](../decisions/0011-build-in-the-answer.md)).
+
+| Block | Component | What it does |
+|---|---|---|
+| ` ```html ` (a whole page) | `WebsiteCard.tsx` | The page in a closed sandbox at desktop or phone width, its code, full size, download. A game gets **Play**. A page written in front of the person is tried out first (`pageTrial.ts`, `usePageTrial.ts`), and the card says what was tried or offers **Fix it** |
+| ` ```html-edit ` | `CodeBlock.tsx` | "Updating the page" while a change arrives; the server puts it into the page |
+| ` ```slides ` | `SlidesCard.tsx` | Every slide drawn from the Markdown deck (`shared/slideDeck.ts`), speaker notes, and the PowerPoint file made on the device. Layouts: cover, points, table, chart, quote, steps, timeline, one large number, a full-colour statement, and the chat's pictures. Each theme draws its own cover, and the last full-page title repeats it. A deck in Arabic or Hebrew is laid out from the right, on the card and in the file |
+
+The sandbox (`websitePreview.ts`) never gets `allow-same-origin`, and its policy lets a page load Google's fonts, and
+pictures, sound and film from any https address, nothing else. Each frame signs what it sends with a word of its own,
+and the card listens to nothing else. What comes back is code a model wrote speaking: `readProbe` checks every part, and
+it is only ever text. A page that sends itself to another site comes back once and then rests with **Open it again**;
+after a press in the page it comes back every time.
+
+**The trial** opens the page out of sight of the person's own copy, presses its start button, keys and buttons, drags on
+a canvas, fills in fields and follows links inside the page. The card claims only what was tried. What the sandbox
+itself refuses (a database, a live address, an embedded site) is named as that, with no **Fix it**; print, alert,
+confirm, prompt and a form that goes to an address are named as something only the downloaded file can do. A start
+screen without an English start word is begun with its largest button. A script or stylesheet that would have to lie
+beside the page is reported as missing. Errors are also heard after a page has written itself anew with
+`document.write`. A canvas that stays empty is excused only while the page waits for what the trial does not do (a
+finger, a wheel, a dropped file). Trying a page out, and following its links, never scrolls the chat.
+
+**Pictures.** A page or a deck names a picture of its chat by address (`picture:1a2b3c4d`, `shared/pagePictures.ts`),
+and `chatPictures.ts` puts it in for the preview, the full size and the download. The code view and Copy keep the short
+address, and Copy says that the pictures (and the 3D code) are only in the downloaded file. A page whose picture is
+still being drawn opens when the answer is complete.
+
+**A long chat.** Sound starts with a press in the page, never by itself. A version that a newer answer has followed
+stops far from the screen and starts again when it is scrolled to; the newest one keeps running.
+
+**3D.** A page may import three.js and the addons in `shared/pageModules.ts` by their usual names (`from 'three'`).
+`pageLibraries.ts` puts the code of what it imports into the page as an import map of `data:` addresses, so the page
+runs with no network, in the sandbox and as the one downloaded file (about 850 KB). The files come from the npm package
+on our own origin, never a CDN, and are fetched when the first such page is opened; `smallPageModules()` in
+`vite.config.ts` makes them smaller. A page that names a copy on another site gets ours, unless it asks for a release
+before 155, whose lights were counted differently: that page stays as written. The sample is `gallery/sampleScene.ts`.
 
 ## Python runtime (the `code_exercise` playground)
 

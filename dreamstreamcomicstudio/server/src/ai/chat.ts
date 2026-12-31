@@ -27,6 +27,8 @@ import { ToolDeadlineError, deadlineResult, runToolWithDeadline } from './tools/
 import { capToolOutput, CHAT_TOOL_OUTPUT_MAX } from './tools/capToolOutput.js';
 import { spotlightToolOutput } from './tools/spotlight.js';
 import { verifyToolOutput } from './tools/verifyToolOutput.js';
+import { makeMoreTools, MORE_TOOLS_NAME } from './tools/moreTools.js';
+import { pictureAddress } from '../../../shared/pagePictures.js';
 import { coerceJsonOrNull } from './jsonCoerce.js';
 import { JSON_TOOL_PROTOCOL_ENABLED, CHAT_MAX_OUTPUT_TOKENS } from '../config.js';
 import { buildUserMemoryBlock } from '../services/userMemory.js';
@@ -38,6 +40,24 @@ import { connectorPrivacyActive } from './privacy/scope.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import type { ChatArtifactEvent, ChatAttempt, ChatFailureCode, ChatStatusEvent } from '../../../shared/chatStream.js';
 import { MISSED_WORDS } from '../../../shared/modelHealth.js';
+import { asPageBlock, editPage, fencesIn, hasPageEdit, isWholePage, joinPageRest, lastPageIn, replaceEdits, replaceFence, withoutPages } from '../../../shared/websitePage.js';
+import { holdsPage, wantsOutsideScript, type WebsiteTurn } from './studio/websiteBuilder.js';
+import {
+  buildRule,
+  PAGE_IN_TOOL_HINT,
+  PAGE_REST_REQUEST,
+  pageFixRequest,
+  WEBSITE_DIRECT_OUTPUT_TOKENS,
+  WEBSITE_OUTPUT_TOKENS,
+  websiteGuidance,
+  WHOLE_PAGE_REQUEST,
+  MAX_PAGE_PARTS,
+  PAGE_FIX_TOKENS
+} from './studio/websiteGuidance.js';
+import { pageFault } from './studio/pageCheck.js';
+import { SLIDES_REST_REQUEST, slidesGuidance, withWholeSlides, type SlidesTurn } from './studio/slideBuilder.js';
+import { cutSlidesIn, lastSlidesIn, withoutInnerFences } from '../../../shared/slideDeck.js';
+import { stripSandboxLinks, stripToolMarkup } from './tools/toolMarkup.js';
 
 export type ChatReasoningLevel = 'none' | 'low' | 'medium' | 'high';
 
@@ -96,12 +116,18 @@ export const parseToolArguments = (
   return { args: {}, recovered: false, malformed: true };
 };
 
-/** Max model⇄tool round-trips before we force a final answer. Each round can fire
- *  several tools in parallel, so this bounds *rounds*, not total tool calls. Set to 9
- *  (up from 6) so deeper multi-source research — search → read several → fetch quotes →
- *  news → synthesize — finishes instead of truncating; the model still stops early when
- *  done, so typical turns are unaffected. */
-const MAX_TOOL_ITERATIONS = 9;
+/** Max model⇄tool round-trips before we force a final answer. Each round can fire several tools in
+ *  parallel, so this bounds *rounds*, not tool calls. Room for a real build: find the tools, look
+ *  things up, read them, draw pictures, compute, then write. The model stops when it is done, and a
+ *  governed turn stops at its hold (TurnBudget), so ordinary turns are unaffected. */
+const MAX_TOOL_ITERATIONS = 14;
+
+/** The notice of a turn that used every step (the app offers to go on: components/chat/turnNotes.ts). */
+const STEP_LIMIT_NOTICE = {
+  tool: 'step_limit',
+  level: 'warn' as const,
+  message: `This answer used all ${MAX_TOOL_ITERATIONS} of its steps, so it may not be finished. Ask it to continue for the rest.`
+};
 
 /** Characters of a tool-carrying call's opening text held back until we know it isn't pre-tool narration. */
 const NARRATION_HOLD_CHARS = 240;
@@ -246,6 +272,8 @@ export interface RunChatParams {
   connectorContext?: boolean;
   /** Agentic tools the model may call (DuckDuckGo, etc.). OpenRouter only. */
   tools?: ChatTool[];
+  /** Every other tool this turn may use: named in one line, and put on the table when the model asks (tools/moreTools.ts). */
+  spareTools?: ChatTool[];
   /** Runtime situational context (date/timezone/locale/units/location). */
   clientContext?: ChatClientContext;
   /**
@@ -288,6 +316,12 @@ export interface RunChatParams {
   failWhenEmpty?: boolean;
   /** The person asked for this model and no other: a failure is reported, nothing takes over. */
   onlyThisModel?: boolean;
+  /** A web page is asked for, or the chat has one to change (ai/studio/websiteBuilder.ts). */
+  website?: WebsiteTurn;
+  /** Slides are asked for, or the chat has some to change (ai/studio/slideBuilder.ts). */
+  slides?: SlidesTurn;
+  /** Pictures of this chat that a page or a deck can show: the address it writes, and what is known of each. */
+  pictures?: { address: string; what: string }[];
 }
 
 // Guardrail framing for the DreamStream connector. The context is read-only and
@@ -473,7 +507,9 @@ export const buildAttachmentsBlock = (
     const mime = att.mimeType || 'application/octet-stream';
 
     if (/^image\//i.test(mime)) {
-      manifest.push(`- ${att.name} (${mime}, ${size}) — provided to you as an image in this message; look at it directly to describe/analyze/extract from it.`);
+      manifest.push(
+        `- ${att.name} (${mime}, ${size}) — provided to you as an image in this message; look at it directly to describe/analyze/extract from it.${canRunPython ? ` To work on the file with run_python, open /input/${att.name}.` : ''}`
+      );
       continue;
     }
 
@@ -519,7 +555,9 @@ export { isFastLaneChat, isTrivialChat, needsFreshData } from './chatIntent.js';
 // OpenRouter (the tool-calling path) gets the full budget; reasoning models get extra headroom
 // because the hidden reasoning trace is billed against the same completion budget. NVIDIA NIMs
 // are text-only (no tool calls) and some cap completion lower, so they stay conservative.
-const answerTokenBudget = (provider: AIProviderId, level?: ChatReasoningLevel): number => {
+const answerTokenBudget = (provider: AIProviderId, level?: ChatReasoningLevel, build = false): number => {
+  // A page or a deck is one long answer. NVIDIA keeps its own limit: some of its models refuse a larger request.
+  if (build && provider !== 'nvidia') return provider === 'openrouter' ? WEBSITE_OUTPUT_TOKENS : WEBSITE_DIRECT_OUTPUT_TOKENS;
   const reasoningHeadroom =
     provider === 'openrouter'
       ? level === 'high'
@@ -612,6 +650,12 @@ export const FINISH_NOTICE_TOOL = 'answer_end';
 export const SWITCH_NOTICE_TOOL = 'model_switched';
 const LENGTH_NOTICE = 'This answer reached the length limit, so it stops early. Ask it to continue for the rest.';
 const CUT_NOTICE = 'The model stopped part-way, so this answer is not complete. Ask it to continue, or try again.';
+/** Said to the model with its last call, which has no tools: without it the answer announced work that never came. */
+const LAST_STEP_REQUEST =
+  '[From the app, not the user] The tool steps of this answer are used up, so nothing more can be run or looked up. Write the answer now, with the finished result itself wherever you can give it. If something is not done, say in one plain sentence what is done and what is missing. Do not announce work as if it goes on after this message, and do not write a tool call.';
+/** Said when an answer was only a tool call written as text. */
+const WORDS_ONLY_REQUEST =
+  '[From the app, not the user] That was a tool call written as text, and it was not run. Answer in plain words now, from what you already have. Do not write a tool call.';
 const PARTIAL_NOTICE = 'Got the data below, but the model could not write it up. Try again for the written answer.';
 
 type RunChatResult = {
@@ -690,7 +734,8 @@ export const liveToolsBlock = (toolNames: string[]): string => {
     '- Never type live prices or figures from memory into prose, tables or charts — fetch them first, and re-fetch on follow-ups.',
     '- Show, don\'t list: render_chart for trends/categories, render_table for rows, show_metrics for KPIs, render_ui for a bespoke structured card. Gather or compute the data yourself when no tool supplies it.'
   ];
-  if (has('render_react')) lines.push('- render_react only for genuinely interactive custom tools (calculators, simulators, games).');
+  if (has(MORE_TOOLS_NAME)) lines.push('- These are only the tools closest to the message. more_tools names every other one and puts it on the table. Use it whenever another tool would make the answer better, and always before you say that something cannot be done here.');
+  if (has('render_react')) lines.push('- render_react only for a small interactive widget that belongs inside the answer. A page, a game or an app goes into the answer as one ```html block instead.');
   if (has('compare_stocks')) lines.push('- Comparing assets\' trends → compare_stocks (one overlaid chart); get_stock only for one asset in depth. A failed quote (new IPO, thin listing) → pivot to get_news/web_search in the same turn.');
   if (hasPrefix('calendar_')) lines.push('- Calendar: read with calendar_agenda; for "when am I free / plan my week / fit in X" use calendar_find_free_time and propose concrete slots; writes go through calendar_create_event(s) as a confirmation card. Resolve relative dates with the user\'s local date above.');
   if (has('pin_live_board')) lines.push('- When the user will want to keep watching something (a watchlist, a trip, a market, a commute, a topic), call pin_live_board once so it becomes a live dashboard that keeps refreshing itself. When they ask to add, remove, swap, resize or move something on a board they already have ("my board"), call it with mode "update" and only those changes.');
@@ -760,21 +805,33 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     const canRunPython = (params.tools || []).some((t) => t.name === 'run_python');
     sharedData.push(buildAttachmentsBlock(params.attachments, { canRunPython }));
   }
+  const building = Boolean(params.website || params.slides);
+  if (building && params.pictures?.length) {
+    sharedData.push(`Pictures of this chat, by the address that shows them in what you build:\n${params.pictures.map((p) => `- ${p.address} (${p.what})`).join('\n')}`);
+  }
+  // Native tools are OpenRouter-only (function-calling + tool_calls parsing). JSON tool-protocol fallback
+  // (Phase 10): the other providers have no native function-calling, so when it is enabled we teach the model
+  // to call the same tools via a JSON convention in the system prompt and run a text-driven tool loop below.
+  const nativeTools = params.provider === 'openrouter' && Boolean(params.tools?.length);
+  const useJsonTools = params.provider !== 'openrouter' && JSON_TOOL_PROTOCOL_ENABLED && Boolean(params.tools?.length);
+  // The tools on the table. The list grows while the turn runs: more_tools seats what the model asks for.
+  const tools: ChatTool[] = nativeTools || useJsonTools ? [...params.tools!] : [];
+  const toolNames = new Set(tools.map((t) => t.name));
+  const spare = tools.length ? (params.spareTools || []).filter((t) => !toolNames.has(t.name)) : [];
+  const toolSpecs = nativeTools ? tools.map(toToolSpec) : undefined;
+  const seat = (more: ChatTool[]): void => {
+    for (const tool of more) {
+      if (toolNames.has(tool.name)) continue;
+      toolNames.add(tool.name);
+      tools.push(tool);
+      toolSpecs?.push(toToolSpec(tool));
+    }
+  };
+  if (spare.length) seat([makeMoreTools(spare, seat, { withParameters: useJsonTools, onTable: toolNames })]);
   // When tools are available this turn, make it explicit the model HAS live web access —
   // otherwise weak models default to "I can't browse" even while results are fetched.
-  const hasTools = params.provider === 'openrouter' && (params.tools?.length || 0) > 0;
-  if (hasTools) {
-    systemContent += liveToolsBlock((params.tools || []).map((t) => t.name));
-  }
-
-  // JSON tool-protocol fallback (Phase 10): non-OpenRouter providers have no native
-  // function-calling, so when enabled we teach the model to call tools via a JSON
-  // convention injected into the system prompt and run a text-driven tool loop below.
-  const useJsonTools =
-    params.provider !== 'openrouter' && JSON_TOOL_PROTOCOL_ENABLED && (params.tools?.length || 0) > 0;
-  if (useJsonTools) {
-    systemContent += `\n\n${buildJsonToolSystemBlock(params.tools as ChatTool[])}`;
-  }
+  if (nativeTools) systemContent += liveToolsBlock([...toolNames]);
+  if (useJsonTools) systemContent += `\n\n${buildJsonToolSystemBlock(tools)}`;
 
   // Exam/study depth guidance — only on real chat turns (utility/sub-agent calls use a
   // systemOverride and must stay unflavored). Looks at the latest user message.
@@ -788,6 +845,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
           : '';
     systemContent += studyGuidanceBlock(lastUserText);
     systemContent += tripGuidanceBlock(lastUserText);
+    systemContent += params.website ? websiteGuidance(params.website, lastUserText, toolNames) : params.slides ? '' : buildRule(toolNames);
+    if (params.slides) systemContent += slidesGuidance(params.slides, lastUserText);
   }
 
   const context = sharedData.filter(Boolean).join('\n\n');
@@ -799,11 +858,6 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   const useReasoning =
     params.provider === 'openrouter' && params.reasoningLevel && params.reasoningLevel !== 'none';
   const useWeb = params.provider === 'openrouter' && Boolean(params.webSearch);
-  // Native tools are OpenRouter-only (function-calling + tool_calls parsing); other
-  // providers reach the same tools through the JSON protocol when it's enabled.
-  const tools = params.provider === 'openrouter' ? params.tools || [] : useJsonTools ? params.tools || [] : [];
-  const toolNames: ReadonlySet<string> = new Set(tools.map((t) => t.name));
-  const toolSpecs = params.provider === 'openrouter' && tools.length ? tools.map(toToolSpec) : undefined;
 
   const ctx = resolveProviderContext(params.apiKey, params.provider);
   // The engine's own paid retry (after a timeout or an empty answer) uses the fallback the
@@ -816,7 +870,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   const baseReq = {
     model: params.model,
     temperature: typeof params.temperature === 'number' ? params.temperature : 0.7,
-    maxTokens: params.maxTokens ?? answerTokenBudget(params.provider, params.reasoningLevel),
+    maxTokens: params.maxTokens ?? answerTokenBudget(params.provider, params.reasoningLevel, Boolean(params.website || params.slides)),
     timeoutMs: params.timeoutMs,
     retries: 2,
     fallbackModel: params.noPaidRetry || params.onlyThisModel ? undefined : params.fallbackModel,
@@ -844,6 +898,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     notices.push(n);
     logCapabilityNotice(n);
   };
+  /** What a failed call left in `notices`, by its tool and arguments, in case the same call works later. */
+  const failedCalls = new Map<string, CapabilityNotice[]>();
 
   // One model call — streamed when a delta callback is provided and the provider
   // supports it (intermediate tool-call turns emit no content, so streaming the final
@@ -861,7 +917,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     timeoutProne && params.timeoutMs ? Math.min(45_000, params.timeoutMs) : params.timeoutMs;
 
   // Tool specs ride along on every tool-enabled call and count as prompt tokens.
-  const toolSpecChars = toolSpecs ? JSON.stringify(toolSpecs).length : 0;
+  const toolSpecChars = (): number => (toolSpecs ? JSON.stringify(toolSpecs).length : 0);
   // Every provider result is metered (S9): the first call, each tool round, and every retry.
   const metered = (r: GenerateTextResult, msgs: ChatMessage[], extraSentChars = 0): GenerateTextResult => {
     meter.addCall(r?.usage, messageChars(msgs) + extraSentChars, r ? replyChars(r) : 0);
@@ -926,18 +982,24 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   const privateOnly = () => connectedMemoryUsed || connectorPrivacyActive();
   /** How the last model call ended; the turn's own ending is that of its final answer. */
   let finishReason: 'stop' | 'length' | 'cut' = 'stop';
-  const callModel = async (msgs: ChatMessage[], withTools: boolean, startAt = stepIndex): Promise<GenerateTextResult> => {
+  const callModel = async (
+    msgs: ChatMessage[],
+    withTools: boolean,
+    startAt = stepIndex,
+    /** `quiet`: the words are for the app, not for the screen. `maxTokens`: a shorter answer than the turn's own. */
+    opts: { quiet?: boolean; maxTokens?: number } = {}
+  ): Promise<GenerateTextResult> => {
     // A stopped turn starts no model call (no tool round, no retry, no closing answer).
     throwIfStopped(signal);
     const sendTools = withTools && Boolean(toolSpecs);
-    const sentChars = sendTools ? toolSpecChars : 0;
+    const sentChars = sendTools ? toolSpecChars() : 0;
     params.onStatus?.({ phase: 'asking', model: steps[startAt].model, provider: params.provider });
     const { result, index } = await runModelChain(
       steps,
       chainPolicy,
-      async (step, opts, progress) => {
+      async (step, at, progress) => {
         throwIfStopped(signal);
-        const planned = opts.index === 0;
+        const planned = at.index === 0;
         const web = webPending && planned;
         webPending = false;
         const r = {
@@ -947,10 +1009,11 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
           // The chain picks the next model itself, so a failure comes back instead of being retried
           // unseen; the last step may still wait out a short vendor hiccup.
           callerSwitches: true,
-          ...(opts.index < steps.length - 1 ? { retries: 1 } : {}),
-          ...(opts.firstTokenMs ? { firstTokenMs: opts.firstTokenMs } : {}),
+          ...(at.index < steps.length - 1 ? { retries: 1 } : {}),
+          ...(at.firstTokenMs ? { firstTokenMs: at.firstTokenMs } : {}),
+          ...(opts.maxTokens ? { maxTokens: Math.min(opts.maxTokens, baseReq.maxTokens) } : {}),
           ...(web ? { webSearch: true } : {}),
-          ...(sendTools ? { tools: toolSpecs } : {}),
+          ...(sendTools ? { tools: [...toolSpecs!] } : {}),
           // A stand-in is one plain model: no routing list, no reasoning effort.
           ...(planned ? {} : { model: step.model, models: undefined, reasoningEffort: undefined, fallbackModel: undefined })
         };
@@ -960,6 +1023,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         };
         const deliver = params.onDelta
           ? (d: { content?: string; reasoning?: string }) => {
+              if (opts.quiet) return;
               if (d.content && !progress.answerShown) params.onStatus?.({ phase: 'writing', model: step.model, provider: step.provider });
               else if (d.reasoning && !progress.anythingShown) params.onStatus?.({ phase: 'thinking', model: step.model, provider: step.provider });
               progress.anythingShown = true;
@@ -1062,9 +1126,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // meter's running total — every provider call so far plus nested meta-tool spend — priced the
   // way the settle prices it when the caller supplied that pricing.
   const reportedUsd = (u: MeteredUsage): number => u.providerCostUsd ?? u.partialProviderCostUsd ?? 0;
-  const toolRoundAllowed = async (round: number): Promise<boolean> => {
-    const budget = params.budget;
-    if (!budget) return true;
+  const spentSoFar = async (budget: TurnBudget): Promise<{ spentUsd: number; holdUsd: number; stop: boolean }> => {
     const usage = meter.usage(lastUserSeed());
     let spentUsd = reportedUsd(usage);
     if (budget.spentUsd) {
@@ -1078,9 +1140,13 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     // A hold the engine cannot read (NaN, negative) fails CLOSED: it is a $0 allowance, never
     // "no cap" — a governed turn must not run paid tool rounds on a malformed budget.
     const holdUsd = Number.isFinite(budget.holdUsd) && budget.holdUsd > 0 ? budget.holdUsd : 0;
-    const stop = spentUsd > holdUsd;
-    budget.onRound?.({ round, spentUsd, holdUsd, stop });
-    return !stop;
+    return { spentUsd, holdUsd, stop: spentUsd > holdUsd };
+  };
+  const toolRoundAllowed = async (round: number): Promise<boolean> => {
+    if (!params.budget) return true;
+    const spent = await spentSoFar(params.budget);
+    params.budget.onRound?.({ round, ...spent });
+    return !spent.stop;
   };
 
   // May another model be asked after a failure? What the turn spent so far plus one full call of that
@@ -1099,7 +1165,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     }
   };
 
-  type Asked = { id: string; name: string; args: Record<string, unknown>; malformed: boolean };
+  type Asked = { id: string; name: string; args: Record<string, unknown>; malformed: boolean; /** The arguments as they came, when they could not be read. */ raw?: string };
   type Settled = { asked: Asked; ok: boolean; content: string };
 
   // Run the calls of one round together (they are independent) and gather what they produced in the
@@ -1109,12 +1175,17 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     const settled = await Promise.all(
       calls.map(async (asked, index) => {
         const { name, args } = asked;
-        const tool = tools.find((t) => t.name === name);
+        let tool = tools.find((t) => t.name === name);
+        // Called by its name in more_tools' list, without asking for it first: that is asking for it.
+        if (!tool) {
+          tool = spare.find((t) => t.name === name);
+          if (tool) seat([tool]);
+        }
         const query = typeof args.query === 'string' ? args.query : undefined;
         const end = (ok: boolean, summary: string) => params.onToolEvent?.({ phase: 'end', tool: name, query, ok, summary, index, iteration });
         const failed = (content: string, summary: string) => {
           end(false, summary);
-          return { asked, query, ok: false, content, summary, out: undefined, cards: [] as ChatArtifact[] };
+          return { asked, query, ok: false, worked: false, content, summary, out: undefined, cards: [] as ChatArtifact[] };
         };
         params.onToolEvent?.({ phase: 'start', tool: name, query, index, iteration });
         if (!tool) return failed(`Unknown tool: ${name}`, 'Unknown tool');
@@ -1123,6 +1194,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
           // off a big render_chart/render_react payload mid-JSON). Don't run the tool on
           // empty args and hand back a fake "no input" result — tell the model so it
           // re-issues the call with complete JSON next round (within MAX_TOOL_ITERATIONS).
+          // A page is the exception: it would only be cut again, step after step, until none are left.
+          if (holdsPage(asked.raw ?? '')) return failed(PAGE_IN_TOOL_HINT, 'Too long for one step');
           return failed(
             `The arguments for ${name} were truncated or malformed and could not be parsed. Re-issue the call with complete, valid JSON arguments (split a large payload into smaller pieces if needed).`,
             'Unreadable tool arguments'
@@ -1133,20 +1206,31 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
           // Stamp each card with the call that made it, so its refresh control can re-run that call.
           const cards = (out.artifacts || []).map((a) => ({ ...a, origin: { tool: name, args } }));
           const summary = out.content.slice(0, 160);
-          end(true, summary);
+          // A tool that came back with nothing but a word about why did not work, however politely it said so.
+          const empty = !cards.length && !out.images?.length && !out.citations?.length;
+          const worked = !(empty && out.notice && out.notice.level !== 'info');
+          end(worked, summary);
           cards.forEach((artifact, n) =>
             params.onArtifact?.({ key: `${iteration}:${index}:${n}`, round: iteration, index, tool: name, artifact })
           );
-          return { asked, query, ok: true, content: out.content, summary, out, cards };
+          // A picture made here is far too long to write into a page: the page names it, and the app puts it in.
+          const made = building ? (out.images || []).filter((i) => /^data:image\//i.test(i.url)) : [];
+          const content = made.length
+            ? `${out.content}\nIn what you build, show ${made.length > 1 ? 'these pictures' : 'this picture'} by address: ${made.map((i) => `${pictureAddress(i.url)}${i.title ? ` (${i.title.slice(0, 80)})` : ''}`).join(', ')}.`
+            : out.content;
+          return { asked, query, ok: true, worked, content, summary, out, cards };
         } catch (err) {
           if (err instanceof ToolDeadlineError) return failed(deadlineResult(err), 'Did not answer in time');
           const message = (err as Error)?.message || 'tool failed';
-          return failed(`Error: ${message}`, message);
+          // The model gets the reason; the person gets words that mean something to them (turnNotes.ts names the step).
+          return failed(`Error: ${message}`, 'Stopped on an error');
         }
       })
     );
     settled.forEach((r, index) => {
       const { name, args } = r.asked;
+      const call = `${name} ${JSON.stringify(args)}`;
+      const noted = notices.length;
       if (r.out) {
         // A meta-tool's own model calls (swarm / delegate / deep research) bill to this turn.
         meter.addNested(r.out.usage);
@@ -1164,7 +1248,14 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         // A tool that errored is itself a capability gap worth recording.
         addNotice({ tool: name, level: 'error', message: r.summary || 'Tool failed.' });
       }
-      toolEvents.push({ tool: name, query: r.query, ok: r.ok, summary: r.summary });
+      if (!r.worked) failedCalls.set(call, [...(failedCalls.get(call) ?? []), ...notices.slice(noted)]);
+      else if (failedCalls.has(call)) {
+        // The very same call worked in the end: the person has what it was for, so there is nothing to warn about.
+        for (const n of failedCalls.get(call)!) notices.splice(notices.indexOf(n), 1);
+        failedCalls.delete(call);
+      }
+      // Finding a tool looks nothing up: it is no step of the answer, and no source for a figure.
+      if (name !== MORE_TOOLS_NAME) toolEvents.push({ tool: name, query: r.query, ok: r.worked, summary: r.summary });
     });
     // Bound the model-facing tool result so one chatty tool/MCP can't overflow the context window (a
     // turn-killing provider 400) or inflate every later round's payload. Spotlight successful
@@ -1177,7 +1268,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
 
   const finish = (text: string, model: string, reasoning?: string, extra: { partial?: true } = {}): RunChatResult => {
     const merged = dedupeCitations(citations);
-    if (detectUnsourcedFigures(text, toolEvents, merged)) {
+    text = stripSandboxLinks(text);
+    // A price on the user's own page is theirs to set, not a claim of this answer.
+    if (detectUnsourcedFigures(withoutPages(text), toolEvents, merged)) {
       addNotice({ tool: 'agent', level: 'warn', message: UNSOURCED_FIGURE_NOTICE });
     }
     // A helper's own ending (swarm agents and the like run with a systemOverride) says nothing about
@@ -1218,6 +1311,10 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     }
   };
 
+  /** What to ask for when an answer was only a tool call written as text: the page itself, when it was one. */
+  const insteadOfACall = (wrote: string): string =>
+    holdsPage(wrote) || params.website?.mode === 'new' ? `[From the app, not the user] ${PAGE_IN_TOOL_HINT}` : WORDS_ONLY_REQUEST;
+
   const nothingToShow = (text: string | undefined): boolean => !String(text || '').trim() && !images.length && !artifacts.length;
   const emptyAnswer = (): Error =>
     Object.assign(new Error('The model returned an empty answer.'), {
@@ -1226,13 +1323,109 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       publicMessage: 'The model sent back an empty answer. Try again, or use another model.'
     });
 
+  /**
+   * The answer with its page or slides whole and able to run: one that stopped part-way is finished, a change is put into
+   * the page it is for, and a page with a fault that stops it is mended once. The saved answer then always holds a page.
+   * A change that does not fit is asked for once more as a whole page; when that fails too, or comes back unfinished, the
+   * page stays as it was and the person is told.
+   */
+  const settlePage = async (answer: string, convo: ChatMessage[]): Promise<string> => {
+    let text = answer;
+    if (params.systemOverride) return text;
+    const askAgain = async (request: string, opts: { quiet?: boolean; maxTokens: number }): Promise<string | null> => {
+      // The same rule as a tool round: it starts while the turn is within its hold, so it goes over by one call at most.
+      if (params.budget && !hasFreeSuffix(steps[stepIndex].model) && (await spentSoFar(params.budget)).stop) return null;
+      try {
+        return (await callModel([...convo, { role: 'assistant', content: text }, { role: 'user', content: request }], false, stepIndex, opts)).text || null;
+      } catch (err) {
+        if (signal?.aborted || isTurnStopped(err)) throw err;
+        return null;
+      }
+    };
+    if (lastSlidesIn(text)) {
+      // A block of code on a slide would end the deck there.
+      text = withoutInnerFences(text);
+      // The rest of a deck that was cut in an earlier answer.
+      if (params.slides?.cut) text = withWholeSlides(text, params.slides.cut);
+      for (let i = 0; i < MAX_PAGE_PARTS - 1 && finishReason !== 'stop'; i += 1) {
+        const cut = cutSlidesIn(text);
+        if (!cut) break;
+        const ending = finishReason;
+        const rest = withoutInnerFences((await askAgain(SLIDES_REST_REQUEST, { maxTokens: WEBSITE_OUTPUT_TOKENS })) ?? '');
+        const more = lastSlidesIn(rest);
+        if (!more) {
+          finishReason = ending;
+          break;
+        }
+        text = text.slice(0, cut.start) + withWholeSlides(rest.slice(more.start), cut.code);
+      }
+    }
+    if (!lastPageIn(text) && !hasPageEdit(text)) return text;
+    /** A page that stopped at the length limit goes on in the next call, up to MAX_PAGE_PARTS in all. */
+    const finishPage = async (): Promise<void> => {
+      for (let i = 0; i < MAX_PAGE_PARTS - 1 && finishReason !== 'stop'; i += 1) {
+        const page = lastPageIn(text);
+        if (!page || page.closed || isWholePage(page.code)) return;
+        const ending = finishReason;
+        const rest = await askAgain(PAGE_REST_REQUEST, { maxTokens: WEBSITE_OUTPUT_TOKENS });
+        if (!rest) {
+          finishReason = ending;
+          return;
+        }
+        text = joinPageRest(text, rest);
+      }
+    };
+    await finishPage();
+    if (hasPageEdit(text)) {
+      // The answer may carry the whole page as well: then that is the page.
+      // Cut between two changes, the first one reads as if it were all of them.
+      const partOnly = finishReason !== 'stop' && !fencesIn(text).at(-1)?.closed;
+      const changed = !lastPageIn(text) && !partOnly && params.website?.page ? editPage(params.website.page, text) : null;
+      if (lastPageIn(text)) text = replaceEdits(text, '');
+      else if (changed) text = replaceEdits(text, asPageBlock(changed));
+      else {
+        params.onReset?.();
+        const change = text;
+        const before = params.website?.page ?? '';
+        const whole = before ? await askAgain(WHOLE_PAGE_REQUEST, { maxTokens: WEBSITE_OUTPUT_TOKENS }) : null;
+        if (whole && lastPageIn(whole)) {
+          text = whole;
+          await finishPage();
+        }
+        const now = lastPageIn(text);
+        // A page that works is never swapped for one that stops in the middle.
+        if (!now || (isWholePage(before) && !isWholePage(now.code))) {
+          finishReason = 'stop';
+          addNotice({ tool: 'website', level: 'warn', message: 'That change did not go into the page, so the page is as it was. Ask again and name the part to change.' });
+          return replaceEdits(change, '');
+        }
+      }
+    }
+    // Code in an answer about code is the person's to judge: only a page that was asked for is mended, and a script
+    // from another site only when nobody asked for one.
+    if (!params.website) return text;
+    const faultOf = (html: string) => pageFault(html, { ownScripts: params.website!.mode === 'new' && !wantsOutsideScript(lastUserSeed()) });
+    const page = lastPageIn(text);
+    const fault = page && isWholePage(page.code) ? faultOf(page.code) : null;
+    if (page && fault) {
+      const ending = finishReason;
+      const said = await askAgain(pageFixRequest(fault.say), { quiet: true, maxTokens: PAGE_FIX_TOKENS });
+      // How the mending call ended says nothing about the answer, which is whole.
+      finishReason = ending;
+      const mended = said ? (hasPageEdit(said) ? editPage(page.code, said) : lastPageIn(said)?.code ?? null) : null;
+      // A page that still has a fault is shown as it is: its preview says what is wrong and offers to mend it.
+      if (mended && isWholePage(mended) && !faultOf(mended)) text = replaceFence(text, page, asPageBlock(mended));
+    }
+    return text;
+  };
+
   // --- JSON tool-protocol loop (non-OpenRouter providers) -------------------------
   // The same loop as the native one below, but the model asks for tools as JSON text rather than
   // `tool_calls`, and reads the results as user messages.
   if (useJsonTools) {
     const convo: ChatMessage[] = [...messages];
     // A reply that is only a call leaves nothing: it is asked for words below, never shown as the answer.
-    const answerOf = (r: GenerateTextResult) => stripToolCallJson(r.text || '', toolNames);
+    const answerOf = (r: GenerateTextResult) => stripToolMarkup(stripToolCallJson(r.text || '', toolNames));
     let r: GenerateTextResult | null = await callModel(convo, false);
     for (let i = 0; ; i += 1) {
       if (!r) return finish('', params.model, undefined, { partial: true });
@@ -1254,7 +1447,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         for (const s of settled) convo.push({ role: 'user', content: formatToolResult(s.asked.name, s.content) });
       }
       params.onReset?.();
-      r = await callAfterTools(convo, false);
+      const last = allowed && i + 1 >= MAX_TOOL_ITERATIONS;
+      if (last) addNotice(STEP_LIMIT_NOTICE);
+      r = await callAfterTools(last ? [...convo, { role: 'user', content: LAST_STEP_REQUEST }] : convo, false);
       if (!allowed) {
         if (!r) return finish('', params.model, undefined, { partial: true });
         if (r.citations) citations.push(...r.citations);
@@ -1265,13 +1460,14 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     // retry once (tool-less) instead of handing the user a blank bubble.
     if (nothingToShow(answerOf(r)) && !params.onlyThisModel && (await stepAffordable(steps[0], messageChars(convo)))) {
       params.onReset?.();
-      r = await callModel([...convo, { role: 'user', content: 'Answer the request above now, in plain text.' }], false);
+      const wrote = r.text || '';
+      r = await callModel([...convo, { role: 'user', content: wrote.trim() ? insteadOfACall(wrote) : 'Answer the request above now, in plain text.' }], false);
       if (answerOf(r).trim()) {
         addNotice({ tool: 'agent', level: 'warn', message: 'The model initially returned an empty answer — retried once and recovered.' });
       }
     }
     if (params.failWhenEmpty && nothingToShow(answerOf(r))) throw emptyAnswer();
-    return finish(answerOf(r), r.model || params.model, r.reasoning);
+    return finish(await settlePage(answerOf(r), convo), r.model || params.model, r.reasoning);
   }
 
   // Agentic loop: call the model, run any tools it asks for, feed results back, repeat.
@@ -1309,7 +1505,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       const settled = await runTools(
         result.toolCalls.map((c) => {
           const { args, malformed } = parseToolArguments(c.arguments);
-          return { id: c.id, name: c.name, args, malformed };
+          return { id: c.id, name: c.name, args, malformed, ...(malformed ? { raw: c.arguments } : {}) };
         }),
         iterations
       );
@@ -1320,7 +1516,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     // streams, so the live view doesn't accumulate "let me check…" preambles.
     params.onReset?.();
     // On the final allowed iteration (or past the allowance), drop tools to force a written answer.
-    const written = await callAfterTools(messages, allowed && iterations < MAX_TOOL_ITERATIONS);
+    const more = iterations < MAX_TOOL_ITERATIONS;
+    const written = await callAfterTools(allowed && !more ? [...messages, { role: 'user', content: LAST_STEP_REQUEST }] : messages, allowed && more);
     if (!written) return finish('', result.model || params.model, undefined, { partial: true });
     result = written;
     if (!allowed) break;
@@ -1328,12 +1525,18 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
 
   // If we exhausted the tool-round budget, the model was forced to answer mid-plan —
   // be honest that the answer may be incomplete rather than letting it look complete.
-  if (iterations >= MAX_TOOL_ITERATIONS) {
-    addNotice({
-      tool: 'agent',
-      level: 'warn',
-      message: `Reached the ${MAX_TOOL_ITERATIONS}-step tool limit for this turn — the answer may be incomplete. Ask a follow-up to continue.`
-    });
+  if (iterations >= MAX_TOOL_ITERATIONS) addNotice(STEP_LIMIT_NOTICE);
+
+  // An answer that was only a tool call written as text is no answer: ask once for words.
+  const wrote = result.text || '';
+  result = { ...result, text: stripToolMarkup(wrote) };
+  if (wrote.trim() && !result.text.trim() && !params.systemOverride && (await stepAffordable(steps[stepIndex], messageChars(messages)))) {
+    params.onReset?.();
+    const words = await callAfterTools([...messages, { role: 'assistant', content: wrote }, { role: 'user', content: insteadOfACall(wrote) }], false);
+    if (!words) return finish('', result.model || params.model, undefined, { partial: true });
+    result = { ...words, text: stripToolMarkup(words.text || '') };
+    // Pictures or cards are there, but still no words.
+    if (!result.text.trim() && !nothingToShow('')) return finish('', result.model || params.model, undefined, { partial: true });
   }
 
   // Empty-answer recovery. Some free/preview models return HTTP 200 with EMPTY content
@@ -1360,7 +1563,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   if (params.failWhenEmpty && nothingToShow(result.text)) throw emptyAnswer();
 
   if (result.citations) citations.push(...result.citations);
-  return finish(result.text, result.model || params.model, result.reasoning);
+  return finish(await settlePage(result.text, messages), result.model || params.model, result.reasoning);
 };
 
 /**

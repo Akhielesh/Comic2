@@ -19,6 +19,7 @@ import {
 import { FIELD as FIELD_RECIPE, FOCUS_RING, OVERLAY, RADIUS_CONTROL, SCRIM, TONE_TEXT } from './studioDesign';
 import { useTheme, type ThemePreference } from '../../services/theme';
 import { fetchModelCatalog, type CatalogModel } from '../../services/modelCatalog';
+import { canAnswerInChat } from '../../shared/modelCapabilities';
 import {
   getLockedChatModel, setLockedChatModel, getShowChatModelSelector, setShowChatModelSelector
 } from '../../services/appSettings';
@@ -212,7 +213,7 @@ const ModelSettingsSection: React.FC = () => {
     let on = true;
     fetchModelCatalog({ modality: 'text' })
       .then((res) => {
-        if (on) setCatalog(res.models || []);
+        if (on) setCatalog((res.models || []).filter(canAnswerInChat));
       })
       .catch(() => {})
       .finally(() => {

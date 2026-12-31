@@ -25,7 +25,7 @@ import { ProviderLogo, hasProviderLogo } from './providerLogos';
 import { fetchModelCatalog } from '../services/modelCatalog';
 import { isProviderEnabled, setProviderEnabled, SOURCE_GOVERNANCE_CHANGED } from '../services/sourceGovernance';
 import { validateApiKey, KEY_CHECK_UNAVAILABLE_COPY, type KeyValidationStatus } from '../services/keyValidation';
-import { listMcpServers, addMcpServer, removeMcpServer } from '../services/mcpServers';
+import { RECOMMENDED_MCP, addMcpServer, listMcpServers, mcpHasKey, mcpPresetFor, removeMcpServer, type McpPreset } from '../services/mcpServers';
 import type { McpServerConfig } from '../apiTypes';
 import { ModelSelectionPanel } from './ModelSelectionPanel';
 import { PersonalProviderBalance, ProviderActivityPanel, useProviderActivity } from './usage/ProviderActivity';
@@ -97,28 +97,32 @@ const PrimaryBtn: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ c
 
 // ── MCP servers (custom connectors) ──────────────────────────────────────────
 
-// One-tap presets for popular remote MCPs. DeepWiki ships as a built-in composer toggle
-// already (no key); these two prefill the form but need the user's API token.
-const RECOMMENDED_MCP: { name: string; url: string }[] = [
-  { name: 'Hugging Face', url: 'https://huggingface.co/mcp' },
-  { name: 'Context7', url: 'https://mcp.context7.com/mcp' }
-];
-
 const McpServersPanel: React.FC = () => {
   const [servers, setServers] = useState<McpServerConfig[]>(() => listMcpServers());
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [auth, setAuth] = useState('');
+  const [key, setKey] = useState({ value: '', address: '' });
   const refresh = () => setServers(listMcpServers());
+  const preset = mcpPresetFor(url);
+  // A key belongs to the service it was typed for: at another one the field is empty, and back there the key is too. One
+  // pasted before any address goes to the first that is chosen.
+  const auth = !key.address || mcpPresetFor(key.address)?.url === preset?.url ? key.value : '';
 
   const add = () => {
     if (!url.trim()) return;
-    addMcpServer({ name: name.trim() || 'MCP server', url: url.trim(), authorization: auth.trim() || undefined });
-    setName(''); setUrl(''); setAuth('');
+    addMcpServer({ name: name.trim() || 'MCP server', url: url.trim(), authorization: auth.trim() || undefined, authHeader: preset?.authHeader });
+    setName(''); setUrl(''); setKey({ value: '', address: '' });
     refresh();
   };
 
+  const choose = (m: McpPreset) => {
+    setKey((k) => ({ ...k, address: k.address || url.trim() || m.url }));
+    setName(m.name); setUrl(m.url);
+  };
+
   const urlValid = !url.trim() || /^https:\/\//i.test(url.trim());
+  // A service with its own key header takes the bare key: the field then asks for that, not for a header.
+  const ownKey = Boolean(preset?.authHeader);
 
   return (
     <div className={`${PANEL} p-4`}>
@@ -131,21 +135,27 @@ const McpServersPanel: React.FC = () => {
         Stored on this device. <span className="font-medium">DeepWiki is already built in</span> — just toggle it on in the composer.
       </p>
 
-      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <span className={OVERLINE}>Recommended</span>
         {RECOMMENDED_MCP.map((m) => (
           <button
             key={m.url}
             type="button"
-            onClick={() => { setName(m.name); setUrl(m.url); }}
+            onClick={() => choose(m)}
             className={cn(CHIP, CHIP_VARIANT.outline, 'px-2.5 py-1 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]', TRANSITION, DENSITY.coarse, FOCUS_RING)}
-            title={`Prefill ${m.name} — then paste your API token below`}
+            title={`Fill in ${m.name}, then paste your key below`}
           >
             <Plus className="w-3 h-3" /> {m.name}
           </button>
         ))}
         <span className={`text-[10px] ${MUTED}`}>needs an API token</span>
       </div>
+      {RECOMMENDED_MCP.filter((m) => m.note).map((m) => (
+        <p key={m.url} className={cn('mb-3 text-[11px]', MUTED, WRAP_TEXT)}>
+          {m.note}{' '}
+          <a href={m.keyUrl} target="_blank" rel="noreferrer" className={cn('underline underline-offset-2', INK, RADIUS_CONTROL, FOCUS_RING)}>Get a {m.name} key</a>
+        </p>
+      ))}
 
       {servers.length > 0 && (
         <div className="space-y-1.5 mb-3">
@@ -154,7 +164,7 @@ const McpServersPanel: React.FC = () => {
               <Server className={`w-3.5 h-3.5 shrink-0 ${MUTED}`} aria-hidden="true" />
               <span className="min-w-0 flex-1">
                 <span className={`block text-sm font-semibold truncate ${INK}`}>{s.name}</span>
-                <span className={`block text-[10px] ${MUTED} truncate`}>{s.url}{s.headers?.Authorization ? ' · auth' : ''}</span>
+                <span className={`block text-[10px] ${MUTED} truncate`}>{s.url}{mcpHasKey(s) ? ' · auth' : ''}</span>
               </span>
               <IconButton label="Remove" size="sm" onClick={() => { removeMcpServer(s.id); refresh(); }} className={TONE_TEXT.danger}><Trash2 className="w-3.5 h-3.5" /></IconButton>
             </div>
@@ -165,7 +175,13 @@ const McpServersPanel: React.FC = () => {
       <div className="grid sm:grid-cols-2 gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (e.g. My Tools)" className={INPUT} />
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://server.example.com/mcp" aria-invalid={urlValid ? undefined : true} className={`${INPUT} aria-[invalid=true]:border-[var(--ds-danger-mark)]`} />
-        <input value={auth} onChange={(e) => setAuth(e.target.value)} placeholder="Authorization header (optional, e.g. Bearer …)" className={`${INPUT} sm:col-span-2`} />
+        <input
+          type={ownKey ? 'password' : 'text'} autoComplete="off"
+          value={auth} onChange={(e) => setKey({ value: e.target.value, address: url.trim() })}
+          aria-label={ownKey ? `${preset?.name} API key` : 'Authorization header'}
+          placeholder={ownKey ? `Your ${preset?.name} API key` : 'Authorization header (optional, e.g. Bearer …)'}
+          className={`${INPUT} sm:col-span-2`}
+        />
       </div>
       {!urlValid && <p className={cn('mt-1 flex items-center gap-1 text-[11px] font-medium', TONE_TEXT.danger)}><AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />MCP server URL must start with https://</p>}
       <div className="flex justify-end mt-2">

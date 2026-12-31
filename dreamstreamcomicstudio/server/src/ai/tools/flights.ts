@@ -12,6 +12,7 @@
 import type { FlightResultsArtifact, FlightOffer } from '../../../../apiTypes.js';
 import { assertProviderBudget, noteProviderCall } from '../../lib/providerUsage.js';
 import type { ChatTool } from './registry.js';
+import { failedLookup } from './failedLookup.js';
 
 export const amadeusEnabled = (): boolean =>
   Boolean(process.env.AMADEUS_API_KEY && process.env.AMADEUS_API_SECRET);
@@ -20,6 +21,8 @@ const host = (): string =>
   process.env.AMADEUS_PRODUCTION === 'true' ? 'https://api.amadeus.com' : 'https://test.api.amadeus.com';
 
 const TIMEOUT_MS = 12_000;
+
+const NO_FARES = 'Live flight prices could not be looked up right now.';
 
 // --- OAuth2 client-credentials token, cached until shortly before it expires. ---
 let cachedToken: { token: string; expiresAt: number } | null = null;
@@ -163,7 +166,7 @@ export const flightSearchTool: ChatTool = {
       return {
         content: `I can't quote exact ${origin}→${destination} fares for ${departureDate} (no live flight provider configured). A card with a direct Google Flights link for that exact route and date is shown — that's the accurate, current source. Do NOT quote specific prices or airlines from web_search for this; aggregator snippets aren't date-specific and would mislead. Briefly tell the user to tap the card for live ${departureDate} fares.`,
         artifacts: [{ type: 'flight_results', data: artifact }],
-        notice: { level: 'info', message: 'Showing a live Google Flights link — add AMADEUS_API_KEY/SECRET to show fares inline.', fix: 'Create a free app at developers.amadeus.com and set AMADEUS_API_KEY + AMADEUS_API_SECRET.' }
+        notice: { level: 'info', message: 'Fares are not shown here. The link opens them on Google Flights.', fix: 'Create a free app at developers.amadeus.com and set AMADEUS_API_KEY + AMADEUS_API_SECRET.' }
       };
     }
     try {
@@ -191,7 +194,7 @@ export const flightSearchTool: ChatTool = {
         body = await res.json();
         if (!res.ok) {
           const detail = body?.errors?.[0]?.detail || `Amadeus ${res.status}`;
-          return { content: `Couldn't fetch live flights (${detail}). Fall back to web_search for ${origin}→${destination}.`, notice: { level: 'warn', message: `Flight search failed: ${detail}` } };
+          return failedLookup(`Couldn't fetch live flights (${detail}). Fall back to web_search for ${origin}→${destination}.`, NO_FARES);
         }
       } finally {
         clearTimeout(timer);
@@ -224,7 +227,7 @@ export const flightSearchTool: ChatTool = {
       };
     } catch (err) {
       const message = (err as Error)?.message || 'flight search failed';
-      return { content: `Couldn't fetch live flights (${message}). Fall back to web_search for ${origin}→${destination}.`, notice: { level: 'warn', message: `Flight search failed: ${message}` } };
+      return failedLookup(`Couldn't fetch live flights (${message}). Fall back to web_search for ${origin}→${destination}.`, NO_FARES);
     }
   }
 };

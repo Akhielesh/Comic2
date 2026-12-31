@@ -7,6 +7,7 @@
 // See docs/decisions/0003-multi-key-api-configuration-and-usage-limits.md
 
 import type { ProviderId } from '../shared/providers';
+import { canAnswerInChat } from '../shared/modelCapabilities';
 
 export type ModelMode = 'default' | 'free' | 'specific';
 export type ModelSlot = 'image' | 'text';
@@ -54,12 +55,19 @@ const DEFAULTS: ModelSelection = {
   lockedSource: null
 };
 
+/**
+ * A text default saved on a model no chat can use (a batch variant) counts as none. The default goes out with every
+ * message on Auto, so it would fail them all, "Retry with Auto" included.
+ */
+const withoutUnusableText = (sel: ModelSelection): ModelSelection =>
+  sel.textModel && !canAnswerInChat({ id: sel.textModel }) ? { ...sel, textModel: null, textSource: null } : sel;
+
 const read = (): ModelSelection => {
   if (typeof window === 'undefined') return { ...DEFAULTS };
   try {
     const raw = window.localStorage.getItem(STORAGE);
     if (!raw) return { ...DEFAULTS };
-    return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<ModelSelection>) };
+    return withoutUnusableText({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<ModelSelection>) });
   } catch {
     return { ...DEFAULTS };
   }

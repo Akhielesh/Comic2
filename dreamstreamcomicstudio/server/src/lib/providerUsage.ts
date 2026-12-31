@@ -35,7 +35,7 @@ const HOST_TO_PROVIDER: [RegExp, string][] = [
   [/(^|\.)open-meteo\.com$/, 'open-meteo'],
   [/(^|\.)nominatim\.openstreetmap\.org$/, 'nominatim'],
   [/(^|\.)coingecko\.com$/, 'coingecko'],
-  [/(^|\.)frankfurter\.app$/, 'frankfurter'],
+  [/(^|\.)frankfurter\.(app|dev)$/, 'frankfurter'], // .dev since the move; one budget for both addresses
   [/(^|\.)finance\.yahoo\.com$|(^|\.)fc\.yahoo\.com$/, 'yahoo'],
   [/(^|\.)stooq\.com$/, 'stooq'],
   [/(^|\.)data\.alpaca\.markets$/, 'alpaca'],

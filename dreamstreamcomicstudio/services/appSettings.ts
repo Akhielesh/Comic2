@@ -1,6 +1,7 @@
 import { ImageProviderId } from "../types";
 import { DEFAULT_IMAGE_PROVIDER, IMAGE_PROVIDER_LOCK, getImageModelById } from "./imageModels";
 import { IMAGE_MODEL, TEXT_MODEL, TEXT_MODELS } from "./modelPolicy";
+import { canAnswerInChat } from "../shared/modelCapabilities";
 
 const IMAGE_PROVIDER_KEY = "dreamstream_image_provider";
 const FLUX_KEY_STORAGE = "dreamstream_flux_key";
@@ -229,10 +230,13 @@ export const setSettingsState = (next: AppSettingsState) => {
   notifySettingsChanged();
 };
 
-/** The model every chat is pinned to, or null when chats choose their own. */
+/**
+ * The model every chat is pinned to, or null when chats choose their own. A lock saved on a model no chat can use (a
+ * batch variant) counts as none: it would fail every message, those sent again with Auto too.
+ */
 export const getLockedChatModel = (): LockedChatModel | null => {
   const m = getSettingsState().lockedChatModel;
-  return m && m.id && m.source ? m : null;
+  return m && m.id && m.source && canAnswerInChat(m) ? m : null;
 };
 
 export const setLockedChatModel = (model: LockedChatModel | null) => {

@@ -62,6 +62,7 @@ export const WIDGET_COPY: Record<string, WidgetCopy> = {
   sql_exercise: { label: 'SQL practice', line: 'Write a query, run it and see the rows.', needs: ['study'] },
   code_exercise: { label: 'Code practice', line: 'Edit the code, run it and see what it prints.', needs: ['study'] },
   resource_bundle: { label: 'Study pack', line: 'A guide, questions and cards to download together.', needs: ['study', 'work'] },
+  made_files: { label: 'Files made for you', line: 'Tables, documents and archives from a script, ready to save.', needs: ['work', 'create'] },
 
   // Travel
   itinerary: { label: 'Trip plan', line: 'Your trip day by day, with a map, costs and the weather.', needs: ['travel'] },
@@ -120,7 +121,8 @@ export const WIDGET_COPY: Record<string, WidgetCopy> = {
 };
 
 /** Shown to nobody but developers: traces of how an answer was made, and cards kept only for old chats. */
-export const DEVELOPER_ONLY: ReadonlySet<string> = new Set(['swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'code_studio']);
+// made_files comes from Python alone: it goes back to everyone when that is no longer paused (tools/registry.ts).
+export const DEVELOPER_ONLY: ReadonlySet<string> = new Set(['made_files', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'code_studio']);
 
 /** Where a demo with no entry above goes, by its gallery category. */
 export const NEED_OF_CATEGORY: Record<string, Need> = {

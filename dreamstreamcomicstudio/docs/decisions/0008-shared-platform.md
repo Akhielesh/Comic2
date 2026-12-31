@@ -421,6 +421,8 @@ full rules are in [contract.md](../platform/contract.md).
 - **A1 landed.** `duplicate-id` is appended to `CHECK_ERROR_CODES` (additive; the frozen 22 codes keep their order). Repeated
   ids (A1) and repeated marks (A2) raise it; the 11 changed cases in `fixtures/models/invalid.json` are a contract-by-example
   change. The interim `too-many` for these cases is gone.
+- **`DeckText` has `spaceAfter?` and `color?`** (2026-12-30, additive, before the tag; ADR 0011). Slides written in chat need
+  room between points and words that read on a filled slide. Absent means as before. `contract/deck/full.json` shows both.
 - **One definition of claim purposes and preview capabilities.** `ClaimCapability` is narrowed to `CapabilityId` before the
   tag; `gates/ports.ts` re-exports the wire's `USER_CLAIM_PURPOSES` and `PREVIEW_CAPABILITIES` under its old names.
 - **The fake platform runs the wire's real checks.** It verifies every request with `verifyRequest`, answers refusals with

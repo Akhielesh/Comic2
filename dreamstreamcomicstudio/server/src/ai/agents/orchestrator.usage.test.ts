@@ -134,7 +134,7 @@ describe('runDelegation never drops nested spend', () => {
     const res = await runDelegation(params);
     expect(runChatMock).toHaveBeenCalledTimes(3);
     expect(res.trace.agents.map((a) => a.status)).toEqual(['error', 'done']);
-    expect(res.notices?.some((n) => /Helper 1 failed/.test(n.message))).toBe(true);
+    expect(res.notices?.some((n) => /could not finish its part/.test(n.message))).toBe(true);
     expect(res.usage.providerCostUsd).toBeCloseTo(0.35, 9);
     expect(res.usage.totalTokens).toBe(3_500);
   });

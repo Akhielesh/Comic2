@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { blanksIn, nextBlank, STARTERS } from './starters';
 
 describe('starters', () => {
-  it('covers the six needs, each with a part to fill in and a line on what comes back', () => {
-    expect(STARTERS.map((s) => s.label)).toEqual(['Plan a trip', 'Look at my spending', 'Cook tonight', 'Study something', 'Catch up on email', 'Make a comic']);
+  it('covers what people come for, each with a part to fill in and a line on what comes back', () => {
+    expect(STARTERS.map((s) => s.label)).toEqual(['Plan a trip', 'Look at my spending', 'Cook tonight', 'Study something', 'Catch up on email', 'Build a website', 'Make a comic']);
     for (const s of STARTERS) {
       expect(blanksIn(s.template).length).toBeGreaterThan(0);
       expect(s.hint).not.toMatch(/!|\u2014/);
