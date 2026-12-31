@@ -19,7 +19,9 @@ vi.mock('../../services/telemetry', () => ({ captureError: vi.fn(), captureEvent
 vi.mock('./AllowanceBanner', () => ({ AllowanceBanner: () => null }));
 vi.mock('../usage/UsageMeter', () => ({ UsageMeter: () => null }));
 vi.mock('./ChatModelPicker', () => ({ ChatModelPicker: () => null }));
-vi.mock('./ChatConversation', () => ({ ChatConversation: () => <p>the chat</p> }));
+vi.mock('./ChatConversation', () => ({
+  ChatConversation: (p: { onToggleSidebar: () => void }) => <><p>the chat</p><button onClick={p.onToggleSidebar}>show chats</button></>
+}));
 vi.mock('./ChatSettingsModal', () => ({
   ChatSettingsModal: (p: { initialTab?: string; accountsWanted?: readonly string[]; onClose: () => void }) => (
     <div role="dialog" aria-label="Settings">
@@ -86,4 +88,20 @@ it('opens on Connectors with the account ticked and closes only once that accoun
   expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
   act(() => { openChatSettings({ tab: 'connectors' }); });
   expect(await screen.findByText('connectors:')).toBeTruthy();
+});
+
+it('opened from the list of chats on a phone, Settings takes its place instead of standing behind it', async () => {
+  render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+  await screen.findByText('the chat', undefined, { timeout: 15_000 });
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const list = () => screen.queryByRole('button', { name: 'More' });
+  for (const way of [() => press('More'), () => fireEvent.click(screen.getByTitle('Account, theme & exit'))]) {
+    press('show chats');
+    expect(list()).toBeTruthy();
+    way();
+    press('Settings');
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    expect(list()).toBeNull();
+    press('close settings');
+  }
 });

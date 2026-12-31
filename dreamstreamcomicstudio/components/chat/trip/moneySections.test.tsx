@@ -45,6 +45,15 @@ describe('prices by month', () => {
     expect(fareLinks(sampleTripBoard(), 'flight', MAY)).toHaveLength(1);
   });
 
+  it('opens the rooms and what is missing about them on the same nights, also after a landing before dawn', () => {
+    const board = sampleTripBoard();
+    const room = (provider: string) => [{ label: 'Rooms', provider, template: 'https://rooms.example/?in={depart}&out={return}' }];
+    board.stays = [{ ...board.stays[0], placeKey: 'lisbon', links: room('One') }];
+    board.gaps = [{ key: 'g', section: 'stays', placeKey: 'lisbon', text: 'No page gave a room price that can be trusted.', links: room('Two') }];
+    const when = { start: '2027-06-28', nights: 6, lands: 1, early: true as const };
+    expect(fareLinks(board, 'stay', when).map((l) => l.href)).toEqual(['https://rooms.example/?in=2027-06-28&out=2027-07-02', 'https://rooms.example/?in=2027-06-28&out=2027-07-02']);
+  });
+
   it('never hands out a link that is not https', () => {
     const board = sampleTripBoard();
     board.legs[0].options[0].links = [{ label: 'Fares', provider: 'Bad', template: 'javascript:alert(1)//{depart}' }];

@@ -40,6 +40,7 @@ export const STORES = {
     'ds.library.autosave.v1.*',
     'ds.library.autosaved.v1.*',
     'ds.library.reads.v1.originals.*',
+    'ds.library.empty.v1.*',
     'ds.notifyAsk.*',
     'ds.comic-voice.v1:*',
     'ds:nudge:dob:*',

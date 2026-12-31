@@ -156,7 +156,7 @@ describe('at a glance', () => {
     const showAll = vi.fn();
     render(show(<TripBoardCard data={trip()} preview />, { inAnswer: true, edged: false, showAll }, 'compact'));
     expect(words()).toContain('2 people, 6 nights');
-    expect(words()).toContain('from $890 per person, reported');
+    expect(words()).toContain('from $890 per person, live price');
     expect(words()).toMatch(/So far\$2,482 to \$3,080 for everyone/);
     expect(within(document.body).getByRole('link', { name: /See fares for/ })).toHaveAttribute('href', expect.stringContaining('2027-06-28'));
     fireEvent.click(screen.getByRole('button', { name: 'A day later' }));

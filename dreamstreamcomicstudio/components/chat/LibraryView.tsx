@@ -33,6 +33,7 @@ import { FileDrop } from './files/FileDrop';
 import { keptWords } from './library/addFiles';
 import { ItemCover } from './library/ItemCover';
 import { BehindNote, ItemMenu, Shelf, Unreached } from './library/Shelf';
+import { neverReached } from './library/shelfModel';
 import { useShelf } from './library/useShelf';
 import { buildWall, countWall, filterWall, isFileEntry, isShelfEntry, previewOf, SOURCE_WORDS, textPreview, type FileEntry, type WallEntry, type WallSource, type WallTab } from './libraryWall';
 import { CANVAS_BG, CLIP_TEXT, HAIRLINE, HEADING, HUE_SOFT_BG, HUE_TEXT, MUTED, RADIUS_CONTROL, RADIUS_PANEL, TEXT_XL } from './studioDesign';
@@ -372,7 +373,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ sessions, comics, onOp
 
   const onShelfTab = tab === 'book' || tab === 'document';
   const { behind } = shelf.state;
-  const unreached = behind && !shelf.state.docs.length;
+  const unreached = neverReached(shelf.state);
   // Nobody knows yet what the account holds: no number is said for it.
   const uncounted = unreached || !shelf.state.ready;
   const words = EMPTY[tab === 'book' || tab === 'document' ? 'all' : tab];
@@ -429,7 +430,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ sessions, comics, onOp
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6">
         {note ? <p role="status" className={cn('m-0 mb-3 text-[13px] leading-5', MUTED)}>{note}</p> : null}
         {!onShelfTab && shelf.note ? <p role="status" className={cn('m-0 mb-3 whitespace-pre-line text-[13px] leading-5', MUTED)}>{shelf.note}</p> : null}
-        {tab === 'all' && behind && entries.length ? <BehindNote /> : null}
+        {tab === 'all' && behind && (entries.length || !unreached) ? <BehindNote nothing={!wall.length} /> : null}
         {onShelfTab ? (
           <Shelf key={tab} shelf={shelf} which={tab} query={query} layout={layout} onClearQuery={() => setQuery('')} />
         ) : entries.length === 0 ? (

@@ -195,6 +195,60 @@ describe('two tabs of one device', () => {
   });
 });
 
+describe('two pages open on one chat, each saving more than once', () => {
+  /** A second tab, with the code and the memory of its own page, over the same store and account. */
+  const openTab = async () => {
+    vi.resetModules();
+    const tab = await import('./chatStorage');
+    (await import('./localOwner')).setLocalOwner(A);
+    tab.setChatSessionUser(A);
+    return tab;
+  };
+  const questions = (s: ChatSession | undefined) => s?.turns.filter((t) => t.role === 'user').map((t) => t.content);
+  const all = ['Question 1', 'Question 2', 'Question 3'];
+
+  it('a tab that read the chat after the first save of the other one adds to what the later saves brought', async () => {
+    const tab = await openTab();
+    const [seen] = await tab.listChatSessions();
+    await saveChatSession({ ...mine, turns: [...asked(1), ...asked(2)], updatedAt: T0 + 5_000 });
+    await flush();
+    await tab.saveChatSession({ ...seen, turns: [...asked(1), ...asked(3)], updatedAt: T0 + 9_000 });
+    await flush();
+    expect(questions(await getChatSession(mine.id))).toEqual(all);
+    expect(questions(inCloud(mine.id))).toEqual(all);
+    // Its own next save is one of a page that has them all, or is joined again: nothing goes either way.
+    await tab.saveChatSessionHere({ ...seen, turns: [...asked(1), ...asked(3)], updatedAt: T0 + 9_500 });
+    expect(questions(await getChatSession(mine.id))).toEqual(all);
+  });
+
+  it('and hears of them when it asks, though the same page wrote both', async () => {
+    const tab = await openTab();
+    const [seen] = await tab.listChatSessions();
+    await saveChatSession({ ...mine, turns: [...asked(1), ...asked(2)], updatedAt: T0 + 5_000 });
+    await flush();
+    const heard: ChatSession[] = [];
+    const off = tab.onChatRowChanged((c) => heard.push(c.session));
+    await tab.refreshChatSession(mine.id);
+    off();
+    expect(questions(heard[0])).toEqual(all.slice(0, 2));
+    // How a page tells a copy it holds already from one it does not (AIChatPlatform takeRow).
+    expect(heard[0].rev).not.toBe(seen.rev);
+  });
+
+  it('deleted in the tab with the older copy, Undo brings back all of it', async () => {
+    const tab = await openTab();
+    const [seen] = await tab.listChatSessions();
+    await saveChatSession({ ...mine, turns: [...asked(1), ...asked(2)], updatedAt: T0 + 5_000 });
+    await flush();
+    const taken = tab.deleteChatSession(mine.id);
+    await flush();
+    await tab.restoreChatSession(seen, taken);
+    await flush();
+    expect(questions(await getChatSession(mine.id))).toEqual(all.slice(0, 2));
+    expect(questions(inCloud(mine.id))).toEqual(all.slice(0, 2));
+  });
+});
+
 describe('a chat deleted on one device', () => {
   let other: ChatSession;
   beforeEach(async () => {
@@ -261,7 +315,7 @@ describe('a chat deleted on one device', () => {
     expect(inCloud(other.id)).toBeUndefined();
     expect((await again.listChatSessions()).map((s) => s.title)).toEqual(['Tides']);
     // Said once: nothing is left over.
-    expect(Object.values(JSON.parse(localStorage.getItem(`dreamstream_chat_sync_base:${A}`)!))).not.toContain(-1);
+    expect(Object.values(readSyncBase(A)).filter((at) => at < 0)).toEqual([]);
   });
 });
 

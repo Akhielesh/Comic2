@@ -40,7 +40,11 @@ export const BudgetSection: React.FC<TripSectionProps> = ({ board, view, focused
   const wide = size.width >= WIDE;
   const { budget, when } = view;
   if (!budget) {
-    const note = quietNote({ board }, 'money', 'There are not enough prices yet to add up a budget.');
+    // The note of that work is about exchange rates. It is the answer here only when they could not be read.
+    const failed = board.status.find((s) => s.key === 'money')?.state === 'none';
+    const none = 'There are not enough prices yet to add up a budget.';
+    const said = quietNote({ board }, 'money', none);
+    const note = said && (failed ? said : none);
     return note ? <Section name="budget" title="Budget" said={note} /> : null;
   }
   const { currency, lines, low, high, missing, limit } = budget;
@@ -77,7 +81,7 @@ export const BudgetSection: React.FC<TripSectionProps> = ({ board, view, focused
                 {line.pick ? <span data-budget-pick="" className={cn(QUIET, WRAP_TEXT, 'block')}><span className="font-medium text-[var(--ds-ink)]">{pickedWords(line.pick)[0]}</span> {pickedWords(line.pick)[1]}</span> : null}
                 {line.pick && !line.pick.kept && !line.pick.part && !line.pick.added ? null : <span className={cn(QUIET, 'block')}>{scaled(line)}</span>}
               </span>
-              <Amount low={line.low} high={line.high} money={money} />
+              {line.uncounted ? <span role="cell" className={cn(QUIET, 'text-right')}>Not counted</span> : <Amount low={line.low} high={line.high} money={money} />}
             </div>
           );
         })}

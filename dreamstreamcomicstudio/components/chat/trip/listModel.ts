@@ -1,10 +1,11 @@
 // What the lists of the Trip Board work out before they draw: which days belong to which stop, the dates a link opens
 // on, how far ahead to book, how ways of travelling compare, and the order of a list. All pure, all from the board.
 import type { DietMatch, TripBasis, TripBoardData, TripBrief, TripFood, TripGap, TripLead, TripLeg, TripLink, TripMode, TripNote, TripOption, TripPlace, TripPoint, TripPrice, TripRate, TripRating, TripSectionKey, TripSight, TripStay, TripWhen } from '../../../shared/trip/types';
-import { addDays, clampWhen, convert, dayOnTrip, daysBetween, endOf, fareFits, fillLink, legWhen, nightless, plannedDays, stopWhen, tripKind, type TripView } from '../../../shared/trip/when';
+import { addDays, bedWhen, clampWhen, convert, dayOnTrip, daysBetween, endOf, fareFits, fillLink, legWhen, nightless, plannedDays, stopWhen, tripKind, type TripView } from '../../../shared/trip/when';
+import { legBefore, missingOut, sameFlight, soldWith, wayTaken } from '../../../shared/trip/way';
 import { openInMapsUrl } from '../../../services/basemap';
 import { distanceKm, isPlace } from '../map/geo';
-import { formatMinutes, formatMoney, formatMonth, formatSpan, inWords, isQuoted } from './format';
+import { formatDay, formatLocal, formatMinutes, formatMoney, formatMonth, formatRange, formatSpan, inWords, isQuoted } from './format';
 import { nightsWords } from './railModel';
 
 export { matchWords } from './dietTags';
@@ -19,9 +20,9 @@ export { legWhen, stopWhen };
 /** The days somebody is in a town. Null when the trip is too short for it: a town they do not go to has no days. */
 export const daysAt = (brief: Pick<TripBrief, 'stops'>, placeKey: string, trip: TripWhen): TripWhen | null => (nightless(brief, placeKey, trip) === 'short' ? null : stopWhen(brief, placeKey, trip));
 
-/** "2 nights, Jun 29 to Jul 1", or that the trip has no night for it. */
+/** "2 nights, Jun 29 to Jul 1", or that the trip has no night for it. Nights are the ones in a bed: who lands before dawn has the one before as well. */
 export const nightsAt = (brief: Pick<TripBrief, 'stops'>, placeKey: string, trip: TripWhen): string => {
-  const own = daysAt(brief, placeKey, trip);
+  const own = daysAt(brief, placeKey, bedWhen(trip));
   return own ? `${nightsWords(own.nights)}, ${formatSpan(own.start, endOf(own))}` : 'no night on this trip';
 };
 
@@ -191,7 +192,9 @@ const BY_NIGHTS: ReadonlySet<TripSectionKey> = new Set(['stays', 'food', 'sights
 export const gapLinks = (brief: TripBrief, gap: Pick<EndGap, 'section' | 'text' | 'links' | 'placeKey' | 'each'>, when: TripWhen): DatedLink[] => {
   if (gap.each) return once(gap.each.flatMap(({ name, gap: own }) => gapLinks(brief, own, when).slice(0, 1).map((l) => ({ ...l, words: `${name}: ${/^[A-Z][a-z]/.test(l.words) ? l.words[0].toLowerCase() + l.words.slice(1) : l.words}` }))));
   const visits = gap.placeKey ? visitsOf(brief, gap.placeKey) : [];
-  const nights = visits.length ? visits.map((v) => daysAt(brief, v.key, when)) : gapVisits(brief, gap.text, when);
+  // A room is asked for from the night they need it, as in the list of rooms.
+  const at = gap.section === 'stays' ? bedWhen(when) : when;
+  const nights = visits.length ? visits.map((v) => daysAt(brief, v.key, at)) : gapVisits(brief, gap.text, at);
   return once((BY_NIGHTS.has(gap.section) ? nights : [when]).flatMap((w) => datedLinks(gap.links, w, brief, when)));
 };
 
@@ -282,6 +285,27 @@ export const legLinks = (option: Pick<TripOption, 'links'>, leg: TripLeg, when: 
   if (skippedOn(leg, when, brief)) return datedLinks(option.links, null, brief, when);
   const day = legWhen(brief, leg, when);
   return once(option.links.map((l) => datedLink(l, RETURNS.test(l.template) ? when : day, brief, when)));
+};
+
+/** Said over a way home whose every fare is half of a ticket they do not fly out on, with the links to a fare for that way alone. */
+export const ONLY_HALVES = 'Every way home left here is half of a return ticket you do not fly out on, so it cannot be bought alone. Look for a one-way fare.';
+/** Where a one-way fare for this journey is looked for, on its own day. */
+export const oneWayLinks = (leg: TripLeg, when: TripWhen, brief: TripBrief): DatedLink[] =>
+  once(leg.options.flatMap((o) => legLinks({ links: o.links.filter((l) => !(DEPARTS.test(l.template) && RETURNS.test(l.template))) }, leg, when, brief))).slice(0, 2);
+
+/**
+ * They are not there yet when the way on leaves, by the tickets of these very days. Null when all is well, when a ticket is
+ * for other days (then its clock is only the usual hour), and when the plan said the same about these two.
+ */
+export const tooSoon = (leg: TripLeg, board: Pick<TripBoardData, 'brief' | 'legs' | 'days' | 'gaps'>, when: TripWhen, { picked, hidden }: { picked: ReadonlySet<string>; hidden: ReadonlySet<string> }): string | null => {
+  const before = legBefore(board, leg);
+  const [way, there] = [wayTaken(board, leg, picked, hidden), before ? wayTaken(board, before, picked, hidden) : null];
+  if (!before || !way?.departs || !there?.departs || !there.arrives || there.arrives <= way.departs) return null;
+  const isFor = (departs: string, l: TripLeg): boolean => departs.slice(0, 10) === legWhen(board.brief, l, when).start;
+  if (!isFor(way.departs, leg) || !isFor(there.departs, before)) return null;
+  if (board.gaps.some((g) => g.key.startsWith('gap-night-before-way') && g.placeKey === leg.from && g.text.includes(way.name))) return null;
+  const at = (local: string): string => `${formatLocal(local)} on ${formatDay(local.slice(0, 10), 'weekday')}`;
+  return `${way.name} leaves ${leg.fromName} at ${at(way.departs)}, and with ${there.name} you get there at ${at(there.arrives)}. Take a later one, or an earlier way there.`;
 };
 
 // ------------------------------------------------------------ lead time ------
@@ -439,6 +463,30 @@ const NO_CHANGES: ReadonlySet<TripMode> = new Set(['taxi', 'rideshare', 'car', '
 /** Sold with the way out: its price is inside that one. A board saved before the option said so has it in its words. */
 export const soldWithOut = (o: Pick<TripOption, 'withOut' | 'price' | 'pros'>): boolean => !!o.withOut || (!o.price && o.pros.some((p) => /^On one ticket with\b/.test(p.text)));
 
+/** What each way is called where its name has to do alone, on a button. An airline that is here twice also says when it leaves, and the same flight on two tickets what it costs. */
+export const wayNames = (options: readonly TripOption[]): Map<string, string> => {
+  const tell = (name: (o: TripOption) => string, more: (o: TripOption) => string | null) => (o: TripOption): string => {
+    const said = more(o);
+    return said && options.filter((x) => name(x) === name(o)).length > 1 ? `${name(o)}, ${said}` : name(o);
+  };
+  const timed = tell((o) => o.name, (o) => (o.departs ? formatLocal(o.departs) : null));
+  const priced = tell(timed, (o) => (o.price ? formatRange(o.price) : null));
+  const flown = tell(priced, (o) => o.flights?.join(' and ') || null);
+  return new Map(options.map((o) => [o.key, flown(o)]));
+};
+
+/** What stands in place of a price for a way home that is half of a return ticket: whose price it is in, or that they do not fly out on that ticket. */
+export const homeHalfWords = (option: TripOption, board: Pick<TripBoardData, 'brief' | 'legs' | 'days'>, { picked, hidden }: { picked: ReadonlySet<string>; hidden: ReadonlySet<string> }, alone: boolean): string => {
+  const outs = soldWith(option, board);
+  const names = [...new Set(outs.map((o) => o.name))].join(' or ');
+  if (outs.length && outs.every((o) => hidden.has(o.key))) return `Sold only with ${names} out, which you put away`;
+  if (picked.has(option.key) && missingOut(option, board, picked, hidden).length) return `Sold only with ${names} out, and that is not your way there`;
+  const [out] = outs;
+  // One flight out sold with two ways home stands there twice: its price says which of the two this is.
+  const twice = !!out?.price && board.legs.some((l) => l.options.includes(out) && l.options.some((o) => o !== out && sameFlight(o, out)));
+  return outs.length === 1 && !alone ? `In the price of ${out.name} out${twice ? `, ${formatRange(out.price!)}` : ''}` : 'In the price of the way out';
+};
+
 /**
  * The journeys in the order they are made: the way out, the rides in the town they arrive in, the way to the next town
  * and the rides there, and the way home last.
@@ -451,6 +499,8 @@ export const legsInOrder = (legs: readonly TripLeg[], brief: Pick<TripBrief, 'st
     if (l.to === origin?.key) return stops.length;
     // The way to the airport at home, before the way out.
     if (l.from === origin?.key && at(l.to) < 0) return -1;
+    // Out of the last town to one they were in before: the flight home leaves from there, so it comes right before it.
+    if (at(l.from) === stops.length - 1 && at(l.to) >= 0) return stops.length - 0.1;
     // Into a town from its airport, after the flight there.
     if (l.kind === 'local' && at(l.to) >= 0) return at(l.to) + 0.2;
     // Out of a town to somewhere that is not a stop: its airport, a day out.
@@ -555,7 +605,7 @@ export const legView = (leg: TripLeg, board: Pick<TripBoardData, 'brief' | 'rate
     if (price) {
       const own = tripKind(price.covers);
       if (price.per === 'day' || price.per === 'night' || price.per === 'meal') offScale = 'priced by the day, so not on the scale';
-      else if (own && kinds.length > 1 && own !== kind) offScale = `${own === 'round' ? 'a round trip' : 'one way'}, so not on the scale`;
+      else if (own && kinds.length > 1 && own !== kind) offScale = `so not on the scale of the ${kind === 'round' ? 'round trips' : 'one-way prices'}`;
       else {
         const low = convert(price.low * times(price), price.currency, currency, rates);
         const high = convert((price.high ?? price.low) * times(price), price.currency, currency, rates);
@@ -577,7 +627,9 @@ export const legView = (leg: TripLeg, board: Pick<TripBoardData, 'brief' | 'rate
     if (known.length < 2) return null;
     const min = Math.min(...known.map((r) => pick(r)!));
     const at = known.filter((r) => pick(r) === min);
-    return at.length === 1 ? at[0] : null;
+    // One flight out that is sold with two ways home stands here twice, and does not tie with itself: the cheaper ticket is named.
+    const [first] = at;
+    return at.length === 1 ? first : first && at.every((r) => sameFlight(r.option, first.option)) ? at.reduce((a, b) => ((b.cost?.low ?? Infinity) < (a.cost?.low ?? Infinity) ? b : a)) : null;
   };
   const fastest = least((r) => r.minutes);
   const cheapest = least((r) => r.cost?.low ?? null);

@@ -56,7 +56,11 @@ export const TemperatureLane = memo<{ weeks: readonly RailWeek[]; frame: LaneFra
     const xs = weeks.map((w) => (w.at / frame.days) * frame.width);
     const of = (pick: 'highC' | 'lowC') => ribbon(xs, weeks.map((w) => y(w.climate[pick].low)), weeks.map((w) => y(w.climate[pick].mid)), weeks.map((w) => y(w.climate[pick].high)));
     const at = (v: number) => 4 + (height - 8) * (1 - (v - min) / (max - min || 1));
-    return { day: of('highC'), night: of('lowC'), ticks: niceTicks(min, max, height > 80 ? 4 : 2).map((v) => ({ v, y: at(v) })).filter((t) => t.y > 6 && t.y < height - 4) };
+    const ticksAt = (many: number) => niceTicks(min, max, many).map((v) => ({ v, y: at(v) })).filter((t) => t.y > 6 && t.y < height - 4);
+    // One figure is no scale: a step finer until two of them have room on the lane.
+    let many = height > 80 ? 4 : 2;
+    while (many < 8 && ticksAt(many).length < 2) many += 1;
+    return { day: of('highC'), night: of('lowC'), ticks: ticksAt(many) };
   }, [weeks, frame, height, unit]);
   return (
     <Paper frame={frame} height={height}>

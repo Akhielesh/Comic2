@@ -112,7 +112,7 @@ import { EditorCoachTipContext } from './guide/editorTip';
 import { useVoice } from './voice/useVoice';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
-import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
+import { BOARD_PANEL_ID, revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
 import { storyboardOffered } from './confidence/storyboardModel';
 import { tableReadAvailable } from './tableRead/tableReadModel';
 import { partInTab, partLabelOf, partTab, type BoardPart } from './panel/partsModel';
@@ -427,7 +427,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         <span className="inline-flex max-w-full items-center gap-1">
           <span className="truncate">{qualityText}</span>
           <Lock className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="sr-only">, locked for this comic</span>
+          <span className="sr-only">, used for every picture in this comic</span>
         </span>
       ) : (
         qualityText
@@ -584,7 +584,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
               onClick={() => toggle('quality')}
               aria-haspopup="dialog"
               aria-expanded={open === 'quality'}
-              aria-label={`Quality: ${qualityText}${lock ? ', locked for this comic' : ''}`}
+              aria-label={`Quality: ${qualityText}${lock ? ', used for every picture in this comic' : ''}`}
               className={headerBtn}
               title="Quality"
               data-action="quality"
@@ -1086,7 +1086,7 @@ interface LookRequest {
 const opensOverTheStudio = (action: Extract<ClientAction, { type: 'open_reader' }>, doc: ComicDoc | null, caps: StudioCaps, phone: boolean): boolean => {
   if (action.tableRead) return phone && tableReadAvailable(doc, caps);
   if (action.storyboard) return storyboardOffered(doc);
-  return !!(action.immersive || action.guided || action.readAloud || action.premiere || action.premiereAgain);
+  return !!(action.immersive || action.guided || action.readAloud || action.premiere || action.premiereAgain || action.pageId);
 };
 
 /** A comic that knows nothing yet: no story, no cast, no look, no pages, and no book being brought in. */
@@ -1359,6 +1359,33 @@ export const ComicStudioShell: React.FC<
     () => ({ ...studio, runClientAction: (action: ClientAction) => (action?.type === 'show_book' ? revealInChat('approval') : runClientAction(action)) }),
     [studio, runClientAction, revealInChat]
   );
+  // What the cards in the ask sheet can do: the studio's own, and where a link leads to the board behind it (the reader,
+  // a page, a tab) the sheet stands down first. The focus goes to the board, never to the empty page, and the reader or
+  // the page editor takes it from there. What a card opens itself (a panel's fixes, the versions, the whole review)
+  // stays over the sheet.
+  const askStudio = useMemo<ComicStudioController>(() => {
+    const standDown = () => {
+      flushSync(() => setAskOpen(false));
+      document.getElementById(BOARD_PANEL_ID)?.focus({ preventScroll: true });
+    };
+    const go = (action: ClientAction) => {
+      if (action?.type === 'open_reader' || action?.type === 'open_page' || action?.type === 'open_tab') standDown();
+      runClientAction(action);
+    };
+    return {
+      ...studio,
+      setTab: (tab: BoardTab) => {
+        standDown();
+        setTab(tab);
+      },
+      openPage: (pageId: string | null) => {
+        if (pageId) standDown();
+        openPage(pageId);
+      },
+      runClientAction: go,
+      runNextStep: async (step: NextStep) => (step?.client && !step.action ? go(step.client) : studio.runNextStep(step))
+    };
+  }, [studio, setTab, openPage, runClientAction]);
   // A page image that fails (an expired signed URL) asks for fresh URLs — at most once per
   // READER_REFRESH_MS. A genuinely broken image must never become an error → refresh → reload →
   // error loop that hammers /api and keeps the sleeping backend awake.
@@ -1788,7 +1815,7 @@ export const ComicStudioShell: React.FC<
 
       {phone && (
         <DirectorSheet
-          studio={studio}
+          studio={askStudio}
           open={askOpen}
           onClose={() => setAskOpen(false)}
           detent={askDetent}

@@ -3,7 +3,7 @@ import { readAttachmentBatch } from '../../services/attachmentBatch';
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, BookText, FileText, LayoutGrid, Loader2, Mic, Paperclip, Plus, Server, Square, Undo2, Volume2, Wand2, X, type LucideIcon } from 'lucide-react';
 import type { ChatReasoningLevel } from '../../apiTypes';
-import type { ChatAttachment } from '../../services/chatStorage';
+import { wasDeletedThisSession, type ChatAttachment } from '../../services/chatStorage';
 import { DraftReference } from './library/ReferenceChip';
 import { draftFile, forgetDraftFile, startReading, stillReading, withReadings } from '../../services/chatFiles/drafts';
 import { bytesOfDataUrl } from '../../services/chatFiles/words';
@@ -262,17 +262,23 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
   const setText = chatDraft.setText;
   const attachments = chatDraft.draft.attachments;
   const setAttachments = chatDraft.setAttachments;
+  // The box closes after its chat was deleted: what waited in it is not written back then. Undo holds it (AIChatPlatform).
+  const chatDeleted = () => Boolean(draftId && wasDeletedThisSession(draftId));
   const waiting = useQueuedMessage({
     busy,
     landed: () => answerLanded?.() ?? true,
     send: (m) => post(m.text, m.files, m.text),
     // Before anything typed since: it was written first.
-    giveBack: (m) => chatDraft.update((d) => ({
+    giveBack: (m) => chatDraft.update((d) => (chatDeleted() ? d : {
       ...d,
       text: d.text.trim() && m.text ? withPrefill(m.text, d.text) : m.text || d.text,
       attachments: withFiles(m.files, d.attachments)
     })),
-    keep: (m) => chatDraft.update(({ waiting: _before, ...d }) => (m ? { ...d, waiting: { text: m.text, attachments: m.files } } : d))
+    keep: (m) => chatDraft.update((d) => {
+      if (chatDeleted()) return d;
+      const { waiting: _before, ...rest } = d;
+      return m ? { ...rest, waiting: { text: m.text, attachments: m.files } } : rest;
+    })
   });
   const [slashIndex, setSlashIndex] = useState(0);
   const [fileNote, setFileNote] = useState('');

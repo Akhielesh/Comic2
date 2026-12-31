@@ -132,6 +132,16 @@ describe('a source that fails leads to the next way', () => {
     expect(two.out.notices?.map((n) => n.tool)).toEqual(['get_stock', 'get_weather']);
   });
 
+  it('a tool that ran twice still says what its other call missed', async () => {
+    const stock = tool('get_stock', async ({ symbol }) => (symbol === 'NVDA'
+      ? { content: 'Nothing came back.', failure: 'provider', notice: { level: 'warn', message: 'get_stock did not answer just now.' } }
+      : { content: 'AAPL is 100.', artifacts: [{ type: 'finance_terminal', data: {} } as unknown as ChatArtifact], notice: { level: 'warn', message: 'No price for TSLA right now. The rest is shown.' } }));
+    fake.script = [asks(['get_stock', { symbol: 'AAPL' }], ['get_stock', { symbol: 'NVDA' }]), { text: 'Apple is at 100.' }];
+    const { out, next } = await turn('Prices of AAPL, TSLA and NVDA?', { tools: [stock] });
+    expect(next[0].reason).toBe('The market data source did not answer just now.');
+    expect(out.notices?.map((n) => n.message)).toEqual(['No price for TSLA right now. The rest is shown.']);
+  });
+
   it('a tool that breaks tells nobody a key, a full address or where files are on the server', async () => {
     const seen: string[] = [];
     const broken = tool('get_stock', async () => {

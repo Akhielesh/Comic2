@@ -1,10 +1,9 @@
 // What the trip adds up to, from prices on the board and nothing else. A line stands only on a figure somebody
 // gave; what nobody gave a figure for is named in `missing`, so the total never looks complete when it is not.
 
-import type { TripBasis, TripBoardData, TripBrief, TripBudget, TripBudgetLine, TripOption, TripPlace, TripPrice, TripWhen } from '../../../../shared/trip/types.js';
-import { entersFree } from '../../../../shared/trip/free.js';
+import type { TripBoardData, TripBrief, TripBudget, TripBudgetLine, TripOption, TripPlace, TripPrice, TripWhen } from '../../../../shared/trip/types.js';
 import { wayTaken } from '../../../../shared/trip/way.js';
-import { carsTaken, convert, daysBetween, flightsFor, roomsFor, roomsTaken, sumIn, type Counted, type Paid } from '../../../../shared/trip/when.js';
+import { convert, daysBetween, flightsFor, HOME_OPEN, onTheirWays, roomsFor, roomsTaken, sumIn, ticketsFor, tripKind, wayFor, type Counted, type Paid } from '../../../../shared/trip/when.js';
 import { landsBefore, legBetween, waysHome } from './days.js';
 
 type Board = Pick<TripBoardData, 'brief' | 'legs' | 'monthPrices' | 'stays' | 'food' | 'sights' | 'rates' | 'days'>;
@@ -14,33 +13,26 @@ const peopleOf = (b: TripBrief): number => b.adults + (b.children ?? 0);
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 const topOf = (p: Range): number => p.high ?? p.low;
 
-/** How many times a price is paid. Null when its unit cannot say (a day of car hire, a meal). */
-const times = (per: TripPrice['per'], brief: TripBrief, nights: number): number | null =>
-  per === 'person' || per === 'ticket' ? peopleOf(brief) : per === 'group' ? 1 : per === 'ride' ? carsTaken(brief) : per === 'night' ? nights : null;
-const timesWords = (per: TripPrice['per'], brief: TripBrief, nights: number): string =>
-  per === 'person' || per === 'ticket' ? count(peopleOf(brief), 'person', 'people') : per === 'night' ? `${count(nights, 'night')}, one room` : per === 'ride' ? (carsTaken(brief) === 1 ? 'one ride' : `${carsTaken(brief)} cars, up to four people in each`) : 'the whole group';
-
-/** The least sure of several: a sum is only as good as its weakest part. */
-const WORST: Record<TripBasis, number> = { live: 0, seen: 0, published: 1, reported: 2, estimate: 3 };
-const weakest = (list: TripBasis[]): TripBasis => list.reduce((a, b) => (WORST[b] > WORST[a] ? b : a));
-
 /** A line in the money its prices were read in, before it is moved to the trip's own. */
 interface RawLine extends Omit<TripBudgetLine, 'low' | 'high'> {
   parts: Paid[];
 }
 
 /** Every line and every hole. Pure: the same board always gives the same budget. */
-export const composeBudget = (board: Board, when: TripWhen, homeCurrency?: string): TripBudget | undefined => {
+export const composeBudget = (board: Board, dates: TripWhen, homeCurrency?: string): TripBudget | undefined => {
   const { brief } = board;
+  // A night on the way to a town is no night in a room there.
+  const { when } = onTheirWays(board, dates);
   const { stops, origin } = brief;
   const nights = when.nights;
   const group = peopleOf(brief);
   const raw: RawLine[] = [];
   const missing: string[] = [];
   const add = (line: Omit<RawLine, 'parts'>, ...parts: RawLine['parts']) => raw.push({ ...line, parts });
+  const counting = (key: string, { label, basis, how, src, scales, parts }: Counted) => add({ key, label, basis, how, src, scales }, ...parts);
   /** A line the slider adds up again in the same way. What it leaves out is named. */
   const counted = (key: string, line: Counted | null, none: string) => {
-    if (line) add({ key, label: line.label, basis: line.basis, how: line.how, src: line.src, scales: line.scales }, ...line.parts);
+    if (line) counting(key, line);
     missing.push(...(line ? line.missing : [none]));
   };
 
@@ -54,56 +46,41 @@ export const composeBudget = (board: Board, when: TripWhen, homeCurrency?: strin
     const out = wayOf(origin, stops[0]).option;
     const ways = waysHome(board).map(({ from, to }) => ({ from, to, option: wayOf(from, to).option }));
     const back = ways[ways.length - 1];
-    const flies = out ? out.mode === 'flight' : !brief.refuse?.includes('flight') && back.option?.mode !== 'flight' && board.monthPrices.some((p) => p.what === 'flight');
+    const flies = out ? out.mode === 'flight' : !brief.refuse?.includes('flight') && back?.option?.mode !== 'flight' && board.monthPrices.some((p) => p.what === 'flight');
     if (flies) counted('flights', flightsFor(board, when), 'Flights: no fare was found');
     else hops.unshift([origin, stops[0], true]);
     // Back to the town the flight home leaves from, then home. The flights are one line for both ways.
     if (ways.length > 1) hops.push([ways[0].from, ways[0].to, false]);
-    if (!flies || (back.option && back.option.mode !== 'flight')) hops.push([back.from, back.to, true]);
+    if (back && (!flies || (back.option && back.option.mode !== 'flight'))) hops.push([back.from, back.to, true]);
   }
   let unpriced = 0;
   hops.forEach(([from, to, main], i) => {
     if (from.key === to.key) return;
     const { option, turned } = wayOf(from, to);
-    const price = option?.price;
-    const n = price && times(price.per, brief, nights);
     // A return ticket already paid for the way back.
-    const paid = main && i > 0 && /\b(?:round|return)\b/i.test(price?.covers ?? '') && raw.some((l) => l.key === 'way-1');
-    if (paid) return;
-    if (!option || !price || !n || price.per === 'night') {
-      if (option?.mode === 'flight') missing.push(`Flight from ${from.name} to ${to.name}: no fare was found`);
-      else unpriced += 1;
-      return;
-    }
-    add(
-      {
-        key: `way-${i + 1}`, label: `${from.name} to ${to.name}`, basis: turned ? 'estimate' : price.basis, scales: 'fixed', src: price.src,
-        how: [option.name, timesWords(price.per, brief, nights), price.covers, turned && 'at the price of the other direction'].filter(Boolean).join(', ')
-      },
-      { low: price.low * n, high: topOf(price) * n, currency: price.currency }
-    );
+    if (main && i > 0 && option?.price && tripKind(option.price.covers) === 'round' && raw.some((l) => l.key === 'way-1')) return;
+    const line = option && wayFor(option, brief, nights, turned);
+    if (line) return counting(`way-${i + 1}`, { ...line, label: `${from.name} to ${to.name}` });
+    // Only halves of return tickets are left: nobody sells one of them alone.
+    if (!option && to.key === origin?.key && board.legs.some((l) => l.kind !== 'local' && l.to === to.key && l.options.some((o) => o.withOut))) missing.push(HOME_OPEN);
+    else if (option?.mode === 'flight') missing.push(`Flight from ${from.name} to ${to.name}: no fare was found`);
+    else unpriced += 1;
   });
   if (unpriced) missing.push(unpriced === 1 ? 'One journey on the ground without a price' : `${unpriced} journeys on the ground without a price`);
 
-  counted('stays', roomsFor(board, when), 'Places to stay: no price was found');
+  const rooms = roomsFor(board, when);
+  const asIfThere = rooms ? null : roomsFor(board, dates);
+  // Every night is on the way. The line stands all the same: one night more and there is a room to pay.
+  if (asIfThere) counting('stays', { ...asIfThere, how: 'no night in a room', parts: [{ low: 0, high: 0, currency: asIfThere.parts[0].currency }] });
+  else counted('stays', rooms, 'Places to stay: no price was found');
   // Across the date line the ticket may land the day before: that night needs a bed, and no line above has it.
   if (origin && raw.some((l) => l.key === 'stays') && landsBefore(wayOf(origin, stops[0]).option)) missing.push(`Rooms in ${stops[0].name} for the night before: you land there the day before you left`);
   if (group > 2 && roomsTaken(brief) === 1 && raw.some((l) => l.key === 'stays')) missing.push('A second room, if you need one');
 
   // Tickets for the sights the day plan really visits.
-  const planned = new Set(board.days.flatMap((d) => d.items.flatMap((i) => (i.kind === 'sight' && i.ref ? [i.ref] : []))));
-  const sights = board.sights.filter((s) => planned.has(s.key) && !entersFree(s));
-  const tickets = sights.flatMap((s) => {
-    const n = s.price && times(s.price.per, brief, nights);
-    return s.price && n && s.price.per !== 'night' ? [{ price: s.price, n }] : [];
-  });
-  if (tickets.length) {
-    add(
-      { key: 'tickets', label: 'Tickets', basis: weakest(tickets.map((t) => t.price.basis)), scales: 'fixed', src: [...new Set(tickets.flatMap((t) => t.price.src))], how: `${count(group, 'person', 'people')}, ${count(tickets.length, 'sight')} in the plan` },
-      ...tickets.map(({ price, n }) => ({ low: price.low * n, high: topOf(price) * n, currency: price.currency }))
-    );
-  }
-  if (sights.length > tickets.length) missing.push(tickets.length ? `Tickets for ${count(sights.length - tickets.length, 'more sight')} without a published price` : 'Tickets: no price was found');
+  const tickets = ticketsFor(board, nights);
+  if (tickets?.parts.length) counting('tickets', tickets);
+  if (tickets?.without) missing.push(tickets.parts.length ? `Tickets for ${count(tickets.without, 'more sight')} without a published price` : 'Tickets: no price was found');
 
   // Food: only when several kitchens on this board gave a price, and then it is an estimate that says so.
   const meals = board.food.flatMap((f) => (f.price && (f.price.per === 'meal' || f.price.per === 'person') ? [f.price] : []));

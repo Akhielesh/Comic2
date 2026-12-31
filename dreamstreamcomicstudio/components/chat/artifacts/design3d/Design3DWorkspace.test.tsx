@@ -325,6 +325,31 @@ describe('over the live stage', () => {
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
   });
 
+  // Measured in Chromium: on a 360 px phone five equal tools leave 52 px for a name, and "Assemble" needs 54.
+  it('names every tool in full: a tool is as wide as its name, and no name is cut', async () => {
+    await open();
+    const tools = within(screen.getByRole('toolbar', { name: 'Tools' })).getAllByRole('button');
+    expect(tools).toHaveLength(5);
+    for (const t of tools) {
+      expect(t).toHaveClass('flex-auto');
+      expect(t).not.toHaveClass('min-w-0');
+      expect(t.querySelector('.truncate, .overflow-hidden')).toBeNull();
+    }
+  });
+
+  // Measured in Chromium: the text of a chat may break anywhere, and in a card of a 320 px phone the names did ("Measur/e").
+  // Whole, the five need 15.6rem; in less room the icons stand alone, each still with its name for a screen reader.
+  it('breaks no name inside a word on the narrowest phone, and says in full what assembling does', async () => {
+    await open();
+    const rail = screen.getByRole('toolbar', { name: 'Tools' });
+    expect(rail).toHaveClass('[overflow-wrap:normal]');
+    for (const t of within(rail).getAllByRole('button')) expect(t.querySelector('span.text-center')).toHaveClass('[@container(max-width:15.6rem)]:sr-only');
+    fireEvent.click(tool('Assemble'));
+    expect(screen.getByText(/^Puts the design together part by part/)).not.toHaveClass('truncate');
+    act(() => stage.props!.onBuild({ share: 0.4, part: 'motor', playing: true }));
+    expect(screen.getByText('Placing Motor')).toHaveClass('truncate');
+  });
+
   it('pulls the design apart and puts it back', async () => {
     await open();
     fireEvent.click(tool('Pull apart'));

@@ -229,13 +229,15 @@ export const phraseJob: TripJob = {
     const gap = (key: string, text: string, link: TripLink, where = place): TripGap => ({ key, section: 'food', placeKey: where.key, text, links: [link] });
     // A rule without a safe word is never left out in silence: a card that looks complete is the dangerous one.
     const left = words ? words.left : [(env.brief.dietNote ?? '').trim()];
-    const beside = left.length
-      ? [gap('phrase-left', `${words ? 'The card for the waiter does not say' : 'There is no card for the waiter, because nobody here can check a translation of'} ${left.map((t) => `"${t.slice(0, 80)}"`).join(' or ')}. Tell the kitchen yourself.`, translate(left.join('. '), `Your words in ${language.name}`))]
-      : [];
-    // Whoever holds out the Japanese card in Seoul believes they were understood.
-    if (words) for (const o of otherLanguages(env.brief)) beside.push(gap(`phrase-${o.lang}`, `There is no card for the waiter in ${o.name}: a board makes only one, in ${language.name}.`, translate(words.text, `Your diet in ${o.name}`, o.lang), o.place));
-    if (!words) return done('No card for the waiter: their own words could not be put on one safely', { gaps: beside });
+    const unsaid = (lead: string): TripGap[] =>
+      left.length ? [gap('phrase-left', `${lead} ${left.map((t) => `"${t.slice(0, 80)}"`).join(' or ')}. Tell the kitchen yourself.`, translate(left.join('. '), `Your words in ${language.name}`))] : [];
+    if (!words) return done('No card for the waiter: their own words could not be put on one safely', { gaps: unsaid('There is no card for the waiter, because nobody here can check a translation of') });
     const card = env.ask ? await waiterCard(env.ask, words, language, place.country ?? place.name).catch(() => null) : null;
+    const beside = [
+      ...unsaid(card ? 'The card for the waiter does not say' : 'No card for the waiter says'),
+      // Whoever holds out the Japanese card in Seoul believes they were understood.
+      ...otherLanguages(env.brief).map((o) => gap(`phrase-${o.lang}`, card ? `There is no card for the waiter in ${o.name}: a board makes only one, in ${language.name}.` : `There is no card for the waiter in ${o.name} either.`, translate(words.text, `Your diet in ${o.name}`, o.lang), o.place))
+    ];
     if (card) return done(`Wrote a card for the waiter in ${language.name}`, { phrase: card, ...(beside.length ? { gaps: beside } : {}) });
     return done(`No card for the waiter: the ${language.name} text could not be checked`, {
       gaps: [gap('phrase', `A card for the waiter in ${language.name} could not be checked, so it was left out.`, translate(words.text, `Your diet in ${language.name}`)), ...beside]

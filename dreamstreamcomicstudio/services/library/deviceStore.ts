@@ -138,6 +138,8 @@ const all = async <K extends StoreName>(name: K, owner: string, everywhere = fal
   if (!(everywhere ? (await database()) !== null : await usesDisk())) return here;
   return [...here, ...(((await run(name, 'readonly', (s) => s.index('owner').getAll(owner))) as Row[K][] | undefined) ?? [])];
 };
+/** An account that keeps nothing leaves no row here, so that it said so is noted by itself, under the account. */
+const EMPTY_KEY = 'ds.library.empty.v1.';
 const onlyHere = (doc: LibraryDoc): boolean => doc.kept === 'device' || doc.id.startsWith(DEVICE_LINK);
 /** Reading a shelf must never break the page: a browser that refuses storage simply has nothing kept. */
 const quiet = async <T>(work: Promise<T>, otherwise: T): Promise<T> => work.catch(() => otherwise);
@@ -194,6 +196,23 @@ export const deviceStore = {
   putChange: (change: ChangeRow): Promise<void> => quiet(put('changes', change), undefined),
   dropChange: (owner: string, id: string): Promise<void> => quiet(drop('changes', owner, id), undefined),
 
+  /** Whether the account held nothing when it last said what it holds. Kept as the shelf is: not for a session that ends with its tab. */
+  noteEmpty(owner: string, empty: boolean): void {
+    try {
+      if (empty && onDisk() && !left.has(owner)) localStorage.setItem(EMPTY_KEY + owner, '1');
+      else localStorage.removeItem(EMPTY_KEY + owner);
+    } catch {
+      /* storage is blocked: after a reload nobody knows it was empty, and the page says so */
+    }
+  },
+  wasEmpty(owner: string): boolean {
+    try {
+      return onDisk() && localStorage.getItem(EMPTY_KEY + owner) !== null;
+    } catch {
+      return false;
+    }
+  },
+
   /** Whose shelf is on screen from now on. */
   nowFor(owner: string, before: string): void {
     left.add(before);
@@ -206,6 +225,7 @@ export const deviceStore = {
    */
   async forgetAccount(owner: string): Promise<void> {
     left.add(owner);
+    deviceStore.noteEmpty(owner, false);
     const keep = new Set((await quiet(all('docs', owner, true), [])).filter((r) => onlyHere(r.doc)).map((r) => r.id));
     for (const name of ['docs', 'files'] as const) {
       for (const row of await quiet(all(name, owner, true), [])) if (!keep.has(row.id)) await quiet(drop(name, owner, row.id), undefined);

@@ -12,6 +12,7 @@ import type { CustomAgentDef } from '../../apiTypes';
 import { getChatMemory, setChatMemory } from '../../services/chatStorage';
 import { importChatMemory } from '../../services/chatApi';
 import { ServerMemoryList } from './ServerMemoryList';
+import { useMakesRoom } from '../reader/readerStore';
 import {
   MEMORY_IMPORT_SOURCES, MAX_IMPORT_FILE_BYTES, prepareMemoryImportContent, memoryImportNothingFoundNotice,
   type MemoryImportSource
@@ -84,6 +85,17 @@ export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
   const safeInitial: Tab = ADMIN_TABS.has(initialTab) && !isAdmin ? 'memory' : initialTab;
   const [tab, setTab] = useState<Tab>(safeInitial);
   const activeLabel = TABS.find(([id]) => id === tab)?.[1] ?? 'Settings';
+  // This window lies over the reader: a file opened from an example in the Gallery is read without Settings before it.
+  const reading = useMakesRoom();
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (reading) close.current();
+  }, [reading]);
+
+  // A phone does not hold every tab at once: the chosen one is brought into view, also when Settings opens on it.
+  const chosenTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => chosenTab.current?.scrollIntoView?.({ inline: 'center', block: 'nearest' }), [tab]);
 
   const closeBtn = (
     <button
@@ -113,6 +125,7 @@ export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
               {visibleTabs.map(([id, label, Icon]) => (
                 <button
                   key={id}
+                  ref={tab === id ? chosenTab : undefined}
                   onClick={() => setTab(id)}
                   className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     tab === id

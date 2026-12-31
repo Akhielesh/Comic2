@@ -100,7 +100,7 @@ describe('L1 — the cost card', () => {
 
   it('the next page is priced like a quote: this comic’s observed median at n ≥ 3 (never under list), with its source', () => {
     const { unmount } = mount(makeLakeComic((d) => d.spend.entries.forEach((e) => (e.usd *= 1.2))));
-    const lockRow = within(card()).getByText('Drawn with Nano Banana 2.1 · locked for this comic').closest('div')!;
+    const lockRow = within(card()).getByText('Drawn with Nano Banana 2.1 · used for every picture in this comic').closest('div')!;
     // 1K pages: observed median $0.0563 (n = 4) beats the $0.0496 list with thinking and references → $0.0563 + QC $0.003, own key, no markup.
     expect(lockRow).toHaveTextContent('≈$0.06/page');
     expect(lockRow).toHaveTextContent('Draft quality · 1K · a page ≈$0.06 (your last 4) · cover ≈$0.05 (from our price list, 2026-12-28) · no markup on your key');
@@ -108,14 +108,14 @@ describe('L1 — the cost card', () => {
     unmount();
     // Below n = 3 the dated list price, × PLATFORM_MARKUP when the platform pays.
     mount(makeLakeComic((d) => { d.spend.entries = d.spend.entries.filter((e) => !(e.res === '1K' && (e.label === 'Page 2' || e.label === 'Page 3'))); }), { byok: false });
-    const listRow = within(card()).getByText('Drawn with Nano Banana 2.1 · locked for this comic').closest('div')!;
+    const listRow = within(card()).getByText('Drawn with Nano Banana 2.1 · used for every picture in this comic').closest('div')!;
     expect(listRow).toHaveTextContent('Draft quality · 1K · a page ≈$0.07 · cover ≈$0.06 · from our price list, 2026-12-28');
     expect(listRow).not.toHaveTextContent('your last');
   });
 
   it('the lock line (§3.6 A) with its lock icon; Change… opens the picker through the client action', () => {
     const { runClientAction } = mount();
-    expect(within(card()).getByText('Drawn with Nano Banana 2.1 · locked for this comic')).toBeInTheDocument();
+    expect(within(card()).getByText('Drawn with Nano Banana 2.1 · used for every picture in this comic')).toBeInTheDocument();
     expect(within(card()).getByRole('img', { name: 'Model locked so every page matches' })).toBeInTheDocument();
     fireEvent.click(within(card()).getByRole('button', { name: 'Change…' }));
     expect(runClientAction).toHaveBeenCalledWith({ type: 'open_model_picker' });

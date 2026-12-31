@@ -38,11 +38,11 @@ export const placeWords = (p: LinkPlace | string): string => {
   return [name, ...region, ...country].join(', ');
 };
 
-/** The day of the trip a stop begins on (0 is the day they leave). Null when an earlier stop has no nights set. */
+/** The day of the trip a stop begins on (0 is the day they leave). Null when an earlier stop does not say how long it is; a town they only pass through says 0. */
 export const dayOfStop = (brief: Pick<TripBrief, 'stops'>, index: number): number | null => {
   let day = 0;
   for (const stop of brief.stops.slice(0, index)) {
-    if (!stop.nights) return null;
+    if (stop.nights === undefined) return null;
     day += stop.nights;
   }
   return day;

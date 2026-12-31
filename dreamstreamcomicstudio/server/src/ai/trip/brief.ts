@@ -86,8 +86,10 @@ const EACH_STOP: Record<TripPace, number> = { easy: 4, steady: 3, full: 2 };
 export const shareNights = (total: number, weights: number[]): number[] => {
   const n = weights.length;
   if (total <= n) return weights.map((_, i) => (i < total ? 1 : 0));
-  const sum = weights.reduce((a, b) => a + Math.max(0, b), 0) || n;
-  const ideal = weights.map((w) => 1 + ((total - n) * (Math.max(0, w) || 0)) / sum);
+  // Stops that all weigh nothing share alike.
+  const own = weights.some((w) => w > 0) ? weights.map((w) => Math.max(0, w) || 0) : weights.map(() => 1);
+  const sum = own.reduce((a, b) => a + b, 0);
+  const ideal = own.map((w) => 1 + ((total - n) * w) / sum);
   const out = ideal.map(Math.floor);
   let left = total - out.reduce((a, b) => a + b, 0);
   for (const i of ideal.map((v, k) => [v - Math.floor(v), k] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, k]) => k)) {

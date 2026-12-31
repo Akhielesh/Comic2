@@ -29,7 +29,7 @@ describe('styleLooksAsk', () => {
     ['generate the 5 best styles for this', 5, false],
     ['draw a set of 5 looks', 5, false]
   ])('%s → %i looks', (text, count, clamped) => {
-    expect(styleLooksAsk(text)).toEqual({ count, clamped });
+    expect(styleLooksAsk(text)).toMatchObject({ count, clamped });
   });
 
   it.each([
@@ -85,12 +85,12 @@ describe('styleLooksAsk', () => {
     ['lets comapre stlyes on the opening page, five diferent sytles', 5, 1],
     ['I would like a reference picture of page 1', 4, 1]
   ])('%s → %i looks of page %i', (text, count, page) => {
-    expect(styleLooksAsk(text)).toEqual({ count, clamped: false, page });
+    expect(styleLooksAsk(text)).toMatchObject({ count, clamped: false, page });
   });
 
   it('counts the looks a message names, and hands them back', () => {
-    expect(styleLooksAsk('page 1 in noir, manga and watercolor')).toEqual({ count: 3, clamped: false, page: 1, named: ['noir', 'manga', 'watercolor'] });
-    expect(styleLooksAsk('Show me page 2 in noir ink and webtoon')).toEqual({ count: 2, clamped: false, page: 2, named: ['noir ink', 'webtoon'] });
+    expect(styleLooksAsk('page 1 in noir, manga and watercolor')).toEqual({ count: 3, clamped: false, counted: true, page: 1, named: ['noir', 'manga', 'watercolor'] });
+    expect(styleLooksAsk('Show me page 2 in noir ink and webtoon')).toEqual({ count: 2, clamped: false, counted: true, page: 2, named: ['noir ink', 'webtoon'] });
     expect(drawnLooksRedirect(styleLooksAsk('page 1 in noir, manga and watercolor')!)).toContain('page 1 and count 3 (and presetIds or directions only for looks they named: noir, manga, watercolor)');
   });
 
@@ -103,12 +103,12 @@ describe('styleLooksAsk', () => {
     ['4 loks please', 4],
     ['first draw a sample image so I can see what it would be like', 3]
   ])('near spellings and sample pictures: %s → %i', (text, count) => {
-    expect(styleLooksAsk(text)).toEqual({ count, clamped: false });
+    expect(styleLooksAsk(text)).toMatchObject({ count, clamped: false });
   });
 
   it('keeps two requests apart: page 2 is drawn, the looks are of no page', () => {
-    expect(styleLooksAsk('draw page 2 and show me 3 looks')).toEqual({ count: 3, clamped: false });
-    expect(styleLooksAsk('change to 3 looks and 8 pages')).toEqual({ count: 3, clamped: false });
+    expect(styleLooksAsk('draw page 2 and show me 3 looks')).toEqual({ count: 3, clamped: false, counted: true });
+    expect(styleLooksAsk('change to 3 looks and 8 pages')).toEqual({ count: 3, clamped: false, counted: true });
   });
 
   it.each([

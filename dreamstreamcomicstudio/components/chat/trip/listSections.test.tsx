@@ -55,8 +55,8 @@ describe('Where to stay', () => {
   });
 
   it('says from which day to book a bed when they land in the middle of the night', () => {
-    const board = make((b) => b.legs[0].options.forEach((o) => { if (o.arrives) o.arrives = `${o.arrives.slice(0, 10)}T01:20`; }));
     const lands = addDays(MAY.start, 1);
+    const board = make((b) => b.legs[0].options.forEach((o) => { if (o.arrives) Object.assign(o, { departs: `${MAY.start}T18:00`, arrives: `${lands}T01:20` }); }));
     render(<StaySection {...props(board)} />);
     expect(screen.getByText(`You land at 1:20 AM on ${formatDay(lands, 'weekday')}. To have a bed when you arrive, book from ${formatDay(MAY.start, 'weekday')}: that night is counted here.`)).toBeInTheDocument();
   });
@@ -258,6 +258,11 @@ describe('Where to eat', () => {
     expect(screen.getByText('Our son has a severe nut allergy.')).toBeInTheDocument();
   });
 
+  it('says only the diet when every kitchen is put away', () => {
+    const { container } = render(<FoodSection {...props(make(), { edits: edits({ hidden: new Set(sampleTripBoard().food.map((f) => f.key)) }) })} />);
+    expect(container.textContent).toMatch(/Vegetarian, no eggs\. Dairy is fine\.(?!\s*\.)/);
+  });
+
   it('says why in plain words, not in the code of the map', () => {
     render(<FoodSection {...props(make())} />);
     expect(item('Sample vegetarian kitchen')).toHaveTextContent('OpenStreetMap lists it as vegetarian only');
@@ -349,6 +354,18 @@ describe('Getting there', () => {
     expect(out().querySelectorAll('[data-stale]').length).toBeGreaterThan(0);
     expect(within(out()).getAllByRole('link', { name: /See fares/ })[0]).toHaveAttribute('href', expect.stringContaining('2027-07-05'));
     expect(screen.getByRole('group', { name: /Porto to Chicago/ })).toHaveTextContent('In the price of the way out');
+  });
+
+  it('says in the price of which ticket a way home is, when one way out is sold with two of them', () => {
+    const b = make((x) => {
+      const [out, home] = [x.legs[0], x.legs[2]];
+      const ticket = (key: string, low: number, src: string) => ({ ...out.options[0], key, name: 'United Airlines', flights: ['UA881'], src: [src], price: { low, currency: 'USD', per: 'person' as const, basis: 'live' as const, covers: 'round trip', when: MAY.start, src: [src] } });
+      out.options = [ticket('out', 1100, 's-fares'), ticket('out-late', 1650, 's-live')];
+      home.options = [['Early', 's-fares'], ['Late', 's-live']].map(([name, src]) => ({ key: name, mode: 'flight' as const, name, withOut: true as const, pros: [], cons: [], links: [], src: [src] }));
+    });
+    render(<LegSection {...props(b)} />);
+    expect(row('Early')).toHaveTextContent('In the price of United Airlines out, $1,100');
+    expect(row('Late')).toHaveTextContent('In the price of United Airlines out, $1,650');
   });
 
   it('says what flights cost in the month over the flight only, not over the ride to the airport', () => {

@@ -285,7 +285,8 @@ describe('one leg, every way', () => {
     });
     const v = legView(between(b), b, view(b));
     expect(one(v, 'hire')).toMatchObject({ cost: null, offScale: 'priced by the day, so not on the scale' });
-    expect(one(v, 'round').offScale).toMatch(/round trip/);
+    // Its own line says that it is a round trip.
+    expect(one(v, 'round').offScale).toBe('so not on the scale of the one-way prices');
     expect(one(v, 'yen').offScale).toBe('in JPY, with no rate to compare it');
   });
 

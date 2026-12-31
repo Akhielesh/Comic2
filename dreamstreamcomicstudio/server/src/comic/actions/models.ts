@@ -61,11 +61,11 @@ const round4 = (n: number) => Math.round(n * 10000) / 10000;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const finished = (outcome: StartedAction['outcome']): StartedAction => ({ outcome, done: Promise.resolve() });
 
-/** "3 pages and the cover" / "the cover" / "2 character sheets" — what is drawn, parts at zero left out (§3.6 C). */
+/** "3 pages and the cover" / "the cover" / "2 character pictures" — what is drawn, parts at zero left out (§3.6 C). */
 const drawnPhrase = (doc: ComicDoc, scope: RedrawScope | 'mention'): { text: string; count: number } => {
   const t = drawnTargets(doc);
   const parts = [t.pages.length ? plural(t.pages.length, 'page') : '', t.cover ? 'the cover' : ''];
-  if (scope === 'all') parts.push(t.sheets.length ? plural(t.sheets.length, 'character sheet') : '', t.places.length ? plural(t.places.length, 'place') : '');
+  if (scope === 'all') parts.push(t.sheets.length ? plural(t.sheets.length, 'character picture') : '', t.places.length ? plural(t.places.length, 'place') : '');
   const list = parts.filter(Boolean);
   const count = t.pages.length + (t.cover ? 1 : 0) + (scope === 'all' ? t.sheets.length + t.places.length : 0);
   const text = list.length <= 1 ? list[0] || '' : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
@@ -157,7 +157,7 @@ async function changeImageModel(ctx: StudioContext, action: ChangeImageModel, op
 
   // Before the first image there is no lock to change: the choice is the pre-lock preference (models.md §3.2).
   if (!prior) {
-    const text = `This comic will draw with ${spec.nickname}. It locks to it when the first image is drawn, so every page matches.`;
+    const text = `This comic will draw with ${spec.nickname}. It keeps that model from the first picture on, so every page matches.`;
     commitWithMessage(ctx, opts, [{ op: 'settings', patch: { imageModelOverride: spec.id } }], text, [], undefined, 'Choose model');
     return finished({ status: 'done', message: text });
   }
@@ -255,7 +255,7 @@ function chainAfterSheets(
     // Not enough credit for the sheets: its "Not enough credit" card is the one story (credit-safety.md §1).
     if (first.outcome.status === 'blocked' && first.outcome.code === 'BILLING_DENIED') return first;
     // Gated (its gate stays the open one), blocked (an outage card says why) or nothing to draw: the rest waits.
-    const text = `Redrawing ${what} waits for the new character sheets, so it hasn't started and nothing was charged for it. Start it once the sheets are drawn.`;
+    const text = `Redrawing ${what} waits for your characters' new pictures, so it hasn't started and nothing was charged for it. Start it once they are drawn.`;
     commitWithMessage(ctx, opts, [], text, [noticeCard('info', text)], [restChip()]);
     return first;
   }
@@ -271,7 +271,7 @@ function chainAfterSheets(
       const missing = ids.filter((id) => !sheetReadyOn(ctx.session.doc, id, spec.id));
       if (missing.length) {
         const n = missing.length;
-        const text = `${n === ids.length ? 'The character sheets weren' : `${n} of the ${ids.length} character sheets weren`}'t redrawn on ${spec.nickname}, so I didn't start ${what}: they use the sheets to keep your characters consistent. Nothing was charged for ${what}.`;
+        const text = `${n === ids.length ? "Your characters' pictures weren" : `${n} of your ${ids.length} character pictures weren`}'t redrawn on ${spec.nickname}, so I didn't start ${what}: your pages use those pictures to keep everyone the same. Nothing was charged for ${what}.`;
         commitWithMessage(ctx, { ...later, origin: 'job' }, [], text, [noticeCard('warn', text)], [restChip()]);
         return;
       }

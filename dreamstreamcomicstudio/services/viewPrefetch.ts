@@ -47,7 +47,7 @@ export const whenSettled = (fetchIt: () => unknown): (() => void) => {
 
 /** The likely next view, once the code of `current` is here and its page has settled. */
 export const prefetchIdle = (current: string, signedIn: boolean): (() => void) => {
-  const next = current === 'home' ? (signedIn ? 'dashboard' : undefined) : NEXT_VIEW[current];
+  const next = current === 'home' ? (signedIn ? 'dashboard' : 'auth') : NEXT_VIEW[current];
   if (!next) return () => undefined;
   let callOff: (() => void) | undefined;
   let left = false;

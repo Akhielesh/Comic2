@@ -1,6 +1,7 @@
 // The flights specialist with every service replaced. Fare answers follow the documented shapes (see the connector
 // tests in lib/travel); pages are short made-up texts in the style of a fare tracker. No figure here is a real fare.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { soldWith } from '../../../../../shared/trip/way.js';
 import { fillLink, priceForMonth } from '../../../../../shared/trip/when.js';
 import type { TripBrief, TripPlace } from '../../../../../shared/trip/types.js';
 import type { Fare, FareLeg } from '../../../lib/travel/fares.js';
@@ -107,6 +108,36 @@ describe('with live fares', () => {
     expect(home.options[0].pros.map((p) => p.text)).toContain('On one ticket with IB1ORD and IB2MAD, or with TP1ORD out');
     // Both fares stand on the one line, so whichever way out they take, this is its way home.
     for (const o of out.options) expect(home.options[0].src).toEqual(expect.arrayContaining(o.src));
+  });
+
+  /** One flight with a number of its own, by a named airline. */
+  const flown = (airline: string, flight: string, minutes: number, back = false): FareLeg => {
+    const [from, to, on, till] = back ? ['LIS', 'ORD', '2027-04-18T12:00:00', '2027-04-18T18:00:00'] : ['ORD', 'LIS', '2027-04-12T18:00:00', '2027-04-13T08:00:00'];
+    return { airline, airlineCode: flight.slice(0, 2), minutes, stops: 0, segments: [{ flight, from, to, departs: on, arrives: till }] };
+  };
+  it('keeps the price of a way out that is sold with two ways home, once for each', async () => {
+    const out = flown('United Airlines', 'UA881', 500);
+    svc.ignavFares.mockResolvedValue(ok({ fares: [
+      fare(2200, [out, flown('United Airlines', 'UA882', 600, true)]), fare(2360, [flown('Japan Airlines', 'JL9', 520), flown('Japan Airlines', 'JL10', 640, true)]), fare(3300, [out, flown('All Nippon Airways', 'NH112', 540, true)])
+    ] }));
+    const { env, book } = makeEnv(brief());
+    const r = await flightsJob.run(env);
+    const [there, home] = r.patch.legs!;
+    const united = there.options.filter((o) => o.flights?.join() === 'UA881');
+    expect(united.map((o) => o.price!.low)).toEqual([1100, 1650]);
+    expect(new Set(there.options.map((o) => o.key)).size).toBe(there.options.length);
+    expect(united.map((o) => o.pros.map((p) => p.text).find((t) => t.startsWith('This fare')))).toEqual(['This fare flies home with UA882', 'This fare flies home with NH112']);
+    // Each way home stands on the ticket it belongs to, and that ticket says what it costs.
+    const nippon = home.options.find((o) => o.flights?.join() === 'NH112')!;
+    expect(soldWith(nippon, { brief: brief(), legs: r.patch.legs! }).map((o) => o.price!.low)).toEqual([1650]);
+    checkSources(r, book);
+  });
+  it('names every flight out a way home is sold with, also when one number begins like another', async () => {
+    const back = flown('All Nippon Airways', 'NH112', 540, true);
+    svc.ignavFares.mockResolvedValue(ok({ fares: [fare(2000, [flown('All Nippon Airways', 'NH111', 520), back]), fare(2400, [flown('Air Canada', 'NH11', 500), back])] }));
+    const [, home] = (await flightsJob.run(makeEnv(brief()).env)).patch.legs!;
+    expect(home.options).toHaveLength(1);
+    expect(home.options[0].pros.map((p) => p.text)).toContain('On one ticket with NH111, or with NH11 out');
   });
 
   it('asks by the ages of the children when it knows them, and says so when it does not', async () => {
@@ -301,7 +332,7 @@ describe('seen fares for the exact dates', () => {
     const r = await flightsJob.run(env);
     const [o] = r.patch.legs![0].options;
     expect(o).toMatchObject({ name: 'TAP Air Portugal', stops: 0, price: { low: 610, basis: 'reported', per: 'person' } });
-    expect(o.links[0]).toMatchObject({ provider: 'Aviasales', note: 'Opens 2027-04-12, the date this fare was seen for.' });
+    expect(o.links[0]).toMatchObject({ provider: 'Aviasales', note: 'Opens 12 April 2027, the date this fare was seen for.' });
     expect(r.state).toBe('partial');
     checkSources(r, book);
   });

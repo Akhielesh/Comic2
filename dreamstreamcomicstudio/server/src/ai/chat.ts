@@ -1415,18 +1415,21 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
   };
 
   /** What did not come through, with the real way to still get it: one card under the answer (ai/capability/nextRoutes.ts). */
-  const missed: { step: NextStep; tool: string; ability?: AbilityId; empty: boolean }[] = [];
+  const missed: { step: NextStep; tool: string; ability?: AbilityId; empty: boolean; call?: Asked }[] = [];
+  /** The call each line under the answer came from: a tool that ran twice has two things to say. */
+  const saidBy = new Map<CapabilityNotice, Asked>();
   /** The abilities that brought something this turn. */
   const worked = new Set<AbilityId | undefined>();
-  const noteMiss = (tool: string, args: Record<string, unknown>, out: Pick<ToolExecResult, 'failure' | 'routes' | 'nextStep'>): string | undefined => {
+  const noteMiss = (call: Asked, out: Pick<ToolExecResult, 'failure' | 'routes' | 'nextStep'>): string | undefined => {
     if (params.systemOverride) return undefined;
-    const step = stepForResult(tool, args, out);
+    const tool = call.name;
+    const step = stepForResult(tool, call.args, out);
     if (!step?.routes.length) return undefined;
     const ability = abilityOfTool(tool)?.id;
     const empty = out.failure === 'empty';
     // One search of several that found nothing is no gap: the others did.
     if (empty && ability && worked.has(ability)) return undefined;
-    missed.push({ step, tool, ability, empty });
+    missed.push({ step, tool, ability, empty, call });
     return nextRouteLine(step);
   };
   /**
@@ -1468,7 +1471,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
           const box = tools.find((t) => t.name === name);
           const before = tools.length;
           const out = box ? await box.execute(asked.unreadable ? {} : args, signal) : { content: `Unknown tool: ${name}` };
-          const next = noteMiss(name, args, out);
+          const next = noteMiss(asked, out);
           // One that brought nothing counts as a call that was not run, so a turn cannot go round on it.
           return { asked, query: undefined, ok: true, content: next ? `${out.content}\n${next}` : out.content, summary: '', out: undefined, cards: [] as ChatArtifact[], silent: true, refused: before === tools.length };
         }
@@ -1547,12 +1550,17 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
       }))
     );
     const nextLines = settled.map((r) =>
-      !('silent' in r) && 'failure' in r && r.failure ? noteMiss(r.asked.name, r.asked.args, { ...r.out, failure: r.failure }) : undefined
+      !('silent' in r) && 'failure' in r && r.failure ? noteMiss(r.asked, { ...r.out, failure: r.failure }) : undefined
     );
     for (const r of settled) if (r.ok && r.out && !('silent' in r)) noteSuccess(r.asked.name);
     settled.forEach((r, index) => {
       const { name, args } = r.asked;
       if ('silent' in r) return;
+      const says = (n: Omit<CapabilityNotice, 'tool'>): CapabilityNotice => {
+        const notice = { tool: name, ...n };
+        saidBy.set(notice, r.asked);
+        return notice;
+      };
       if (r.out) {
         // A meta-tool's own model calls (swarm / delegate / deep research) bill to this turn.
         meter.addNested(r.out.usage);
@@ -1562,11 +1570,11 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
         artifacts.push(...r.cards);
         artifactKeys.push(...r.cards.map((_, n) => `${iteration}:${index}:${n}`));
         // A tool can flag a degraded/missing-data situation it wants surfaced.
-        if (r.out.notice) addNotice({ tool: name, ...r.out.notice });
+        if (r.out.notice) addNotice(says(r.out.notice));
         // Deterministic post-check: flag silently-degraded output (coerced/dropped chart
         // data, a no-op python run) so the model doesn't treat a mangled result as good.
         const verify = r.ok ? verifyToolOutput(name, args, r.out) : null;
-        if (verify) addNotice({ tool: name, ...verify });
+        if (verify) addNotice(says(verify));
         if (!r.ok && r.out.printed) grounded = true;
         // Only what brought something back is a finding: not a failure, an empty answer or a question to the person.
         const empty = r.out.notice && r.out.notice.level !== 'info' && !r.cards.length && !r.out.citations?.length;
@@ -1582,7 +1590,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
         // A tool that errored is itself a capability gap worth recording. Its own words stay in the log: the person
         // reads a plain line.
         logCapabilityNotice({ tool: name, level: 'error', message: r.summary || 'Tool failed.' });
-        notices.push({ tool: name, level: 'error', message: brokenToolLine(name, 'retryable' in r && r.retryable) });
+        notices.push(says({ level: 'error', message: brokenToolLine(name, 'retryable' in r && r.retryable) }));
       }
       toolEvents.push({ tool: name, query: r.query, ok: r.ok, summary: r.summary });
     });
@@ -1616,9 +1624,10 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter, opened: 
     const steps = [...(connect ? [connect] : []), ...missed.map((m) => m.step)];
     const card = steps.length ? nextRoutesCard(steps, capability?.asked ?? askedText) : null;
     if (!card) return;
-    // The card says why this one tool brought nothing: a line under the answer would say it again.
-    if (steps.length === 1 && missed.length === 1 && card.data.reason) {
-      const said = notices.filter((n) => n.tool !== missed[0].tool || n.level === 'info');
+    // The card says why this one call brought nothing: a line under the answer would say it again.
+    const call = missed.length === 1 ? missed[0].call : undefined;
+    if (steps.length === 1 && call && card.data.reason) {
+      const said = notices.filter((n) => saidBy.get(n) !== call || n.level === 'info');
       notices.splice(0, notices.length, ...said);
     }
     const key = `${rounds + 1}:next`;

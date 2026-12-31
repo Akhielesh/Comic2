@@ -3,7 +3,8 @@
 // figures are asked for again when somebody opens the board.
 //
 // Pure: the store, the server and the screen all agree here on what is lent.
-import type { TripBasis, TripBoardData, TripImage, TripMode, TripOption, TripPrice, TripSource } from './types.js';
+import type { TripBasis, TripBoardData, TripDay, TripImage, TripLeg, TripMode, TripOption, TripPlace, TripPrice, TripSource } from './types.js';
+import { isDay, landsAfter, minutesWords, orderOf, TIME_IN_NOTE } from './basics.js';
 
 /** The credit line of a service whose answers may not be kept. */
 const LENDER = /^(?:google maps|foursquare)\b/i;
@@ -42,8 +43,15 @@ export interface LentAsk {
 /** So many journeys in one question. A board asks for the ones on screen, which are seldom more. */
 export const MOST_LEGS = 3;
 
+/** Stands among what the budget does not count, behind the way it is about. */
+export const NOT_KEPT = ': the fare is not kept';
+
 const barePictures = <T extends { image?: TripImage }>(list: T[]): T[] =>
   list.some((x) => x.image && isLentPicture(x.image)) ? list.map((x) => (x.image && isLentPicture(x.image) ? (({ image: _gone, ...rest }) => rest as T)(x) : x)) : list;
+
+/** The time of a way as the day plan may write it down: not when it was only lent. The plan is kept, and the row of the way says it beside the name of the service. */
+export const minutesToKeep = (o: Pick<TripOption, 'minutes' | 'src'>, sources: readonly Pick<TripSource, 'key' | 'credit'>[]): number | undefined =>
+  o.src.some((k) => sources.some((s) => s.key === k && isLentSource(s))) ? undefined : o.minutes;
 
 /** The board without what was only lent. The same object when nothing was. */
 export const withoutLent = (board: TripBoardData): TripBoardData => {
@@ -61,7 +69,32 @@ export const withoutLent = (board: TripBoardData): TripBoardData => {
     return { ...rest, ...(price && !rests(price.src) ? { price } : {}), pros: o.pros.filter((p) => !rests(p.src)), cons: o.cons.filter((p) => !rests(p.src)), lent: 'away' };
   };
   const gone = board.budget?.lines.filter((l) => rests(l.src)) ?? [];
-  const legs = board.legs.map((l) => ({ ...l, options: l.options.map(bare) }));
+  const { brief } = board;
+  const place = (key: string) => [brief?.origin, ...(Array.isArray(brief?.stops) ? brief.stops : [])].find((p) => p?.key === key);
+  const cut = (l: TripLeg): TripLeg => {
+    const [from, to] = [place(l.from), place(l.to)];
+    const options = l.options.map((o): TripOption => {
+      const left = bare(o);
+      const day = [o.departs?.slice(0, 10), brief?.start, brief?.windowFrom].find(isDay);
+      if (left === o || !from || !to || !day) return left;
+      // The nights of the trip go by the day they arrive, and nothing that is left says which one that is.
+      const lands = landsAfter(o, from, to, day);
+      return lands || (lands === 0 && o.mode === 'flight') ? { ...left, lands } : left;
+    });
+    const taken = options.some((o, i) => o !== l.options[i]);
+    return { ...l, options, ...(taken && brief && !l.order ? { order: orderOf(l, brief) } : {}) };
+  };
+  const legs = board.legs.map(cut);
+  /** A plan that was written down with a time that was only lent. */
+  const unsaid = (d: TripDay): TripDay => {
+    if (!Array.isArray(d?.items)) return d;
+    const items = d.items.map((i) => {
+      const at = i.kind === 'travel' && i.note ? board.legs.findIndex((l) => l.key === i.ref) : -1;
+      const o = at < 0 ? undefined : board.legs[at].options.find((x, n) => x !== legs[at].options[n] && x.minutes && i.note!.startsWith(x.name) && TIME_IN_NOTE.exec(i.note!.slice(x.name.length))?.[1] === minutesWords(x.minutes));
+      return o ? { ...i, note: `${o.name}${i.note!.slice(o.name.length).replace(TIME_IN_NOTE, '')}` } : i;
+    });
+    return items.every((x, i) => x === d.items[i]) ? d : { ...d, items };
+  };
   const said = board.sources.some((s) => lent.has(s.key) && s.snippet !== undefined);
   if (samePictures && !gone.length && !said && legs.every((l, i) => l.options.every((o, n) => o === board.legs[i].options[n]))) return board;
   return {
@@ -69,7 +102,8 @@ export const withoutLent = (board: TripBoardData): TripBoardData => {
     // The address stays, so the name still leads to the place that knows.
     sources: board.sources.map((s) => (lent.has(s.key) ? (({ snippet: _gone, ...rest }) => rest)(s) : s)),
     legs,
-    ...(gone.length ? { budget: { ...board.budget!, lines: board.budget!.lines.filter((l) => !gone.includes(l)), missing: [...new Set([...board.budget!.missing, ...gone.map((l) => `${l.label}: the fare is not kept`)])] } } : {})
+    ...(Array.isArray(board.days) ? { days: board.days.map(unsaid) } : {}),
+    ...(gone.length ? { budget: { ...board.budget!, lines: board.budget!.lines.filter((l) => !gone.includes(l)), missing: [...new Set([...board.budget!.missing, ...gone.map((l) => `${l.label}${NOT_KEPT}`)])] } } : {})
   };
 };
 
@@ -85,48 +119,3 @@ export const keptTrip = <T>(data: T): T => {
 
 /** The journeys of a saved board that have to be asked for again. */
 export const lentLegs = (board: Pick<TripBoardData, 'legs'>): string[] => board.legs.filter((l) => l.options.some((o) => o.lent)).map((l) => l.key);
-
-const plain = (s: string): string => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/** A taxi, a ride and a hire car take the same road. */
-const ROAD: readonly TripMode[] = ['car', 'taxi', 'rideshare'];
-/** The way with this name, or the only one of its kind on both sides: never a guess between two. */
-const wayFor = (o: TripOption, alike: number, ways: readonly LentWay[]): LentWay | undefined => {
-  if (ROAD.includes(o.mode)) return ways.find((w) => w.mode === 'car');
-  const kind = ways.filter((w) => w.mode === o.mode);
-  const name = plain(o.name);
-  return kind.find((w) => plain(w.name) === name) ?? (alike === 1 && kind.length === 1 ? kind[0] : undefined);
-};
-
-/**
- * The board while the service is asked (`legs` null, or the journeys in `asking`), and with what it said. A journey nobody
- * asked for yet is not kept. Only for the screen: this is never saved.
- */
-export const withLent = (board: TripBoardData, legs: readonly LentLeg[] | null, asking?: ReadonlySet<string>): TripBoardData => {
-  const lent = new Set(board.sources.filter(isLentSource).map((s) => s.key));
-  return {
-    ...board,
-    legs: board.legs.map((l) => {
-      if (!l.options.some((o) => o.lent)) return l;
-      const said = legs?.find((x) => x.key === l.key);
-      return {
-        ...l,
-        options: l.options.map((o): TripOption => {
-          if (!o.lent) return o;
-          if (!legs || asking?.has(l.key)) return { ...o, lent: 'asking' };
-          const way = wayFor(o, l.options.filter((x) => x.lent && x.mode === o.mode).length, said?.ways ?? []);
-          if (!way) return { ...o, lent: 'away' };
-          const { lent: _back, ...rest } = o;
-          const src = o.src.filter((k) => lent.has(k));
-          return {
-            ...rest,
-            ...(way.minutes ? { minutes: way.minutes, minutesBasis: way.basis } : {}),
-            ...(way.km ? { km: way.km } : {}),
-            ...(way.stops !== undefined ? { stops: way.stops } : {}),
-            ...(way.runs ? { runs: way.runs } : {}),
-            ...(!o.price && way.price ? { price: { ...way.price, src: src.length ? src : o.src } } : {})
-          };
-        })
-      };
-    })
-  };
-};

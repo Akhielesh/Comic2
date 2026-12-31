@@ -47,8 +47,9 @@ export const ToolRail: React.FC<ToolRailProps> = ({ tool, working, build, consol
   <div
     role="toolbar"
     aria-label="Tools"
-    // A row under the stage on a narrow card; a column beside it once there is room.
-    className="flex shrink-0 gap-0.5 border-t border-[var(--ds-hairline)] bg-[var(--ds-segment-track)] p-1 d3-rail"
+    // A row under the stage on a narrow card; a column beside it once there is room. No name breaks inside a word, whatever
+    // the text around the card does with long ones.
+    className="flex shrink-0 gap-0.5 border-t border-[var(--ds-hairline)] bg-[var(--ds-segment-track)] p-1 [overflow-wrap:normal] d3-rail"
   >
     {TOOLS.map((t) => {
       const on = tool === t.id;
@@ -61,15 +62,17 @@ export const ToolRail: React.FC<ToolRailProps> = ({ tool, working, build, consol
           title={t.hint}
           // The tool in hand goes back to Pick when it is pressed again.
           onClick={() => onTool(on ? 'pick' : t.id)}
+          // Each tool is as wide as its name needs, and shares what is left: five equal ones cut the two longest names
+          // on a phone. On a narrow one "Pull apart" takes two lines, and where five names cannot stand the icons do.
           className={`${cn(
-            'relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-xs font-medium leading-4 transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none [@container(min-width:34rem)]:flex-none',
+            'relative flex min-h-11 flex-auto flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-xs font-medium leading-4 transition-colors duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none [@container(min-width:34rem)]:flex-none',
             RADIUS_CONTROL,
             PRESS,
             on ? SEGMENTED_ACTIVE : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'
           )} ${FOCUS_RING_FLUSH}`}
         >
           <t.icon className="size-4 shrink-0" aria-hidden />
-          <span className="max-w-full truncate">{t.label}</span>
+          <span className="min-w-9 text-center [@container(max-width:15.6rem)]:sr-only">{t.label}</span>
           {t.id === 'build' ? <BuildDot build={build} /> : <WorkingDot on={working.has(t.id)} />}
         </button>
       );
@@ -189,7 +192,8 @@ const BuildConsole: React.FC<BuildConsoleProps> = ({ solved, build, onPlay, onSt
       <div className="min-w-0 flex-1 basis-[12rem]">
         <p className={cn(b.playing || done ? CONSOLE_TEXT : QUIET, 'flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]')} aria-live="polite">
           {b.playing && <LiveDot className="shrink-0 text-[var(--ds-ink)]" />}
-          <span className="min-w-0 truncate">
+          {/* The part being placed keeps to one line, so nothing jumps while it plays. The explanation is read whole. */}
+          <span className={cn('min-w-0', b.playing && 'truncate')}>
             {b.playing ? (name ? `Placing ${name}` : 'Starting') : done ? `All ${total} parts placed` : 'Puts the design together part by part, in the order it was designed.'}
           </span>
           {b.playing && <span className="ml-auto shrink-0 tabular-nums">{percent}%</span>}

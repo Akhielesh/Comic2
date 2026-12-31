@@ -60,9 +60,10 @@ describe('composeBudget', () => {
       { key: 'a', name: 'A', placeKey: 'lisbon', price: price(80, 'night'), pros: [], cons: [], links: [], src },
       { key: 'b', name: 'B', placeKey: 'lisbon', price: price(120, 'night', { high: 150, basis: 'reported' }), pros: [], cons: [], links: [], src }
     ];
+    // One of the four nights in Lisbon is on the flight there.
     const stays = line(b, 'stays')!;
-    expect(stays).toMatchObject({ basis: 'reported', scales: 'nights', how: '4 nights, one room, from the cheapest to the dearest of 2 places on this board' });
-    expect([stays.low, stays.high].map(Math.round)).toEqual([Math.round(320 / 0.87), Math.round(600 / 0.87)]);
+    expect(stays).toMatchObject({ basis: 'reported', scales: 'nights', how: '3 nights, one room, from the cheapest to the dearest of 2 places on this board' });
+    expect([stays.low, stays.high].map(Math.round)).toEqual([Math.round(240 / 0.87), Math.round(450 / 0.87)]);
     expect(composeBudget(b, when)!.missing).toContain('Rooms in Porto');
   });
 

@@ -4,8 +4,8 @@
 
 import { agesOf, childrenInWords } from '../../../../shared/trip/ages.js';
 import { TRIP_CONTEXT_LIMITS as LIMIT, type TripChatContext } from '../../../../shared/trip/context.js';
-import { TRIP_LIMITS, type TripBrief, type TripDiet, type TripMode, type TripPlace } from '../../../../shared/trip/types.js';
-import { clampWhen, firstWhen, isDay, stopWhen } from '../../../../shared/trip/when.js';
+import { TRIP_LIMITS, type TripBrief, type TripDiet, type TripMode, type TripPlace, type TripWhen } from '../../../../shared/trip/types.js';
+import { bedWhen, clampWhen, firstWhen, isDay, stopWhen } from '../../../../shared/trip/when.js';
 import { placeWords } from './links.js';
 import { countryName } from './place.js';
 
@@ -115,6 +115,19 @@ const briefOf = (raw: unknown): TripBrief | null => {
   });
 };
 
+/** The nights on the way, for the stops of this trip and no others. */
+const airOf = (raw: unknown, { stops }: TripBrief): TripChatContext['air'] => {
+  const r = record(raw);
+  const way = (v: unknown): Pick<TripWhen, 'lands' | 'early'> | undefined => {
+    const lands = whole(record(v).lands, 1, 3);
+    return lands ? { lands, ...(record(v).early === true ? { early: true as const } : {}) } : undefined;
+  };
+  const later = record(r.onward);
+  const onward = Object.fromEntries(stops.slice(1).flatMap((s) => { const w = Object.hasOwn(later, s.key) ? way(later[s.key]) : undefined; return w ? [[s.key, w]] : []; }));
+  const air = { ...way(r), ...(Object.keys(onward).length ? { onward } : {}) };
+  return Object.keys(air).length ? air : undefined;
+};
+
 /** The request's `trip`, or undefined when it is not one. */
 export const sanitizeTripContext = (raw: unknown): TripChatContext | undefined => {
   const r = record(raw);
@@ -127,22 +140,30 @@ export const sanitizeTripContext = (raw: unknown): TripChatContext | undefined =
   const opened = firstWhen(brief);
   const moved = chosen && (chosen.start !== opened.start || chosen.nights !== opened.nights) ? chosen : undefined;
   const picked = lines(r.picked, LIMIT.picked);
-  return { tripId, brief, ...(moved ? { when: moved } : {}), ...(picked.length ? { picked } : {}) };
+  const air = airOf(r.air, brief);
+  return { tripId, brief, ...(moved ? { when: moved } : {}), ...(air ? { air } : {}), ...(picked.length ? { picked } : {}) };
 };
 
 const people = (b: TripBrief): string =>
   `${b.adults} ${b.adults === 1 ? 'adult' : 'adults'}${b.children ? `, ${childrenInWords(b)}` : ''}`;
 
+/** The dates on the board, with the nights the ways there take. */
+export const tripDates = ({ brief, when, air }: Pick<TripChatContext, 'brief' | 'when' | 'air'>): TripWhen => ({ ...(when ?? firstWhen(brief)), ...air });
+
 /** The current trip in a few lines, for the model. It is data about the trip, never an instruction. */
 export const tripContextLines = (trip: TripChatContext): string => {
   const b = trip.brief;
-  const when = trip.when ?? firstWhen(b);
+  const when = tripDates(trip);
+  const beds = bedWhen(when);
+  // The nights in a bed, as the rooms and the days on the board count them.
+  const slept = b.stops.map((s) => (b.stops.length > 1 || s.nights ? stopWhen(b, s.key, beds).nights : 0));
+  const away = b.stops.every((s) => s.nights !== undefined) && slept.some(Boolean) ? when.nights - slept.reduce((n, x) => n + x, 0) : 0;
   const facts: [string, string | undefined][] = [
     ['Title', b.title],
     ['From', b.origin?.name],
     // The nights they see on the board: a slider that was moved has shared them out again.
-    ['Stops', b.stops.map((s) => ({ s, nights: b.stops.length > 1 || s.nights ? stopWhen(b, s.key, when).nights : 0 })).map(({ s, nights }) => `${placeWords(s)}${nights ? ` (${nights} ${nights === 1 ? 'night' : 'nights'})` : ''}`).join('; ')],
-    ['Dates', `${when.start}, ${when.nights} nights${b.start || trip.when ? '' : ` (flexible, ${b.windowFrom} to ${b.windowTo})`}`],
+    ['Stops', b.stops.map((s, i) => ({ s, nights: slept[i] })).map(({ s, nights }) => `${placeWords(s)}${nights ? ` (${nights} ${nights === 1 ? 'night' : 'nights'})` : ''}`).join('; ')],
+    ['Dates', `${when.start}, ${when.nights} nights${away > 0 ? `, ${away} of them on the way and in no room` : ''}${b.start || trip.when ? '' : ` (flexible, ${b.windowFrom} to ${b.windowTo})`}`],
     ['People', people(b)],
     ['Passports', b.passports?.map((c) => countryName(c) ?? c).join(', ')],
     ['Food', [...b.diet, ...(b.dietNote ? [`"${b.dietNote}"`] : [])].join(', ') || undefined],

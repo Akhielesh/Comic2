@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import type { TripBoardData } from '../../../shared/trip/types';
-import type { TripView } from '../../../shared/trip/when';
+import { bedWhen, type TripView } from '../../../shared/trip/when';
 import { cn } from '../../../lib/utils';
 import { prefersReducedMotion } from '../../ds';
 import { FONT_DISPLAY, FOCUS_RING, HEADING, RADIUS_PANEL, WRAP_TEXT } from '../studioDesign';
@@ -69,11 +69,11 @@ export const StopStrip: React.FC<{ board: TripBoardData; view: TripView; classNa
     <PhotoSet label="Pictures of the stops" photos={set}>
       <ol aria-label="The stops" className={cn('relative m-0 flex min-w-0 list-none snap-x gap-3 overflow-x-auto overscroll-x-contain p-0 [container-type:inline-size] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}>
         {shown.map(({ stop, photo }, i) => {
-          const when = stopWhen(brief, stop.key, view.when);
+          const { nights } = stopWhen(brief, stop.key, bedWhen(view.when));
           const weather = view.climate.find((c) => c.placeKey === stop.key);
           return (
             <Stop
-              key={stop.key} name={stop.name} photo={photo} nights={when.nights} stay={nightsAt(brief, stop.key, view.when)} only={shown.length === 1} first={i === 0}
+              key={stop.key} name={stop.name} photo={photo} nights={nights} stay={nightsAt(brief, stop.key, view.when)} only={shown.length === 1} first={i === 0}
               weather={weather ? `${weather.from === 'forecast' ? 'Forecast' : 'Usually'} ${degreeRange(weather.lowC.mid, weather.highC.mid, unit)}` : null}
               onGone={(src) => setGone((was) => new Set(was).add(src))}
               onGo={board.days.some((d) => d.placeKey === stop.key) ? () => go(stop.key) : undefined}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sampleTripBoard } from '../../../shared/trip/sample';
 import { tripView } from '../../../shared/trip/when';
 import { sinceThen } from './compareWords';
-import { addMonths, fareNote, longestFrom, railEvents, railMonths, railWeeks, rainWords, stayWords, stretchTo, wetWords } from './railModel';
+import { addMonths, fareNote, longestFrom, monthLabels, railEvents, railMonths, railWeeks, rainWords, stayWords, stretchTo, wetWords } from './railModel';
 
 describe('the days of the rail', () => {
   it('writes a stay inside a month, across two and across a new year', () => {
@@ -64,6 +64,22 @@ describe('what each part of the window holds', () => {
     board.brief.windowFrom = '2027-03-20';
     board.brief.windowTo = '2027-05-10';
     expect(railMonths(board).map((m) => [m.month, m.from, m.to, m.price?.low])).toEqual([['2027-03', 0, 12, 520], ['2027-04', 12, 42, 610], ['2027-05', 42, 51, 680]]);
+  });
+
+  it('writes every whole month in one form, and leaves only the narrow rest of a cut one bare', () => {
+    const labels = (from: string, to: string, width: number) => {
+      const { brief } = sampleTripBoard();
+      const months = railMonths({ brief: { ...brief, windowFrom: from, windowTo: to }, monthPrices: [] });
+      return monthLabels(months, width / months.at(-1)!.to).map((l) => l ?? '-').join(' ');
+    };
+    // Feb 5 to Dec 16 on a phone: a month of 30 days is as much a month as one of 31.
+    expect(labels('2027-02-05', '2027-12-16', 311)).toBe('- Mar Apr May Jun Jul Aug Sep Oct Nov -');
+    expect(labels('2027-02-05', '2027-12-16', 343)).toBe('- Mar Apr May Jun Jul Aug Sep Oct Nov -');
+    // A whole February is the shortest: without room for its name all of them have a letter.
+    expect(labels('2027-01-01', '2027-12-31', 343)).toBe('J F M A M J J A S O N D');
+    expect(labels('2027-01-01', '2027-12-31', 400)).toBe('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec');
+    expect(labels('2027-03-20', '2027-05-10', 600)).toBe('Mar Apr May');
+    expect(labels('2027-03-28', '2027-04-06', 60)).toBe('M Apr');
   });
 
   it('puts a yearly date in every year of a long window', () => {

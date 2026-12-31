@@ -1,13 +1,14 @@
 // A researched trip as the person keeps it: the newest research, the dates they chose and their own marks on it.
 //
 // The research is replaced whole when the trip is planned again, and its keys are given out anew: `stay-1` may be another
-// hotel tomorrow. So a mark remembers WHAT it was put on (a stay in Lisbon by this name), and finds it again in the new
-// research. What cannot be found again is kept and said, never moved onto something else.
+// hotel tomorrow. So a mark remembers WHAT it was put on (a stay in Lisbon by this name, a flight by its number), and finds
+// it again in the new research. What cannot be found again is kept and said, never moved onto something else.
 //
 // Pure: the tile, the brief, the merge tests and the store all read the same trip here.
-import { addDays, clampWhen, endOf, firstWhen, plannedDays, stopWhen, tooShortFor, tripView, type TripView } from '../../trip/when.js';
-import type { TripBoardData, TripBrief, TripPlace, TripWhen } from '../../trip/types.js';
+import { addDays, bedWhen, clampWhen, endOf, firstWhen, plannedDays, stopWhen, tooShortFor, tripView, type TripView } from '../../trip/when.js';
+import type { TripBoardData, TripBrief, TripOption, TripPlace, TripWhen } from '../../trip/types.js';
 import { TRIP_LIMITS } from '../../trip/types.js';
+import { soldWith } from '../../trip/way.js';
 import { wholeTrip } from '../../trip/whole.js';
 import { daysBetween, isDay, shortDay } from './dates.js';
 import { money } from './money.js';
@@ -62,7 +63,18 @@ export const datesOf = (d: Pick<TripBoardSaved, 'choices'>, brief: TripBrief): T
 // ---------------------------------------------------------- what is marked ------
 
 export type TripItemKind = 'stay' | 'food' | 'sight' | 'option' | 'day' | 'plan' | 'leg' | 'event' | 'note' | 'gap' | 'other';
-export interface TripItem { key: string; what: string; kind: TripItemKind; title: string; /** Only one of these can be picked at a time. */ oneOf?: string }
+export interface TripItem {
+  key: string;
+  what: string;
+  /** The same without the flight numbers and the place among its namesakes: what kind of thing it is, where, and its name. */
+  about: string;
+  /** How marks were written before a flight was known by its number. */
+  old?: string;
+  kind: TripItemKind;
+  title: string;
+  /** Only one of these can be picked at a time. */
+  oneOf?: string;
+}
 
 const plain = (s: string): string => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 80);
 const index = new WeakMap<TripBoardData, Map<string, TripItem>>();
@@ -74,12 +86,26 @@ export const tripItems = (b: TripBoardData): Map<string, TripItem> => {
   const out = new Map<string, TripItem>();
   const seen = new Map<string, number>();
   const placeName = (key: string | undefined) => plain(b.brief.stops.find((s) => s.key === key)?.name ?? key ?? '');
-  const put = (key: string, kind: TripItemKind, title: string, about: (string | number | undefined)[], oneOf?: string) => {
-    if (typeof key !== 'string' || !key || out.has(key)) return;
-    const base = [kind, ...about.map((x) => plain(String(x ?? '')))].join(':');
+  /** The first of its name goes by the name alone, the next one by its place behind it. */
+  const count = (base: string): string => {
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    out.set(key, { key, kind, title: title || key, what: n === 1 ? base : `${base}#${n}`, ...(oneOf ? { oneOf } : {}) });
+    return n === 1 ? base : `${base}#${n}`;
+  };
+  const put = (key: string, kind: TripItemKind, title: string, names: (string | number | undefined)[], oneOf?: string, numbers = '') => {
+    if (typeof key !== 'string' || !key || out.has(key)) return;
+    const about = [kind, ...names.map((x) => plain(String(x ?? '')))].join(':');
+    const old = count(about);
+    out.set(key, { key, kind, title: title || key, about, what: numbers ? count(`${about}:${numbers}`) : old, ...(numbers ? { old } : {}), ...(oneOf ? { oneOf } : {}) });
+  };
+  /** An airline flies more than once a day, and one flight out may be sold with two ways home. Its numbers say which one this is. */
+  const flownBy = (o: TripOption): string => (o.flights ?? []).map(plain).filter(Boolean).join(' ');
+  const homes = b.legs.filter((l) => l.kind !== 'local' && l.to === b.brief.origin?.key).flatMap((l) => l.options);
+  const numbersOf = (o: TripOption, options: readonly TripOption[]): string => {
+    const own = flownBy(o);
+    if (!own || !options.some((x) => x !== o && x.departs === o.departs && flownBy(x) === own)) return own;
+    const back = homes.filter((h) => soldWith(h, b).includes(o)).map(flownBy).filter(Boolean).sort();
+    return back.length ? `${own} home ${back.join(' or ')}` : own;
   };
   for (const s of b.stays) put(s.key, 'stay', s.name, [placeName(s.placeKey), s.name], `stay:${placeName(s.placeKey)}`);
   for (const f of b.food) put(f.key, 'food', f.name, [placeName(f.placeKey), f.name]);
@@ -87,7 +113,7 @@ export const tripItems = (b: TripBoardData): Map<string, TripItem> => {
   for (const l of b.legs) {
     put(l.key, 'leg', `${l.fromName} to ${l.toName}`, [l.fromName, l.toName]);
     // Getting around a city is done in several ways; a journey is made in one.
-    for (const o of l.options) put(o.key, 'option', o.name, [l.fromName, l.toName, o.mode, o.name], l.kind === 'local' ? undefined : `leg:${plain(l.fromName)}:${plain(l.toName)}`);
+    for (const o of l.options) put(o.key, 'option', o.name, [l.fromName, l.toName, o.mode, o.name], l.kind === 'local' ? undefined : `leg:${plain(l.fromName)}:${plain(l.toName)}`, numbersOf(o, l.options));
   }
   for (const d of b.days) {
     put(d.key, 'day', `Day ${d.n}`, [d.n]);
@@ -99,7 +125,22 @@ export const tripItems = (b: TripBoardData): Map<string, TripItem> => {
   index.set(b, out);
   return out;
 };
-const itemOf = (b: TripBoardData, key: string): TripItem => tripItems(b).get(key) ?? { key, kind: 'other', what: `other:${key}`, title: key };
+/** What they picked, by name and each name once. One airline flies them out and home: then each of the two says which way it is, and a name two towns share says its town. */
+export const pickedNames = (b: TripBoardData, picked: ReadonlySet<string>): string[] => {
+  const all = tripItems(b);
+  const items = [...picked].flatMap((key) => all.get(key) ?? []);
+  const { origin, stops } = b.brief;
+  const town = (key: string | undefined): string | undefined => stops.find((s) => s.key === key)?.name;
+  return [...new Set(items.map((i) => {
+    if (items.filter((x) => x.title === i.title).length < 2) return i.title;
+    const leg = i.kind === 'option' ? b.legs.find((l) => l.options.some((o) => o.key === i.key)) : undefined;
+    if (leg?.kind === 'local') return `${i.title} in ${town(leg.to) ?? town(leg.from) ?? leg.toName}`;
+    if (leg) return leg.from === origin?.key ? `${i.title} out` : leg.to === origin?.key ? `${i.title} home` : `${i.title} to ${town(leg.to) ?? leg.toName}`;
+    const where = town([...b.stays, ...b.food, ...b.sights].find((x) => x.key === i.key)?.placeKey);
+    return where ? `${i.title} in ${where}` : i.title;
+  }))];
+};
+const itemOf = (b: TripBoardData, key: string): TripItem => tripItems(b).get(key) ?? { key, kind: 'other', about: `other:${key}`, what: `other:${key}`, title: key };
 
 export interface TripMarks {
   picked: ReadonlySet<string>;
@@ -108,11 +149,35 @@ export interface TripMarks {
   /** Marks on things the newest research does not have. */
   lost: { picks: TripMark[]; notes: TripMarkNote[] };
 }
+/** What a flight goes by without the way home it is sold with. */
+const noHome = (what: string): string => what.replace(/ home [^:#]*(?=#|$)/, '');
+/**
+ * Which thing on this board a mark is on. Its own key comes first, as long as the same thing still has it: an airline
+ * with one flight more has its rows at other places in the list, and the mark would move on to another flight.
+ */
+const finder = (b: TripBoardData): ((m: TripMark) => string | undefined) => {
+  const items = tripItems(b);
+  const all = [...items.values()];
+  const by = (of: (i: TripItem) => string | undefined): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const i of all) {
+      const what = of(i);
+      if (what && !out.has(what)) out.set(what, i.key);
+    }
+    return out;
+  };
+  const [byWhat, byOld, byFlight] = [by((i) => i.what), by((i) => i.old), by((i) => i.old && noHome(i.what))];
+  return (m) => {
+    // Something marked by a key this list does not know (a section of a later version) can only be found by that key.
+    if (m.what?.startsWith('other:')) return byWhat.get(m.what) ?? m.key;
+    const own = items.get(m.key);
+    const still = !!own && !!m.what && (own.what === m.what || (!!own.old && noHome(own.what) === noHome(m.what)) || own.about === m.what.replace(/#\d+$/, '') || (!own.old && m.what.startsWith(`${own.about}:`)));
+    return still ? own.key : byWhat.get(m.what) ?? byOld.get(m.what) ?? byFlight.get(noHome(m.what ?? ''));
+  };
+};
 /** The person's marks, on the keys this research uses. */
 export const findMarks = (d: Pick<TripBoardSaved, 'picks' | 'hidden' | 'notes'>, b: TripBoardData): TripMarks => {
-  const byWhat = new Map([...tripItems(b).values()].map((i) => [i.what, i.key]));
-  // Something marked by a key this list does not know (a section of a later version) can only be found by that key.
-  const keyFor = (m: TripMark): string | undefined => byWhat.get(m.what) ?? (m.what?.startsWith('other:') ? m.key : undefined);
+  const keyFor = finder(b);
   const keys = (list: TripMark[]) => new Set(list.map(keyFor).filter((k): k is string => !!k));
   const notes: Record<string, string> = {};
   for (const n of d.notes) {
@@ -133,33 +198,53 @@ export const savedView = (d: TripBoardSaved, b: TripBoardData): { view: TripView
 };
 
 const markRow = (list: 'pick' | 'hide' | 'note', i: TripItem): TripMark => ({ id: `${list}|${i.what}`, key: i.key, what: i.what, title: i.title.slice(0, 120) });
+/** The marks as this board names their things now, so two of them never go by one name. A mark on something that is gone stays as it was. */
+const renew = <T extends TripMark>(list: 'pick' | 'hide' | 'note', marks: T[], b: TripBoardData): T[] => {
+  const keyFor = finder(b);
+  const done = new Set<string>();
+  return marks.flatMap((m): T[] => {
+    const item = tripItems(b).get(keyFor(m) ?? '');
+    const row = item && (item.what !== m.what || item.key !== m.key) ? { ...m, ...markRow(list, item) } : m;
+    if (done.has(row.id)) return [];
+    done.add(row.id);
+    return [row];
+  });
+};
 const short = (title: string) => (title.length > 48 ? `${title.slice(0, 47).trimEnd()}\u2026` : title);
 type Change = { data: TripBoardSaved; label: string };
 
+/** The marks but the one on this thing. The others stay the rows they were. */
+const without = (marks: TripMark[], b: TripBoardData, item: TripItem): TripMark[] => {
+  const keyFor = finder(b);
+  return marks.filter((m) => m.what !== item.what && keyFor(m) !== item.key);
+};
 /** Pick it, or let it go when it was picked. One way per journey and one bed per stop: a new pick takes the old one's place. */
 export const togglePick = (d: TripBoardSaved, b: TripBoardData, key: string): Change => {
   const item = itemOf(b, key);
-  if (d.picks.some((m) => m.what === item.what)) return { data: { ...d, picks: d.picks.filter((m) => m.what !== item.what) }, label: `Took back your pick: ${short(item.title)}` };
+  const picks = renew('pick', d.picks, b);
+  if (picks.some((m) => m.what === item.what)) return { data: { ...d, picks: picks.filter((m) => m.what !== item.what) }, label: `Took back your pick: ${short(item.title)}` };
   const rivals = new Set(item.oneOf ? [...tripItems(b).values()].filter((i) => i.oneOf === item.oneOf).map((i) => i.what) : []);
   return {
-    data: { ...d, picks: [...d.picks.filter((m) => !rivals.has(m.what)), markRow('pick', item)], hidden: d.hidden.filter((m) => m.what !== item.what) },
+    data: { ...d, picks: [...picks.filter((m) => !rivals.has(m.what)), markRow('pick', item)], hidden: without(d.hidden, b, item) },
     label: `Picked ${short(item.title)}`
   };
 };
 /** Put it away, or bring it back. */
 export const toggleHidden = (d: TripBoardSaved, b: TripBoardData, key: string): Change => {
   const item = itemOf(b, key);
-  if (d.hidden.some((m) => m.what === item.what)) return { data: { ...d, hidden: d.hidden.filter((m) => m.what !== item.what) }, label: `Brought back ${short(item.title)}` };
-  return { data: { ...d, hidden: [...d.hidden, markRow('hide', item)], picks: d.picks.filter((m) => m.what !== item.what) }, label: `Put away ${short(item.title)}` };
+  const hidden = renew('hide', d.hidden, b);
+  if (hidden.some((m) => m.what === item.what)) return { data: { ...d, hidden: hidden.filter((m) => m.what !== item.what) }, label: `Brought back ${short(item.title)}` };
+  return { data: { ...d, hidden: [...hidden, markRow('hide', item)], picks: without(d.picks, b, item) }, label: `Put away ${short(item.title)}` };
 };
 export const writeTripNote = (d: TripBoardSaved, b: TripBoardData, key: string, text: string): Change => {
   const item = itemOf(b, key);
   const words = text.trim().slice(0, 1000);
-  const rest = d.notes.filter((m) => m.what !== item.what);
+  const notes = renew('note', d.notes, b);
+  const rest = notes.filter((m) => m.what !== item.what);
   if (!words) return { data: { ...d, notes: rest }, label: `Removed your note on ${short(item.title)}` };
   const row: TripMarkNote = { ...markRow('note', item), text: words };
-  const at = d.notes.findIndex((m) => m.what === item.what);
-  return { data: { ...d, notes: at < 0 ? [...d.notes, row] : d.notes.map((m, i) => (i === at ? row : m)) }, label: `${at < 0 ? 'Wrote a note on' : 'Changed your note on'} ${short(item.title)}` };
+  const at = notes.findIndex((m) => m.what === item.what);
+  return { data: { ...d, notes: at < 0 ? [...notes, row] : notes.map((m, i) => (i === at ? row : m)) }, label: `${at < 0 ? 'Wrote a note on' : 'Changed your note on'} ${short(item.title)}` };
 };
 
 /** Let go of the marks on things the newest research no longer has. */
@@ -171,7 +256,8 @@ export const dropLost = (d: TripBoardSaved, b: TripBoardData): Change => {
 // ------------------------------------------------------------ planned again ------
 
 /**
- * The same trip with newer research. Marks are not touched. The dates the person chose stay too, unless the new window
+ * The same trip with newer research. Marks stay on their things, by the names and the keys the research before it had for
+ * them: a mark of long ago would else look for a key that was given out anew twice since. The dates the person chose stay too, unless the new window
  * cannot hold them, or the new plan was asked for with other dates or another length: then that is their newest word.
  */
 export const takeResearch = (d: TripBoardSaved, next: TripBoardData): TripBoardSaved => {
@@ -179,7 +265,8 @@ export const takeResearch = (d: TripBoardSaved, next: TripBoardData): TripBoardS
   const own = d.choices.find((c) => c.id === TRIP_CHOICE);
   const asked = !!before && ((!!next.brief.start && next.brief.start !== before.brief.start) || next.brief.nights !== before.brief.nights);
   const keep = !!own && !asked && fitsWindow(next.brief, { start: own.start, nights: own.nights });
-  return { ...d, tripId: next.tripId, research: [{ id: next.runId, asOf: next.asOf, payload: next }], choices: keep ? d.choices : [] };
+  const marks = before ? { picks: renew('pick', d.picks, before), hidden: renew('hide', d.hidden, before), notes: renew('note', d.notes, before) } : {};
+  return { ...d, ...marks, tripId: next.tripId, research: [{ id: next.runId, asOf: next.asOf, payload: next }], choices: keep ? d.choices : [] };
 };
 
 /** What it takes up when it is saved and sent, in bytes. */
@@ -225,12 +312,12 @@ export const whenWords = (when: TripWhen, locale?: string): string => `${shortDa
  * Which stop each day belongs to. The last day belongs to the last stop they sleep at. Null on a day spent on the way
  * there, and when several stops do not say how long each one is.
  */
-export const stopOnDay = (brief: Pick<TripBrief, 'stops' | 'nights'>, n: number, nights: number, lands = 0): TripPlace | null => {
+export const stopOnDay = (brief: Pick<TripBrief, 'stops' | 'nights'>, n: number, nights: number, lands = 0, onward?: TripWhen['onward']): TripPlace | null => {
   const { stops } = brief;
   if (n <= lands || (stops.length > 1 && stops.some((s) => s.nights === undefined))) return null;
   const start = '2027-01-01';
   const day = addDays(start, n - 1);
-  const there = stops.map((s) => ({ s, own: stopWhen(brief, s.key, { start, nights, lands }) })).filter((x) => x.own.start <= day);
+  const there = stops.map((s) => ({ s, own: stopWhen(brief, s.key, { start, nights, lands, ...(onward ? { onward } : {}) }) })).filter((x) => x.own.start <= day);
   return ([...there].reverse().find((x) => x.own.nights > 0) ?? there[0])?.s ?? null;
 };
 
@@ -266,8 +353,8 @@ export const tripLine = (d: TripBoardSaved, b: TripBoardData, today: string, loc
     return { headline: `${subject}, ${whenWords(when, locale)}, ${left === 1 ? 'starts tomorrow' : `in ${left} days`}${tail}`, subject, span, phase: 'before', daysLeft: left, ...(also ? { also } : {}) };
   }
   const n = daysBetween(span.start, today) + 1;
-  const plan = plannedDays(b, when).days.find((x) => x.n === n)?.title;
-  const where = n <= (when.lands ?? 0) ? `, on the way to ${b.brief.stops[0]?.name ?? subject}` : ` in ${stopOnDay(b.brief, n, when.nights, when.lands)?.name ?? subject}`;
+  const plan = plannedDays(b, when, marks.picked, marks.hidden).days.find((x) => x.n === n)?.title;
+  const where = n <= (when.lands ?? 0) ? `, on the way to ${b.brief.stops[0]?.name ?? subject}` : ` in ${stopOnDay(b.brief, n, when.nights, when.lands, when.onward)?.name ?? subject}`;
   return { headline: `Day ${n} of ${when.nights + 1}${where}${plan ? `. Today: ${plan}` : ''}`, subject, span, phase: 'during', ...(plan ? { also: `Today: ${plan}` } : {}) };
 };
 
@@ -286,7 +373,7 @@ export const tripFacts = (d: TripBoardSaved, b: TripBoardData, today: string, lo
     ...(cost ? [{ label: cost.missing.length ? 'So far' : 'In all', value: cost.low === cost.high ? whole(cost.low) : `${whole(cost.low)} to ${whole(cost.high)}` }] : []),
     { label: 'Picked', value: picks ? String(picks) : 'Nothing yet' },
     ...(b.brief.stops.length > 1 ? b.brief.stops.slice(0, 4).map((s) => {
-      const { nights } = stopWhen(b.brief, s.key, when);
+      const { nights } = stopWhen(b.brief, s.key, bedWhen(when));
       return { label: s.name, value: s.nights === undefined ? 'A stop' : nights ? nightsWords(nights) : short.has(s.key) ? 'Too short for it' : 'No night there' };
     }) : [])
   ];
@@ -294,10 +381,11 @@ export const tripFacts = (d: TripBoardSaved, b: TripBoardData, today: string, lo
 
 /** The planned days still ahead, dated by the slider. Nothing here has a time, because the research gives none. */
 export const planDates = (d: TripBoardSaved, b: TripBoardData, today: string): { at: string; label: string; travel: boolean; place?: string }[] => {
-  const { when, from } = datesOf(d, b.brief);
+  const { view, from, marks } = savedView(d, b);
   if (from === 'open') return [];
-  const away = findMarks(d, b).hidden;
-  return plannedDays(b, when).days
+  const { when } = view;
+  const { picked, hidden: away } = marks;
+  return plannedDays(b, when, picked, away).days
     .flatMap((x) => x.items.filter((i) => i.kind !== 'tip' && i.kind !== 'free' && !away.has(i.key) && !(i.ref && away.has(i.ref))).map((i) => ({
       at: addDays(when.start, x.n - 1), label: i.title, travel: i.kind === 'travel', ...(b.brief.stops.find((s) => s.key === x.placeKey) ? { place: b.brief.stops.find((s) => s.key === x.placeKey)!.name } : {})
     })))

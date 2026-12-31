@@ -83,6 +83,10 @@ const LAZY_ONLY: ProOnly[] = [
   { name: 'classic drawing engine', markers: ['STRICT_STYLE_LOCK_UNRESOLVED'] },
   { name: 'image model catalogue', markers: ['The everyday choice: pages up to 4K, and careful edits.'] },
   { name: 'file reader (components/reader)', markers: ['These pages are pictures, so there are no words to mark or find.', 'Save it as EPUB, then open it here.'] },
+  // The live app has a form of its own with the same button, so only the front page's sign-in is looked for.
+  { name: 'sign-in page', markers: ['Enter a valid email address to resend verification'] },
+  // Putting a saved trip away needs shared/trip/basics.ts only; the sums of a board on the screen come with the board.
+  { name: 'trip board sums (shared/trip/when.ts)', markers: ['so you need the room from'] },
 ];
 
 /**
@@ -129,9 +133,13 @@ const LAZY_ONLY: ProOnly[] = [
  * shared/evidence/whole.ts, shared/context/copies.ts), and the feedback panel comes after the page
  * (components/feedback/FeedbackHost.tsx): 303,974 B. What is left (+7,703 B) has to be there from the first moment:
  * saving a chat that two devices changed, what may be kept of a card's lent facts, and clearing one account's things
- * when another signs in. The ceiling is the measured size plus the same ~2 KB of noise.
+ * when another signs in. The ceiling was the measured size plus the same ~2 KB of noise.
+ *
+ * The sign-in page left the first load (the cut D17b planned): a visitor who only looks around no longer pays for it, and
+ * its code is fetched once the front page has settled or a pointer reaches "Sign in" (services/viewPrefetch.ts).
+ * 306,913 B before, 299,791 B after, on the same tree. The ceiling comes down with it.
  */
-const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 306_000, 'live.html': 330_850 };
+const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 301_800, 'live.html': 330_850 };
 
 /**
  * The first-load STYLESHEET ceiling per HTML entry (CL-6): the gzip -9 bytes of the stylesheets the page

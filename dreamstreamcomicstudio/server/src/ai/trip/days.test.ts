@@ -337,6 +337,18 @@ describe('the clock and the airport', () => {
     const later = await plan(board([HANOI(4)], { ...flight('2027-05-11T07:00'), stays: [STAY], sights: grid(6, 'hanoi', 21.03, 105.85) }));
     expect(later.days[1].items[0]).toMatchObject({ kind: 'stay', note: expect.stringContaining('so you need the room from day 2.') });
   });
+  it('keeps the bed of a town they land in before dawn on the day they move on', async () => {
+    const HUE = place('hue', 'Hue', 16.46, 107.59, 3, { tz: 'Asia/Bangkok', countryCode: 'VN', country: 'Vietnam' });
+    const flight = (arrives: string) => ({ legs: [leg('home', 'hanoi', [option('f', 'flight', 1200, { departs: '2027-05-10T20:00', arrives })])], stays: [STAY] });
+    const night = await plan(board([HANOI(1), HUE], flight('2027-05-11T01:20')));
+    expect(night.days[1].items[0]).toMatchObject({ kind: 'stay', ref: 'st', note: expect.stringContaining('You land before dawn, so you need the room from day 1.') });
+    expect(night.days[1].items[1]).toMatchObject({ kind: 'travel', title: expect.stringContaining('Hue') });
+    expect(night.gaps.filter((g) => g.key === 'gap-night-hanoi')).toEqual([]);
+    // Down after breakfast, that night was in the air.
+    const day = await plan(board([HANOI(1), HUE], flight('2027-05-11T08:20')));
+    expect(day.days.flatMap((d) => refs(d, 'stay'))).toEqual([]);
+    expect(day.gaps.find((g) => g.key === 'gap-night-hanoi')?.text).toContain('the night there is spent on the way');
+  });
   it('puts the room and the first look around on the day they land', async () => {
     const { days } = await plan(board([HANOI(4)], { ...fly('hanoi'), stays: [STAY], sights: grid(6, 'hanoi', 21.03, 105.85) }));
     expect(refs(days[0], 'stay')).toEqual([]);

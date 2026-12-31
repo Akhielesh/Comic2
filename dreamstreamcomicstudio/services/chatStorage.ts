@@ -28,7 +28,7 @@ import type { ChatTurnFailure } from './chatErrors';
 import { mergeChats } from './chatMerge';
 import type { LibraryRef } from './library/reference';
 import type { FileRef } from './reader/askAbout';
-import { allowBack, pullBodies, pullManifest, pullOne, pushSession, pushProject, readSyncBase, removeRemote, REMOVED_HERE, syncDecision, writeSyncBase } from './chatSync';
+import { allowBack, noteAgreed, pullBodies, pullManifest, pullOne, pushSession, pushProject, readSyncBase, removedCopy, removeRemote, syncDecision, writeSyncBase } from './chatSync';
 import { getLocalOwner, getUnownedDataOwner } from './localOwner';
 
 const DB_NAME = 'dreamstream_chat';
@@ -572,15 +572,19 @@ export const saveChatSessionHere = async (session: ChatSession): Promise<void> =
 // --- One chat, more than one writer ---------------------------------------------
 //
 // Every save writes the whole chat, and a chat can be open in two tabs and on two devices. A copy that did not grow out
-// of the stored row is therefore joined with it (chatMerge.ts), never written over it. `rev` on the stored row says whose
-// it is: this page's own (its next save grew out of it), or a row another tab, the account or a merge wrote, which
-// a copy grew out of only when it carries the same mark. The account's copy is guarded the same way (chatSync.ts).
+// of the stored row is therefore joined with it (chatMerge.ts), never written over it. `rev` on the stored row says which
+// write it is: one of this page's own (its next save grew out of it), or one of another tab, the account or a merge, which
+// a copy grew out of only when it carries the same mark. Each write has a mark of its own: a page's second save holds more
+// than the first one, which another tab may have read. The account's copy is guarded the same way (chatSync.ts).
 
-const PAGE_REV = `page.${crypto.randomUUID()}`;
+const PAGE_REV = `page.${crypto.randomUUID()}.`;
+let writes = 0;
+const ownRev = (): string => `${PAGE_REV}${(writes += 1)}`;
+const wroteHere = (row: ChatSession): boolean => Boolean(row.rev?.startsWith(PAGE_REV));
 const joinedRev = (): string => `joined.${crypto.randomUUID()}`;
 
 /** Whether a copy held by this page already has everything the stored row has. */
-const grewFrom = (copy: ChatSession, stored: ChatSession): boolean => stored.rev === copy.rev || stored.rev === PAGE_REV;
+const grewFrom = (copy: ChatSession, stored: ChatSession): boolean => stored.rev === copy.rev || wroteHere(stored);
 
 /** A chat's stored row changed under the copies held by this page. */
 export interface ChatRowChange {
@@ -615,7 +619,7 @@ const putSession = async (session: ChatSession): Promise<{ row: ChatSession; own
   // Shop prices may only be kept for minutes, and a map service's times not at all: the saved card asks again when it is opened.
   const turns = savedTurns(session.turns ?? []) as ChatTurn[];
   const tagged = tagForSave(session.turns && turns !== session.turns ? { ...session, turns } : session);
-  let row: ChatSession = { ...tagged.row, rev: PAGE_REV };
+  let row: ChatSession = { ...tagged.row, rev: ownRev() };
   let joined = false;
   try {
     await changeSessionRow(session.id, (stored) => {
@@ -634,15 +638,17 @@ const putSession = async (session: ChatSession): Promise<{ row: ChatSession; own
 
 /** Send a stored chat to the account. When the account's copy had moved on, the two are joined there, and here. */
 const sendSession = (row: ChatSession): void => {
+  if (deletedThisSession.has(row.id)) return; // deleted while it was being read or written here
   const { rev: _here, ...sent } = row;
   void pushSession(sent, (joined) => void keepJoined(joined)).catch(() => {});
 };
 
-/** What the account's copy became when it was joined with this device's: kept here too. */
-const keepJoined = async (joined: ChatSession): Promise<void> => {
+/** What the account's copy became when it was joined with this device's: kept here too. Resolves with the row it became. */
+const keepJoined = async (joined: ChatSession): Promise<ChatSession | null> => {
   let row: ChatSession | null = null;
   try {
     await changeSessionRow(joined.id, (stored) => {
+      if (deletedThisSession.has(joined.id)) keepForUndo(joined);
       if (!stored || deletedThisSession.has(joined.id) || rowOwner(stored) !== rowOwner(joined)) return null;
       // Saved again while it was being sent: that save goes up after this one, and is joined there in turn.
       row = { ...mergeChats(normalizeSession(stored), joined), updatedAt: Math.max(stored.updatedAt || 0, joined.updatedAt || 0), rev: joinedRev() };
@@ -652,6 +658,7 @@ const keepJoined = async (joined: ChatSession): Promise<void> => {
     /* the next sync brings it */
   }
   if (row) tellRowChanged({ session: row });
+  return row;
 };
 
 const contentOf = (s: ChatSession): string => stableStringify({ ...normalizeSession(s), updatedAt: 0, rev: undefined, ownerUserId: undefined });
@@ -685,13 +692,14 @@ const takeRemote = async (remote: ChatSession, at: number, owner: string, base: 
 
 /**
  * Bring one chat up to date with what another tab or another device did to it (the open chat, once each time the person
- * comes back to the page: one small request, and its body only when it changed there). Quiet when it cannot be asked.
+ * comes back to the page, and one chosen in the list: one small request, and its body only when it changed there). Quiet
+ * when it cannot be asked.
  */
 export const refreshChatSession = async (id: string): Promise<void> => {
   try {
     const stored = await runTransaction<ChatSession | undefined>('readonly', (store) => store.get(id));
     if (!stored || !isVisible(stored) || deletedThisSession.has(id)) return;
-    if (stored.rev !== PAGE_REV) tellRowChanged({ session: stored });
+    if (!wroteHere(stored)) tellRowChanged({ session: stored });
     const owner = rowOwner(stored);
     if (!pushable(owner) || !owner) return;
     const key = `session:${id}`;
@@ -704,7 +712,7 @@ export const refreshChatSession = async (id: string): Promise<void> => {
     const at = bodies.updatedAt.get(key) ?? there;
     const taken = await takeRemote(remote, at, owner, base);
     if (!taken) return;
-    writeSyncBase(owner, { ...readSyncBase(owner), [key]: at });
+    noteAgreed(owner, { [key]: at });
     if (taken.ahead) sendSession(taken.row);
   } catch {
     /* the next save joins the two */
@@ -720,10 +728,21 @@ const deletedThisSession = new Set<string>();
 /** Ids of sessions/projects deleted during this browsing session (resurrection guard). */
 export const wasDeletedThisSession = (id: string): boolean => deletedThisSession.has(id);
 
-/** Deletes still being written: one that is undone at once waits for its own. */
-const deleting = new Map<string, Promise<void>>();
+/**
+ * Copies of chats deleted on this page with words it had not seen: another device's, met by the delete or by a save on its
+ * way. They wait here for Undo, also through a second delete, until the chat is stored on this device again.
+ */
+const forUndo = new Map<string, ChatSession>();
+const keepForUndo = (copy: ChatSession): void => {
+  const other = forUndo.get(copy.id);
+  forUndo.set(copy.id, other && other !== copy ? mergeChats(other, copy) : copy);
+};
 
-export const deleteChatSession = (id: string): Promise<void> => {
+/** Deletes still being written: one that is undone at once waits for its own. */
+const deleting = new Map<string, Promise<ChatSession | undefined>>();
+
+/** Resolves with this device's row (another tab may have written it last), for Undo. The account is told after that. */
+export const deleteChatSession = (id: string): Promise<ChatSession | undefined> => {
   deletedThisSession.add(id);
   const run = deleteSessionRow(id).finally(() => {
     if (deleting.get(id) === run) deleting.delete(id);
@@ -732,25 +751,45 @@ export const deleteChatSession = (id: string): Promise<void> => {
   return run;
 };
 
-const deleteSessionRow = async (id: string): Promise<void> => {
+const deleteSessionRow = async (id: string): Promise<ChatSession | undefined> => {
+  let here: ChatSession | undefined;
   try {
     // Only the current owner's chat (a stale screen after an account switch can't delete another's).
     const existing = await runTransaction<ChatSession | undefined>('readonly', (store) => store.get(id));
-    if (!existing || isVisible(existing)) await runTransaction('readwrite', (store) => store.delete(id));
+    if (!existing || isVisible(existing)) {
+      await runTransaction('readwrite', (store) => store.delete(id));
+      here = existing;
+    }
   } catch {
     /* ignore */
   }
-  void removeRemote('session', id, currentUser()).catch(() => {});
+  void removeRemote('session', id, currentUser(), keepForUndo);
+  return here;
 };
 
-/** Undo of a delete: the chat as it was, on this device at once and in the account when the delete there has ended. */
-export const restoreChatSession = async (session: ChatSession): Promise<void> => {
-  await deleting.get(session.id);
+/**
+ * Undo of a delete: the chat as it was, on this device at once and in the account when the delete there has ended.
+ * `taken` is what deleteChatSession gave: what another tab or another device had added comes back with it.
+ */
+export const restoreChatSession = async (session: ChatSession, taken?: Promise<ChatSession | undefined>): Promise<void> => {
+  // With the delete over, the chat may be shown at once: what the caller tells the other views is not turned away.
+  const running = deleting.get(session.id);
+  if (running) await running;
   deletedThisSession.delete(session.id);
   const saved = await putSession({ ...session, updatedAt: Date.now() });
-  await allowBack('session', session.id, saved?.owner);
-  // Deleted again meanwhile: it stays gone.
-  if (saved && pushable(saved.owner) && !deletedThisSession.has(session.id)) sendSession(saved.row);
+  if (!saved) return; // deleted again meanwhile: it stays gone
+  let { row } = saved;
+  const takeIn = async (copy: ChatSession): Promise<boolean> => {
+    const kept = await keepJoined(copy);
+    row = kept ?? mergeChats(row, copy);
+    return Boolean(kept);
+  };
+  const here = await taken?.catch(() => undefined);
+  if (here && !grewFrom(session, here)) await takeIn(here);
+  await allowBack('session', session.id, saved.owner);
+  const there = forUndo.get(session.id);
+  if (there && (await takeIn(there))) forUndo.delete(session.id);
+  if (pushable(saved.owner)) sendSession(row);
 };
 
 // --- Projects (folders) ------------------------------------------------------
@@ -774,7 +813,7 @@ export const saveChatProject = async (project: ChatProject): Promise<void> => {
   } catch {
     /* ignore */
   }
-  if (pushable(owner)) void pushProject(row).catch(() => {});
+  if (pushable(owner) && !deletedThisSession.has(project.id)) void pushProject(row).catch(() => {});
 };
 
 /** `{ ownerUserId }` of this tab's account (else the device's owner), or nothing (nobody). */
@@ -805,7 +844,7 @@ export const deleteChatProject = async (id: string): Promise<void> => {
   } catch {
     /* ignore */
   }
-  void removeRemote('project', id, currentUser()).catch(() => {});
+  void removeRemote('project', id, currentUser());
 };
 
 /** Undo of a project's delete. Its chats are filed in it again by the caller, who knows which ones they were. */
@@ -857,13 +896,18 @@ export const syncFromCloud = async (): Promise<boolean> => {
   for (const entry of manifest.entries) {
     remoteAt.set(entry.key, entry.updatedAt);
     // Deleted here while the account could not be told: it is told now, and the row never comes back.
-    if (base[entry.key] === REMOVED_HERE) {
-      void removeRemote(entry.kind, entry.id, owner).catch(() => {});
+    if (removedCopy(base[entry.key], entry.updatedAt)) {
+      void removeRemote(entry.kind, entry.id, owner, keepForUndo);
       continue;
     }
     // Rows deleted during this browsing session are never re-inserted (or pushed), even if the
     // manifest predates the delete — otherwise a just-deleted chat resurrects everywhere.
     if (deletedThisSession.has(entry.id)) continue;
+    // Deleted here on an earlier visit, and written in on another device since: it comes back with those words.
+    if (base[entry.key] < 0) {
+      delete base[entry.key];
+      void allowBack(entry.kind, entry.id, owner);
+    }
     const local: Owned & { updatedAt?: number } | undefined = entry.kind === 'session' ? rawS.get(entry.id) : rawP.get(entry.id);
     // A local row with the same id that belongs to another account is left alone.
     if (local && !unclaimed(local) && rowOwner(local) !== owner) continue;
@@ -916,7 +960,7 @@ export const syncFromCloud = async (): Promise<boolean> => {
 
   // Record what this sync settled; keep what the base knew about everything else (a failed pull, a
   // push that landed meanwhile — chatSync records each push as it lands).
-  writeSyncBase(owner, { ...readSyncBase(owner), ...nextBase });
+  noteAgreed(owner, nextBase);
 
   for (const row of joinedHere) sendSession(row);
 

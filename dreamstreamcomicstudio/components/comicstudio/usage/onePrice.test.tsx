@@ -21,6 +21,7 @@ import { priceBookFromSources, priceSheetOf } from '../../../shared/comic/priceB
 import { DOLLAR_CONTEXT } from '../../../services/costDisplay';
 import { __resetPriceSheetForTests, __seedPriceSheetForTests } from '../../../services/priceSheet';
 import { costFormat } from '../conversation/cost';
+import { pageDrawUsd } from '../board/boardModel';
 import { PagesTab } from '../board/PagesTab';
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from '../board/__fixtures__/sampleDoc';
 import { CastCard } from '../conversation/cards/CastCard';
@@ -59,8 +60,8 @@ const SURFACES: Record<string, string[]> = {
   'comicstudio/style/lookPick.ts': ['quoteStyleOptions'],
   'comicstudio/conversation/panels/QualityPanel.tsx': ['jobUnitUsd', 'jobQcUsd'],
   'comicstudio/timeline/BookTimeline.tsx': ['redrawPrice', 'pageDrawUsd', 'planUsd'],
-  'comicstudio/timeline/VersionStack.tsx': ['redrawPrice'],
-  'comicstudio/history/HistoryPanel.tsx': ['redrawPrice'],
+  'comicstudio/timeline/VersionStack.tsx': ['redrawPrice', 'pageDrawUsd'],
+  'comicstudio/history/HistoryPanel.tsx': ['pageDrawUsd'],
   'images/ImagePrice.tsx': ['standaloneQuoteUsd'],
   // Planning states its cost: "Draft page plan" in the studio.
   'comicstudio/conversation/DirectorDraftControl.tsx': ['planningQuote']
@@ -181,6 +182,23 @@ describe('the screen names the book’s price', () => {
     expect(header().textContent).toContain(fmt.approx(gate.usd));
     expect(header().textContent).not.toContain(fmt.approx(everything));
     expect(estimatePlanRender(held, true, book).estimate.usd).toBe(gate.usd);
+  });
+
+  it('a page whose character needs a new picture: the page menu, the timeline and the History offer name the server gate\'s figure, that picture in it', () => {
+    // Maya is drawn and current, then her clothes changed: her picture is marked (shared/comic/pictureFreshness.ts).
+    const drawn = (status: 'ready' | 'stale') =>
+      makeSampleDoc((d) => {
+        d.cast.forEach((c) => (c.sheet = { ...c.sheet, status: 'ready' }));
+        d.cast.find((c) => c.id === 'ch_maya')!.sheet.status = status;
+      });
+    const opts = (d: ComicDoc) => ({ byok: true, tier: d.settings.quality, modelOverride: d.settings.imageModelOverride, pageIds: ['pg_1'], force: true, prices: book });
+    const [current, changed] = [drawn('ready'), drawn('stale')];
+    // The server's quote for a forced redraw is this one (server/src/comic/onePrice.parity.test.ts checks it).
+    const gate = quoteRenderPages(changed, opts(changed));
+    expect(gate.sheetIds).toEqual(['ch_maya']);
+    expect(pageDrawUsd(changed, 'pg_1', true, book)).toBe(gate.usd);
+    expect(gate.usd).toBeGreaterThan(pageDrawUsd(current, 'pg_1', true, book));
+    expect(pageDrawUsd(current, 'pg_1', true, book)).toBe(quoteRenderPages(current, opts(current)).usd);
   });
 
   it('governed: the same price as a share of the usage, and no dollar sign anywhere on the board', () => {

@@ -32,7 +32,7 @@ describe('the trip a chat is about', () => {
 
   it('carries the trip and none of the research, and the server reads it back whole', () => {
     const context = tripContextOf([{ artifacts: [card(board())] }], none)!;
-    expect(Object.keys(context)).toEqual(['tripId', 'brief']);
+    expect(Object.keys(context)).toEqual(['tripId', 'brief', 'air']);
     expect(JSON.stringify(context).length).toBeLessThan(3_000);
     expect(sanitizeTripContext(JSON.parse(JSON.stringify(context)))).toEqual(context);
   });
@@ -66,7 +66,8 @@ describe('what the person did on the saved board', () => {
   it('reads the dates and the picks from it, and leaves out dates nobody moved', async () => {
     const b = board();
     expect((await saveTripBoard(b)).status).toBe('saved');
-    expect(savedTripChoices(b.tripId)).toEqual({ brief: b.brief });
+    // The flight of the sample lands the next day, and the chat counts the nights from there.
+    expect(savedTripChoices(b.tripId)).toEqual({ brief: b.brief, air: { lands: 1 } });
 
     const { datasetId } = tripBoardFor(b.tripId)!;
     const { togglePick } = await import('../shared/board/data/tripBoard');

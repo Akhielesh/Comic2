@@ -12,9 +12,10 @@
 // thumbnails, which must be the same 480w variants.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, within } from '@testing-library/react';
 import { variantFor, type AssetRef, type Card, type ComicDoc, type Page } from '../../../../shared/comic/doc';
 import { CardRenderer } from './CardRenderer';
+import { resetRendersDetails } from './RendersCard';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from '../testing/fixtures';
 
 const AT = 1_762_300_000_000;
@@ -116,7 +117,10 @@ const openChat = (doc: ComicDoc = f8312c86()) => {
   );
 };
 
-beforeEach(showDollarPrices);
+beforeEach(() => {
+  showDollarPrices();
+  resetRendersDetails();
+});
 afterEach(resetUsageStatus);
 
 describe.each([1, 2, 3])('the f8312c86-shaped chat at device pixel ratio %i', (dpr) => {
@@ -148,6 +152,17 @@ describe.each([1, 2, 3])('the f8312c86-shaped chat at device pixel ratio %i', (d
     // Mid-run: the pages strip fills in with the 9 drawn pages, the cover still drawing.
     const live = openChat(midRun());
     expect(allSmall(live.container).length).toBeGreaterThanOrEqual(13);
+  });
+
+  it('picking a page asks for no other picture, and for no larger file', () => {
+    const { container } = openChat();
+    const before = allSmall(container);
+    const pages = within(within(container).getByRole('radiogroup', { name: 'Pages in this run' })).getAllByRole('radio');
+    expect(pages).toHaveLength(9);
+    for (const page of pages) {
+      fireEvent.click(page);
+      expect(allSmall(container)).toEqual(before);
+    }
   });
 
   it('loads ≤ 0.6 MB of images (was ≈ 4.6 MB of originals)', () => {

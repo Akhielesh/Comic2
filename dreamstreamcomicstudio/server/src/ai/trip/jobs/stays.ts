@@ -11,7 +11,7 @@
 
 import type { TripBoardData, TripBrief, TripGap, TripMonthPrice, TripPlace, TripPoint, TripPrice, TripStay, TripWhen } from '../../../../../shared/trip/types.js';
 import { agesOf, childrenInWords } from '../../../../../shared/trip/ages.js';
-import { addDays, bedWhen, endOf, landingOf, monthsBetween, roomsTaken, stopWhen } from '../../../../../shared/trip/when.js';
+import { addDays, bedWhen, endOf, monthsBetween, onTheirWays, roomsTaken, stopWhen } from '../../../../../shared/trip/when.js';
 import { providerRoomToday } from '../../../lib/providerUsage.js';
 import { saysDiet } from '../../../lib/travel/diet.js';
 import { cityPriceIndex, hotelDetail, hotelRates, LITEAPI_PAGE, liteapiIndexReady, liteapiReady, type LiteDetail, type LiteFees, type LiteHotel } from '../../../lib/travel/liteapi.js';
@@ -331,16 +331,15 @@ export interface RoomAgain {
  */
 export const roomsForTheirNights = async (env: TripEnv, board: Pick<TripBoardData, 'brief' | 'legs' | 'stays' | 'sources'>, waitMs: number): Promise<RoomAgain[]> => {
   const { brief, when, book } = env;
-  const landing = landingOf(board, when.start);
-  const lands = landing?.days;
-  if (!lands || waitMs < LEAST_MS) return [];
+  const real = onTheirWays(board, when).when;
+  if ((!real.lands && !real.onward) || waitMs < LEAST_MS) return [];
   // Whoever lands before dawn needs the bed of the night before: then nothing has to be asked again.
-  const trip = bedWhen({ ...when, lands, ...(landing.early ? { early: true as const } : {}) });
+  const trip = bedWhen(real);
   const urls = new Map(board.sources.map((s) => [s.key, s.url]));
   const each = await Promise.all(brief.stops.map(async (stop): Promise<RoomAgain[]> => {
     const asked = stopWhen(brief, stop.key, { start: when.start, nights: when.nights });
     const at = stopWhen(brief, stop.key, trip);
-    if (at.nights < 1 || at.start === asked.start) return [];
+    if (at.nights < 1 || (at.start === asked.start && at.nights === asked.nights)) return [];
     const dated = board.stays.filter((s) => s.placeKey === stop.key && s.price?.basis === 'live' && s.price.per === 'night' && s.price.when === asked.start);
     if (!dated.length) return [];
     const guests = guestsOf(brief);

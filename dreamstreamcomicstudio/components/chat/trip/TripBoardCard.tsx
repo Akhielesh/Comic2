@@ -78,7 +78,8 @@ const Glance: React.FC<Shown & { save: TripSaveState | null }> = ({ board, when,
   const progress = progressOf(board);
   const cut = cutParts(board);
   const next = useMemo(() => (progress ? null : nextStep(board, view.when, edits.hidden, todayHere())), [progress, board, view.when, edits.hidden]);
-  const { budget, flight } = view;
+  // The fare of these very days, as on the slider and in the total: the month's lowest may be for another day.
+  const { budget, fare: flight } = view;
   const facts = [
     ...view.climate.slice(0, 2).map((c) => ({
       key: c.placeKey, label: brief.stops.find((s) => s.key === c.placeKey)?.name ?? '', value: degreeRange(c.highC.low, c.highC.high, unit),

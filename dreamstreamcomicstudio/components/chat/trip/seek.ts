@@ -27,6 +27,14 @@ export const noFare = (board: Pick<TripBoardData, 'status' | 'brief' | 'monthPri
 const WEATHER: Record<Seek, string> = { looking: 'checking past years', cut: 'not checked', done: 'not known' };
 export const noWeather = (board: Status): string => WEATHER[seekOf(board, ['climate'])];
 
+/** What the board itself says about a town with an empty list: nobody looked there, nobody answered, or it was searched. */
+export type Sought = 'skipped' | 'unanswered' | 'searched';
+export const soughtIn = ({ gaps }: Pick<TripBoardData, 'gaps'>, section: TripSectionKey, name: string, keys: readonly string[]): Sought => {
+  // The same said of many towns is one gap that names them all and belongs to none.
+  const said = gaps.filter((g) => g.section === section && g.text.includes(name) && (!g.placeKey || keys.includes(g.placeKey))).map((g) => g.text);
+  return said.some((t) => /\bnot looked up\b/i.test(t)) ? 'skipped' : said.some((t) => /\bjust now\b/i.test(t)) ? 'unanswered' : 'searched';
+};
+
 export const CUT_NOTE = 'Not finished. The answer ended before this was checked.';
 
 /**

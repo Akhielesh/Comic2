@@ -2,7 +2,7 @@
 // worked out from the board, so the page and the chat card say the same thing.
 import { canonicalUrl } from '../../../shared/citations';
 import type { TripBoardData, TripBrief, TripSectionKey, TripWhen } from '../../../shared/trip/types';
-import { endOf, type BudgetView } from '../../../shared/trip/when';
+import { bedWhen, endOf, type BudgetView } from '../../../shared/trip/when';
 import { formatDay, formatMoney } from './format';
 import { bookBy, stopWhen, type DatedLink } from './listModel';
 import { fareLinks, inWords, partyWords } from './priceModel';
@@ -90,12 +90,12 @@ export interface RouteStep {
   /** Nights there on the chosen dates. Absent on the way out and on a one stop trip, where the head says it already. */
   nights?: number;
 }
-/** The way there, in order, with the nights each stop gets on the chosen dates. */
+/** The way there, in order, with the nights in a bed each stop gets on the chosen dates, as the rooms and the budget count them. */
 export const routeOf = (brief: TripBrief, when: TripWhen): RouteStep[] => {
   const split = brief.stops.length > 1 && brief.stops.every((s) => s.nights);
   return [
     ...(brief.origin ? [{ key: brief.origin.key, name: brief.origin.name }] : []),
-    ...brief.stops.map((s) => ({ key: s.key, name: s.name, ...(split ? { nights: stopWhen(brief, s.key, when).nights } : {}) }))
+    ...brief.stops.map((s) => ({ key: s.key, name: s.name, ...(split ? { nights: stopWhen(brief, s.key, bedWhen(when)).nights } : {}) }))
   ];
 };
 

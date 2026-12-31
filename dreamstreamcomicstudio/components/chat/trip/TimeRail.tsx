@@ -22,7 +22,7 @@ import { useRested } from './pace';
 import { PlaceName } from './PlaceName';
 import { BASIS_WORDS, PER_WORDS, formatDay, formatMinutes, formatMoney, formatMonth, formatSpan, monthBasis } from './format';
 import {
-  addMonths, fareNote, lastStart, longestFrom, moveTo, nightsWords, partOfMonth, railDays, railEvents, railMonths, railWeeks, rainWords, sameWhen, stayValueText, stayWords,
+  addMonths, fareNote, lastStart, longestFrom, monthLabels, moveTo, nightsWords, partOfMonth, railDays, railEvents, railMonths, railWeeks, rainWords, sameWhen, stayValueText, stayWords,
   stretchTo, weekdayOf, wetWords, type RailMonth
 } from './railModel';
 import { noFare, noFlights, noWeather, seekOf, type Seek } from './seek';
@@ -532,14 +532,12 @@ const Lane: React.FC<{
 );
 
 const MonthRow = memo<{ months: readonly RailMonth[]; current: string; frame: LaneFrame; onPick(month: string): void }>(function MonthRow({ months, current, frame, onPick }) {
+  const labels = monthLabels(months, frame.width / frame.days);
   return (
     <div role="group" aria-label="Go to a month">
       {months.map((m, i) => {
         const w = ((m.to - m.from) / frame.days) * frame.width;
         const year = (i === 0 || m.month.endsWith('-01')) && w >= 72;
-        // The rest of a month at the end of the window: a lone "J" among whole names could be three months.
-        const cut = w < 30 && months.length > 2 && (months[1].to - months[1].from) / frame.days * frame.width >= 30;
-        const text = cut ? null : w >= 30 ? formatMonth(m.month, 'short') : formatMonth(m.month, 'short').slice(0, 1);
         const on = m.month === current;
         return (
           <button
@@ -551,7 +549,7 @@ const MonthRow = memo<{ months: readonly RailMonth[]; current: string; frame: La
             className={cn('absolute inset-y-0 rounded-[var(--ds-radius-sm)] text-center text-[13px] leading-5 transition-colors duration-[var(--ds-motion-medium)] hover:bg-[var(--ds-hover)]', on ? 'font-semibold text-[var(--ds-ink)]' : 'text-[var(--ds-muted)]', FOCUS_RING)}
             style={{ left: px((m.from / frame.days) * frame.width) + 1, width: Math.max(8, px(w) - 2) }}
           >
-            {text}
+            {labels[i]}
             {year && <span className="font-normal text-[var(--ds-muted)]">{` ${m.month.slice(0, 4)}`}</span>}
           </button>
         );
@@ -713,7 +711,7 @@ const EventLane = memo<{ board: TripBoardData; events: readonly EventView[]; fra
           type="button"
           // One stop for Tab, the arrows walk along the calendar.
           tabIndex={i === Math.min(stop, placed.length - 1) ? 0 : -1}
-          aria-label={`${e.name}, ${formatSpan(e.on.from, e.on.to)}${e.effect ? `. ${e.effect}` : ''}. Go to these dates`}
+          aria-label={`${e.name}, ${formatSpan(e.on.from, e.on.to)}${e.effect ? `. ${e.effect.trim().replace(/\.$/, '')}` : ''}. Go to these dates`}
           onClick={() => onPick(e)}
           onFocus={() => {
             setStop(i);

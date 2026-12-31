@@ -104,7 +104,7 @@ export interface TripData {
   expenses: TripExpense[];
   /** Brought over from a researched trip board, with the dates it had then. */
   planned?: TripPlanned[];
-  fromBoard?: { tripId: string; start: string; end: string };
+  fromBoard?: { tripId: string; start: string; end: string; /** The days written for each row, "2027-06-16" or "2027-06-16/2027-06-19": a row with other ones was moved by hand. */ dates?: Record<string, string> };
 }
 
 // --------------------------------------------------- a researched trip ------

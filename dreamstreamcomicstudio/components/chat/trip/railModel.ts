@@ -91,6 +91,24 @@ export const railMonths = (board: Pick<TripBoardData, 'monthPrices' | 'brief'>):
   })).filter((m) => m.to > m.from);
 };
 
+/** "May" in the size of the rail needs so many pixels. */
+const NAME_ROOM = 28;
+/**
+ * What stands on each month of the rail, `dayWidth` pixels a day. Whole months all have a short name, or all a letter: one
+ * form for the row. Only a month the window cuts off stays bare when its rest is too narrow for the name.
+ */
+export const monthLabels = (months: readonly RailMonth[], dayWidth: number): (string | null)[] => {
+  const wide = (m: RailMonth) => (m.to - m.from) * dayWidth >= NAME_ROOM;
+  // The last day of the window is where the rail ends, so a last month that is all there counts one day less.
+  const whole = months.filter((m) => m.to - m.from >= daysBetween(`${m.month}-01`, addMonths(`${m.month}-01`, 1)) - 1);
+  const named = whole.every(wide);
+  // A lone "J" among whole names could be three months.
+  return months.map((m) => {
+    const name = formatMonth(m.month, 'short');
+    return named && wide(m) ? name : named && whole.length ? null : name.slice(0, 1);
+  });
+};
+
 /** Everything on the calendar inside the window. A yearly date appears once for each year the window touches. */
 export const railEvents = (board: Pick<TripBoardData, 'events' | 'brief'>): EventView[] => {
   const { windowFrom, windowTo } = board.brief;

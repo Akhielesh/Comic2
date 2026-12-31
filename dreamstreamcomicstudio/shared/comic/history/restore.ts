@@ -283,7 +283,7 @@ export const restoreOps = (current: ComicDoc, version: ComicDoc, scope: RestoreS
     }
     case 'cover': {
       const part: RestorePart = scope.part === 'text' || scope.part === 'art' ? scope.part : 'all';
-      const out: RestoreSet = { cover: version.cover, coverPart: part };
+      const out: RestoreSet = { cover: version.cover, coverPart: part, ...(part === 'text' ? {} : { coverPicked: true as const }) };
       if (part !== 'art') {
         const cur = i18nOf(current).editions;
         const editions: Record<string, EditionMerge> = {};

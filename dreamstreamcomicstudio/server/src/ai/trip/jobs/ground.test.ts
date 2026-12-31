@@ -206,6 +206,10 @@ describe('Cusco to Aguas Calientes, read off pages', () => {
     const r = await groundJob.run(env);
     expect(text(r, 'cusco')).toBe('The guide to Cusco was read, but it names no way of getting around clearly enough to show.');
     expect(text(r, 'aguas')).toBe('No guide could be read about getting around Aguas Calientes.');
+    // The one who reads the pages did not answer: then nobody knows what the guide names.
+    const silent = makeEnv(brief());
+    silent.env.pull = createPull(async () => null, silent.book);
+    expect(text(await groundJob.run(silent.env), 'cusco')).toBe('No guide could be read about getting around Cusco.');
   });
 
   it('puts what they like first and leaves out what they refuse', async () => {

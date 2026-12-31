@@ -849,12 +849,16 @@ describe('POST /projects/:id/stream', () => {
     expect(gated.gate).toMatchObject({ status: 'open', reason: 'policy', action: { type: 'render_cover' } });
     expect(gated.gate!.estimateUsd).toBeCloseTo(fresh, 4);
     expect(gated.cover.render.status).not.toBe('ready');
-    // The card says the price changed, in the wording this gate's own id picks from the voice's lines (simple-creation.md
-    // § Studio lines: a line rotates by a seed, so two gates in a row don't read the same).
-    const staleLines = lineVariants('gate_stale', 'balanced');
-    const said = staleLines[variantIndex('gate_stale', staleLines.length, gated.gate!.id)];
-    const saidShape = new RegExp(said.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+'));
-    expect(gated.conversation.some((m) => saidShape.test(m.text))).toBe(true);
+    // Both amounts read "a little of your usage" to this person, so the card asks for the go-ahead and never says a price
+    // moved from those words to the same words (amounts that do read differently: jobs.models.test.ts). The wording is the
+    // one this gate's own id picks from the voice's lines (simple-creation.md § Studio lines: a line rotates by a seed).
+    const shapeOf = (key: 'gate_stale' | 'gate_ready') => {
+      const lines = lineVariants(key, 'balanced');
+      const line = lines[variantIndex(key, lines.length, gated.gate!.id)];
+      return new RegExp(line.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*'));
+    };
+    expect(gated.conversation.some((m) => shapeOf('gate_ready').test(m.text))).toBe(true);
+    expect(gated.conversation.some((m) => shapeOf('gate_stale').test(m.text))).toBe(false);
     expect((events[events.length - 1] as Extract<StudioEvent, { type: 'done' }>).spentUsd ?? 0).toBe(0);
 
     // The same click carrying the price that holds runs at once.

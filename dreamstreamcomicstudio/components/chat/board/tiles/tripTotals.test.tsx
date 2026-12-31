@@ -8,9 +8,13 @@ import { savedView, takeResearch, togglePick, tripFacts, tripLine } from '../../
 import { picksToTrip } from '../../../../shared/board/data/tripPicks';
 import type { TripBoardSaved } from '../../../../shared/board/data/types';
 import { sampleTripBoard } from '../../../../shared/trip/sample';
-import type { TripBoardData } from '../../../../shared/trip/types';
+import type { TripBoardArtifact, TripBoardData } from '../../../../shared/trip/types';
+import { tripView } from '../../../../shared/trip/when';
 import type { TripBoardState } from '../../../../services/board/tripBoard';
 import { NO_EDITS, type TripEdits } from '../../trip/contract';
+import { DensityProvider } from '../../artifacts/kit';
+import { SlimRail } from '../../trip/SlimRail';
+import TripBoardCard from '../../trip/TripBoardCard';
 import { TripBoardView } from '../../trip/TripBoardView';
 import { TripGlance } from './TripGlance';
 
@@ -49,5 +53,43 @@ describe('the total of a saved trip', () => {
     expect({ inTile, fact, line }).toEqual({ inTile: onPage, fact: onPage, line: onPage });
     // The costs are written down line by line, each rounded by itself.
     onPage.forEach((n, i) => expect(Math.abs(Number(n.replace(',', '')) - sum[i])).toBeLessThanOrEqual(2));
+  });
+});
+
+describe('the fare of a saved trip', () => {
+  /** The month from 700 dollars, and a fare that was read for these very days at 890. */
+  const board = (): TripBoardData => {
+    // Checked today: on a later day it is a price that was live then.
+    const b = { ...sampleTripBoard(), asOf: new Date().toISOString() };
+    b.monthPrices = b.monthPrices.map((p) => (p.what === 'flight' && p.month === '2027-06' ? { ...p, low: 700, high: undefined, basis: 'reported' } : p));
+    const out = b.legs.find((l) => l.from === b.brief.origin!.key)!;
+    out.options = [{ ...out.options.find((o) => o.mode === 'flight')!, price: { low: 890, currency: 'USD', per: 'person', basis: 'live', covers: 'round trip', when: '2027-06-28', src: ['s-live'] } }];
+    return b;
+  };
+  const when = { start: '2027-06-28', nights: 6 };
+  const flights = (root: HTMLElement) => [...root.querySelectorAll('dt')].find((x) => x.textContent === 'Flights')!.nextElementSibling!.textContent!;
+
+  it('is the one the slider names, on the tile and on the small card', () => {
+    const b = board();
+    const slim = render(<SlimRail board={b} view={tripView(b, when)} shown onWhen={vi.fn()} />);
+    expect(slim.container.textContent).toContain('$890');
+    slim.unmount();
+    const trip = { status: 'ready', board: b, when, dates: 'you', setWhen: vi.fn(), edits: NO_EDITS, lost: { picks: [], notes: [] }, locked: false, unsaved: false } as unknown as React.ComponentProps<typeof TripGlance>['trip'];
+    const tile = render(<TripGlance trip={trip} saved={saved(b, when.start, when.nights, [])} onOpen={vi.fn()} />);
+    expect(flights(tile.container)).toBe('from $890per person, live price');
+    tile.unmount();
+    const card = render(<DensityProvider value="compact"><TripBoardCard data={b as TripBoardArtifact} preview /></DensityProvider>);
+    expect(flights(card.container)).toBe('from $890 per person, live price');
+  });
+});
+
+describe('two flights of one airline', () => {
+  it('are named by the way they go, on the tile that names the picks', () => {
+    const [b, when] = [sampleTripBoard(), { start: '2027-06-28', nights: 6 }];
+    const edits: TripEdits = { ...NO_EDITS, picked: new Set(['fly-direct', 'home-tap']) };
+    const trip = { status: 'ready', board: b, when, dates: 'you', setWhen: vi.fn(), edits, lost: { picks: [], notes: [] }, locked: false, unsaved: false } as unknown as React.ComponentProps<typeof TripGlance>['trip'];
+    const tile = render(<TripGlance trip={trip} saved={saved(b, when.start, when.nights, ['fly-direct', 'home-tap'])} onOpen={vi.fn()} />);
+    expect(tile.container.textContent).toContain('TAP Air Portugal out');
+    expect(tile.container.textContent).toContain('TAP Air Portugal home');
   });
 });

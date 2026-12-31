@@ -7,6 +7,7 @@ import { sampleTripBoard } from '../../../shared/trip/sample';
 import type { TripBoardData, TripWhen } from '../../../shared/trip/types';
 import { addDays, endOf, stopWhen, tripView } from '../../../shared/trip/when';
 import { NO_EDITS, type TripSectionProps } from './contract';
+import { routeOf } from './boardFacts';
 import { ClimateSection } from './ClimateSection';
 import { DatesSection } from './DatesSection';
 import { FoodSection } from './FoodSection';
@@ -18,7 +19,7 @@ import { SightSection } from './SightSection';
 import { StaySection } from './StaySection';
 import { StopStrip } from './StopStrip';
 import { TripHero } from './TripHero';
-import { tripMapModel } from './tripMap.model';
+import { tripMapModel, tripScene } from './tripMap.model';
 
 /** Lisbon for three nights, Coimbra for one, Porto for two, with a place to stay in each. No night on the way. */
 const three = (): TripBoardData => {
@@ -119,6 +120,24 @@ describe('landing the day after leaving, with one night planned at the first sto
     const to = onWhen.mock.calls[0][0] as TripWhen;
     expect(to.start).toBe(DAY);
     expect(stopWhen(b.brief, 'lisbon', { ...to, lands: 1 }).nights).toBe(1);
+  });
+
+  it('is a night in a bed when they land before dawn, and every place on the board counts it', () => {
+    const b = board();
+    const dawn = { ...when, early: true as const };
+    const image = { url: 'https://example.com/a.jpg', alt: 'A square', credit: 'Somebody', pageUrl: 'https://example.com' };
+    b.photos = b.brief.stops.map((s) => ({ ...image, alt: s.name }));
+    const view = { ...tripView(b, dawn), when: dawn };
+    expect(noNightWords(b.brief, 'lisbon', dawn)).toBeNull();
+    const { container } = render(<TripTooShort brief={b.brief} view={{ when: dawn }} onWhen={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    render(<><TripHero board={b} when={dawn} mode="card" /><StopStrip board={b} view={view} /><StaySection board={b} view={view} edits={NO_EDITS} mode="page" /></>);
+    expect(routeOf(b.brief, dawn).map((s) => s.nights)).toEqual([undefined, 1, 3, 3]);
+    expect(within(screen.getByRole('list', { name: 'The way' })).getByText('Lisbon').parentElement).toHaveTextContent('Lisbon 1 night');
+    expect(within(screen.getByRole('list', { name: 'The stops' })).getByText(/^1 night, /)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/no night/i);
+    const scene = tripScene(tripMapModel(b, view, NO_EDITS), b.brief, 'stays', 0, '', new Set());
+    expect(scene.pins.find((p) => p.key === 'town:lisbon')?.note).toBe('1 night');
   });
 
   it('is a day they do have there: food and sights keep it', () => {

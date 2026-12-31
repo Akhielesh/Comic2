@@ -126,6 +126,9 @@ export const judge = (tags: Record<string, string>, named: Named | null, known: 
       if (one && !against.some((a) => a.text === one.text)) against.push(one);
       // A vegan kitchen stood in for a Jain one until its own page named the garlic.
       if (one && d === 'jain' && here !== 'ask' && !/^(?:only|yes)$/i.test(tags['diet:jain'] ?? '')) here = 'ask';
+    } else if (named && heldBy(named, d).inAll) {
+      // Meat on the menu is no news to a vegetarian. Meat in every dish leaves them nothing to order.
+      return null;
     }
     if (matchRank(here) > matchRank(match)) match = here;
     if (why && !reasons.includes(why)) reasons.push(why);

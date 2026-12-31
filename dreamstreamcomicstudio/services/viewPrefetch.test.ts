@@ -36,6 +36,16 @@ describe('a view fetched before it is asked for', () => {
     expect(dashboard).toHaveBeenCalledTimes(1);
   });
 
+  it('somebody who is signed out most likely wants the sign-in page next', async () => {
+    const [signIn, comics] = [vi.fn(() => Promise.resolve({})), vi.fn(() => Promise.resolve({}))];
+    registerView('auth', signIn);
+    registerView('dashboard', comics);
+    prefetchIdle('home', false);
+    await vi.advanceTimersByTimeAsync(PREFETCH_SETTLE_MS * 3);
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(comics).not.toHaveBeenCalled();
+  });
+
   it('the likely next one after the page settles, never on a slow or metered connection', async () => {
     const studio = vi.fn(() => Promise.resolve({}));
     registerView('comicstudio', studio);

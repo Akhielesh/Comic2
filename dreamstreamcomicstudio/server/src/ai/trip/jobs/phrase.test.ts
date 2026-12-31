@@ -129,6 +129,17 @@ describe('phraseJob', () => {
     expect(r.patch.gaps![0].links[0]).toMatchObject({ label: 'Your diet in Korean' });
     expect(r.patch.gaps![0].links[0].template).toContain('tl=ko&text=I%20do%20not%20eat%20meat');
   });
+  it('names no card that is not on the board', async () => {
+    const b = brief({ dietNote: 'no eggs, low salt', stops: [cusco, place('Lima', 'Peru', 'PE', 2), place('Seoul', 'South Korea', 'KR', 2)] });
+    const { r } = await run(b, 'No como carne ni pollo.', 'I do not eat meat or chicken.');
+    expect(r.patch.phrase).toBeUndefined();
+    expect(r.patch.gaps!.map((g) => g.text)).toEqual([
+      'A card for the waiter in Spanish could not be checked, so it was left out.',
+      'No card for the waiter says "low salt". Tell the kitchen yourself.',
+      'There is no card for the waiter in Korean either.'
+    ]);
+    expect(r.patch.gaps![2]).toMatchObject({ placeKey: 'Seoul', links: [{ template: expect.stringContaining('tl=ko') }] });
+  });
   it('refuses a card in the letters of another language, even when it translates back well', async () => {
     const { r, ask } = await run(brief(), '肉、鶏肉、魚、魚介類、卵は食べません。スープやソースに入っていても食べません。牛乳とチーズは食べられます。', BACK);
     expect(r.patch.phrase).toBeUndefined();

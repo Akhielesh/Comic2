@@ -8,6 +8,7 @@
 // earlier one back, an earlier take was reused, a failed redraw kept the old one) reads "earlier picture".
 
 import { findPage, getRender, renderTargetKey, type Card, type ComicDoc, type RenderState, type RenderTarget } from '../../../../shared/comic/doc';
+import { pageStepOf, wantsALook, type PageStep } from '../../../../shared/comic/pageStep';
 import { progressState, type ProgressState } from '../../../../shared/comic/renderOutcome';
 import { listWords } from '../../../../shared/comic/settle';
 import { failureFacts, failureKind, failureReason } from './failure';
@@ -296,21 +297,52 @@ const WHY: Record<Attention['why'], string> = {
 };
 
 /**
- * Why this page is marked on the result's picture row, or null. The run wrote the marks (`attention`, at `postedAt`); a
- * page drawn, fixed or checked again since is not marked any more, so an old result never points at a page that is fine.
+ * The mark this page still carries on the result's picture row, or null. The run wrote the marks (`attention`, at
+ * `postedAt`); a page drawn, fixed or checked again since is not marked any more, so an old result never points at a page
+ * that is fine.
  */
-export const attentionOf = (item: ProgressItem, attention: readonly Attention[] | undefined, postedAt?: number): string | null => {
+const markOf = (item: ProgressItem, attention: readonly Attention[] | undefined, postedAt?: number): Attention['why'] | null => {
   if (item.target.kind !== 'page' || !Array.isArray(attention)) return null;
   const id = item.target.id;
   const mark = attention.find((a) => a?.pageId === id);
   if (!mark || !WHY[mark.why]) return null;
-  if (mark.why === 'failed') return item.state === 'failed' ? WHY.failed : null;
-  if (mark.why === 'withheld') return item.state === 'withheld' ? WHY.withheld : null;
+  if (mark.why === 'failed' || mark.why === 'withheld') return item.state === mark.why ? mark.why : null;
   if (item.state !== 'drawn') return null;
   const since = typeof postedAt === 'number' && postedAt > 0 ? postedAt : Infinity;
   const newer = (t: number | undefined): boolean => typeof t === 'number' && t > since;
-  return newer(item.render?.asset?.at) || newer(item.render?.qc?.checkedAt) ? null : WHY.layout;
+  return newer(item.render?.asset?.at) || newer(item.render?.qc?.checkedAt) ? null : 'layout';
 };
+
+/** Why this page is marked, in words, or null. */
+export const attentionOf = (item: ProgressItem, attention: readonly Attention[] | undefined, postedAt?: number): string | null => {
+  const why = markOf(item, attention, postedAt);
+  return why && WHY[why];
+};
+
+// ── The page the finished card speaks for ────────────────────────────────────
+
+/** One page of a finished run: its picture, its mark and its own next step. */
+export interface PagePick {
+  item: ProgressItem;
+  mark: string | null;
+  step: PageStep;
+}
+
+/** The run's pages in reading order, each with its next step (shared/comic/pageStep.ts). */
+export const pagePicks = (doc: ComicDoc, p: Pick<RunProgress, 'items'>, attention: readonly Attention[] | undefined, postedAt?: number): PagePick[] =>
+  p.items
+    .flatMap((item): PagePick[] => {
+      const page = item.target.kind === 'page' ? findPage(doc, item.target.id) : undefined;
+      if (!page) return [];
+      const why = markOf(item, attention, postedAt);
+      const step = pageStepOf(doc, page, { offPlan: why === 'layout' });
+      // The mark goes with its line: a page whose notes were all set aside is not marked any more.
+      return [{ item, mark: why && (why !== 'layout' || step.kind === 'fault') ? WHY[why] : null, step }];
+    })
+    .sort((a, b) => a.step.n - b.step.n);
+
+/** The page picked before anyone taps: the first one the run marked, else the first one worth a look, else the first page. */
+export const firstPick = (picks: readonly PagePick[]): PagePick | undefined => picks.find((x) => x.mark) ?? picks.find((x) => wantsALook(x.step)) ?? picks[0];
 
 /** The run's message says how many were drawn itself ("All 8 pages are drawn.", "Page 2 is drawn again."). */
 export const saysTheResult = (text: string | undefined): boolean => /\b(?:is|are) drawn\b|\bcould not be drawn\b/.test(text ?? '');

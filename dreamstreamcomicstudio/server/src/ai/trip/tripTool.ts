@@ -8,7 +8,7 @@
 import type { ApiUsage } from '../../../../apiTypes.js';
 import type { TripChatContext } from '../../../../shared/trip/context.js';
 import type { TripBoardData, TripBrief } from '../../../../shared/trip/types.js';
-import { stopWhen } from '../../../../shared/trip/when.js';
+import { plannedNights } from '../../../../shared/trip/when.js';
 import type { ToolContext, ToolExecResult, ToolLive } from '../tools/types.js';
 import { PLAN_TRIP_PARAMETERS, PLAN_TRIP_TOOL_NAME } from './args.js';
 import type { TripRun, TripRunDeps } from './contract.js';
@@ -45,10 +45,13 @@ export const planTripParameters = (hasTrip: boolean): Record<string, unknown> =>
       }
     : { ...PLAN_TRIP_PARAMETERS };
 
-/** The trip being changed, as the person left it: on the dates and with the nights the slider shows them. */
-const baseOf = ({ tripId, brief, when }: TripChatContext): { tripId: string; brief: TripBrief } =>
+/**
+ * The trip being changed, as the person left it: on the dates and with the nights the slider shows them. A night on the way
+ * to a town belongs to that town here: written back without it, the next plan would lose that night once more.
+ */
+const baseOf = ({ tripId, brief, when, air }: TripChatContext): { tripId: string; brief: TripBrief } =>
   when
-    ? { tripId, brief: { ...brief, stops: brief.stops.map((s) => ({ ...s, nights: stopWhen(brief, s.key, when).nights })), start: when.start, nights: when.nights } }
+    ? { tripId, brief: { ...brief, stops: brief.stops.map((s, i) => ({ ...s, nights: plannedNights(brief, { ...when, ...air })?.[i] ?? s.nights })), start: when.start, nights: when.nights } }
     : { tripId, brief };
 
 export const homeOf = (ctx?: ToolContext): TripRunDeps['home'] => {

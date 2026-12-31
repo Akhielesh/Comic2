@@ -9,6 +9,8 @@ export interface TripChatContext {
   brief: TripBrief;
   /** Where the person left the time slider, when that is not where the board opened. */
   when?: TripWhen;
+  /** The nights the ways there take on those dates, as the board counts them (onTheirWays). The server has no flights to read them off. */
+  air?: Pick<TripWhen, 'lands' | 'early' | 'onward'>;
   /** Names of the stays, places and rides they picked on the board. */
   picked?: string[];
 }

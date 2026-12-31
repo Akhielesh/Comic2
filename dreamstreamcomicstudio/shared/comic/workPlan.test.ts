@@ -352,6 +352,17 @@ describe('the book kind (KID-4: Make my comic)', () => {
     expect(planGrew({ steps: [step('sheets', 0.04, { count: 2 })] }, [{ kind: 'sheets', count: 3 }])).toBe(true);
   });
 
+  it('a picture that has to be drawn again stops what would be drawn from the old one, and nothing after that', () => {
+    const at = (pages: 'todo' | 'done', cover: 'todo' | 'done') => ({
+      steps: [step('sheets', 0.04, { count: 2, status: 'done' }), step('pages', 0.2, { count: 4, status: pages }), step('cover', 0.06, { status: cover }), step('ready', 0)]
+    });
+    const again = [{ kind: 'sheets' as const, count: 1 }];
+    expect(planGrew(at('todo', 'todo'), [...again, { kind: 'pages', count: 4 }])).toBe(true);
+    expect(planGrew(at('done', 'todo'), again)).toBe(true);
+    expect(planGrew(at('done', 'done'), again)).toBe(false); // everything approved is drawn: the ending offers the rest
+    expect(planGrew(at('done', 'todo'), [{ kind: 'cover' }])).toBe(false);
+  });
+
   it('"Show me the pages before you draw" stops at the first paid row after the writing; with nothing to write there is none', () => {
     const steps = [step('read', 0.01), step('plan', 0.01), step('ready', 0), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 })];
     expect(pagesFirstRow(steps)?.kind).toBe('sheets');
@@ -546,6 +557,24 @@ describe('the one offer (Book card)', () => {
   it('waits while the pages are being written, for an old plan of work too', () => {
     expect(offerWaits(offered(), { planning: true })).toBe('writing');
     expect(offerWaits({ ...offered(), workPlan: offer({ kind: 'run' }) }, { planning: true })).toBe('writing');
+  });
+
+  it('waits while character pictures are being drawn, for the rest of a run too', () => {
+    const drawing = (status: 'queued' | 'rendering' | 'ready' | 'failed') => plannedDoc().cast.map((c, i) => (i ? c : { ...c, sheet: { ...emptyRender(), status } }));
+    for (const kind of ['book', 'run'] as const) {
+      for (const status of ['queued', 'rendering'] as const) expect(offerWaits({ ...offered(undefined, { cast: drawing(status) }), workPlan: offer({ kind }) })).toBe('sheets');
+      for (const status of ['ready', 'failed'] as const) expect(offerWaits({ ...offered(undefined, { cast: drawing(status) }), workPlan: offer({ kind }) })).toBeNull();
+    }
+  });
+
+  it('the rest of a stopped book waits while a page or the cover is drawn beside it; a first book does not', () => {
+    const doc = plannedDoc();
+    const page = { pages: doc.pages.map((p, i) => (i ? p : { ...p, render: { ...emptyRender(), status: 'queued' as const } })) };
+    const cover = { cover: { ...doc.cover, render: { ...emptyRender(), status: 'rendering' as const } } };
+    for (const busy of [page, cover]) {
+      expect(offerWaits({ ...offered(undefined, busy), workPlan: offer({ kind: 'run' }) })).toBe('drawing');
+      expect(offerWaits({ ...offered(undefined, busy), workPlan: offer({ kind: 'book' }) })).toBeNull();
+    }
   });
 
   it('waits for the look: its price, its drawing, then the pick; a pick or a message brings the card back', () => {

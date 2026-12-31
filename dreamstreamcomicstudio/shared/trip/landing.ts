@@ -35,20 +35,19 @@ export const isWayIn = (leg: Pick<TripLeg, 'kind' | 'from' | 'to'>, brief: Pick<
 export const landingHour = (board: Pick<TripBoardData, 'brief' | 'legs'>, leg: Pick<TripLeg, 'kind' | 'from' | 'to'>, trip: TripWhen, picks: ReadonlySet<string> = NOTHING, hidden: ReadonlySet<string> = NOTHING): LandingHour | null => {
   const { brief, legs } = board;
   if (!isWayIn(leg, brief)) return null;
-  const flights = legs
-    .filter((l) => l.kind !== 'local' && l.to === leg.to)
-    .flatMap((l) => l.options.filter((o) => o.mode === 'flight' && !hidden.has(o.key)).map((o) => ({ o, day: legWhen(brief, l, trip).start })));
+  const into = legs.filter((l) => l.kind !== 'local' && l.to === leg.to);
+  const flights = into.flatMap((l) => l.options.filter((o) => o.mode === 'flight' && !hidden.has(o.key)).map((o) => ({ o, day: legWhen(brief, l, trip).start })));
   if (brief.refuse?.includes('flight') || !flights.length) return null;
   const hourOf = ({ o, day }: { o: TripOption; day: string }): string | null => {
     if (!o.departs || !o.arrives || !CLOCK.test(o.arrives) || o.departs.slice(0, 10) !== day) return null;
     const days = daysBetween(day, o.arrives.slice(0, 10));
     return days >= -1 && days <= 3 ? o.arrives.slice(0, 16) : null;
   };
-  const chosen = flights.find((f) => picks.has(f.o.key));
-  const plan = legs.filter((l) => l.kind !== 'local' && l.to === leg.to).map((l) => wayTaken(board, l, picks, hidden)?.key);
-  const known = chosen ?? flights.find((f) => plan.includes(f.o.key) && hourOf(f)) ?? flights.find((f) => hourOf(f));
+  // Who goes there on the ground does not land, however many flights there are. Any flight will do only while nobody knows how they go.
+  const taken = into.flatMap((l) => wayTaken(board, l, picks, hidden) ?? []);
+  const known = taken.length ? flights.find((f) => taken.some((o) => o.key === f.o.key) && hourOf(f)) : flights.find((f) => hourOf(f));
   const at = known && hourOf(known);
-  return at ? { at, flight: known.o.name, picked: !!chosen, others: flights.length - 1 } : null;
+  return at ? { at, flight: known.o.name, picked: picks.has(known.o.key), others: flights.length - 1 } : null;
 };
 
 const RIDES: readonly TripMode[] = ['train', 'bus', 'shuttle', 'ferry', 'metro'];

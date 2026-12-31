@@ -38,10 +38,10 @@ import { DashboardsView } from '../DashboardsView';
 vi.setConfig({ testTimeout: 20_000 });
 const flush = () => act(async () => {});
 const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
-const show = async () => {
+const show = async (onAsk?: React.ComponentProps<typeof DashboardsView>['onAsk']) => {
   render(
     <>
-      <DashboardsView />
+      <DashboardsView onAsk={onAsk} />
       <ToastHost />
     </>
   );
@@ -208,6 +208,21 @@ describe('a trip on its board', () => {
     await show();
     expect(page()).toHaveTextContent('This trip is not on this device');
     expect(screen.queryByTestId('plan')).toBeNull();
+  });
+
+  it('hands a question to the chat with the trip as it stands, on the dates and with the bed they chose', async () => {
+    await saved((b) => { b.brief.start = '2027-04-10'; });
+    const onAsk = vi.fn();
+    await show(onAsk);
+    fireEvent.click(await within(page()).findByRole('button', { name: 'Later' }));
+    fireEvent.click(within(page()).getByRole('button', { name: 'Pick the stay' }));
+    const bar = screen.getByRole('textbox', { name: 'Change this board, or ask about it' });
+    fireEvent.change(bar, { target: { value: 'ask is a week too long' } });
+    await act(async () => void fireEvent.submit((bar as HTMLInputElement).form!));
+    const [text, trips, about] = onAsk.mock.calls[0];
+    expect([text, trips]).toEqual(['is a week too long', [sampleTripBoard().tripId]]);
+    expect(about()).toMatch(/^The trip: from Chicago to Lisbon .*Apr 20, 2027 to Apr 26, 2027/);
+    expect(about()).toContain(sampleTripBoard().stays[0].name);
   });
 
   it('waits for a word before a trip saved while signed out goes to an account', async () => {

@@ -1,6 +1,6 @@
 // A researched trip on a board. Extra large it is not a tile at all: it is the page, full width above the other tiles.
 // In any smaller size it is an ordinary tile with the dates, the price and the picks, and opens in full.
-import React, { Suspense, lazy, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, Info, Luggage } from 'lucide-react';
 import type { BoardSection, BoardTile } from '../../../../shared/board/types';
 import { sizeOf } from '../../../../shared/board/tileKinds';
@@ -8,7 +8,7 @@ import { whenWords } from '../../../../shared/board/data/tripBoard';
 import type { DatasetOf } from '../../../../shared/board/data/types';
 import { claimBoards } from '../../../../services/customDashboards';
 import { getDataset } from '../../../../services/board/datasets';
-import { useLentFacts } from '../../../../services/board/lentFacts';
+import { asOnScreen, lentFacts, useLentFacts } from '../../../../services/board/lentFacts';
 import { TRIP_TILE, claimTripsOf, savePicksToTrip, useTripBoard, useTripInMine, type PicksResult, type TripBoardState } from '../../../../services/board/tripBoard';
 import { cn } from '../../../../lib/utils';
 import { Button, ErrorBoundary } from '../../../ds';
@@ -220,6 +220,8 @@ export interface TripTileProps {
 
 const Tile: React.FC<TripTileProps> = ({ tile, wide, across, tall, full, actions }) => {
   const trip = useTripBoard(tile.datasetId);
+  // The same trip may stand open on a page of its own, with fares that are only lent: the tile counts what it counts.
+  useSyncExternalStore(lentFacts.subscribe, lentFacts.version, lentFacts.version);
   if (full)
     return (
       <div className="min-w-0 px-5 pb-5">
@@ -228,7 +230,7 @@ const Tile: React.FC<TripTileProps> = ({ tile, wide, across, tall, full, actions
       </div>
     );
   const saved = tile.datasetId ? getDataset(tile.datasetId) : null;
-  const data = trip.status === 'ready' && saved?.kind === 'tripboard' ? (saved as DatasetOf<'tripboard'>).data : null;
+  const data = trip.status === 'ready' && saved?.kind === 'tripboard' ? asOnScreen((saved as DatasetOf<'tripboard'>).data) : null;
   const face = data && tripFace(data);
   if (!face)
     return (

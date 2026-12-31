@@ -2,8 +2,8 @@
 //
 // Every row it writes has an id made from what the row is about, so pressing the button again changes those rows and
 // never adds them twice. What the person booked, timed, priced or moved by hand is theirs from then on.
-import type { TripBoardData, TripLeg, TripMode, TripWhen } from '../../trip/types.js';
-import { addDays, bedWhen, convert, endOf, legWhen, nightless, plannedDays, stopWhen } from '../../trip/when.js';
+import type { TripBoardData, TripDay, TripLeg, TripMode, TripWhen } from '../../trip/types.js';
+import { addDays, bedWhen, convert, endOf, legWhen, nightless, onTheirWays, plannedDays, stopWhen } from '../../trip/when.js';
 import { daysBetween } from './dates.js';
 import { sameValue } from './rows.js';
 import { bySchedule } from './trip.js';
@@ -18,25 +18,27 @@ const KIND: Partial<Record<TripMode, StopKind>> = { flight: 'flight', train: 'tr
 const SEAT: ReadonlySet<TripMode> = new Set<TripMode>(['flight', 'train', 'bus', 'shuttle', 'ferry']);
 
 /** The days at a stop, the same ones the board shows and its links open on. Null when the trip is too short for it. */
-const daysAt = (b: TripBoardData, placeKey: string, when: TripWhen): TripWhen | null => {
+const daysAt = (b: TripBoardData, placeKey: string, when: TripWhen, days: readonly TripDay[]): TripWhen | null => {
   const { stops } = b.brief;
   if (nightless(b.brief, placeKey, when) === 'short') return null;
   const own = stopWhen(b.brief, placeKey, when);
   if (stops.length < 2 || !stops.some((s) => s.nights === undefined)) return own;
   // Nobody said how long each stop is: the day plan may know the first day there, and no last day is made up.
-  const first = Math.min(...plannedDays(b, when).days.filter((x) => x.placeKey === placeKey).map((x) => x.n));
+  const first = Math.min(...days.filter((x) => x.placeKey === placeKey).map((x) => x.n));
   return { start: Number.isFinite(first) ? addDays(when.start, first - 1) : own.start, nights: 0 };
 };
 
 /** The day of a journey: where the day plan has it, else the day its links open on. */
-const legDay = (b: TripBoardData, leg: TripLeg, when: TripWhen): string => {
-  const planned = plannedDays(b, when).days.find((d) => d.items.some((i) => i.ref === leg.key || leg.options.some((o) => o.key === i.ref)))?.n;
+const legDay = (b: TripBoardData, leg: TripLeg, when: TripWhen, days: readonly TripDay[]): string => {
+  const planned = days.find((d) => d.items.some((i) => i.ref === leg.key || leg.options.some((o) => o.key === i.ref)))?.n;
   return planned ? addDays(when.start, planned - 1) : legWhen(b.brief, leg, when).start;
 };
 
 /** The stops the board would write for these dates, and the picks in towns the dates have no night or no day for. */
-const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { stops: TripStop[]; left: string[] } => {
+const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { stops: TripStop[]; left: string[]; /** The id a row had before a flight was known by its number. */ old: Map<string, string> } => {
   const { picked, hidden } = findMarks(d, b);
+  // The plan as the page has it: with the way they take to each town now.
+  const { days } = plannedDays(b, when, picked, hidden);
   const items = tripItems(b);
   const last = when.nights + 1;
   const left: string[] = [];
@@ -48,10 +50,14 @@ const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { sto
   };
   const out: TripStop[] = [];
   const done = new Set<string>();
+  const old = new Map<string, string>();
   const put = (key: string, stop: Omit<TripStop, 'id'>) => {
     if (done.has(key)) return;
     done.add(key);
-    out.push({ id: `${own(b.tripId)}${items.get(key)?.what ?? key}`, ...stop });
+    const item = items.get(key);
+    const id = `${own(b.tripId)}${item?.what ?? key}`;
+    if (item?.old) old.set(`${own(b.tripId)}${item.old}`, id);
+    out.push({ id, ...stop });
   };
 
   for (const leg of b.legs) {
@@ -65,7 +71,7 @@ const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { sto
         continue;
       }
       put(o.key, {
-        date: legDay(b, leg, when), kind: KIND[o.mode] ?? 'other',
+        date: legDay(b, leg, when, days), kind: KIND[o.mode] ?? 'other',
         title: leg.kind === 'local' ? `${o.name}, getting around ${place(leg.from) ?? leg.fromName}` : `${o.name}, ${route}`,
         ...(SEAT.has(o.mode) && leg.kind !== 'local' ? { toBook: true } : {})
       });
@@ -74,7 +80,7 @@ const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { sto
   }
   for (const s of b.stays.filter((x) => picked.has(x.key))) {
     // Whoever lands before dawn checks in the day before.
-    const own = daysAt(b, s.placeKey, bedWhen(when));
+    const own = daysAt(b, s.placeKey, bedWhen(when), days);
     if (!own || (known && !own.nights)) {
       done.add(s.key);
       left.push(s.name);
@@ -91,7 +97,7 @@ const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { sto
     if (f) put(key, { date, kind: 'food', title: f.name, place: place(f.placeKey, f.area) });
     return !!s || !!f;
   };
-  for (const x of plannedDays(b, when).days) {
+  for (const x of days) {
     for (const i of x.items) {
       if (i.kind === 'tip' || i.kind === 'free' || i.kind === 'stay' || hidden.has(i.key) || (i.ref && (hidden.has(i.ref) || done.has(i.ref)))) continue;
       if (i.ref && see(i.ref, day(x.n))) continue;
@@ -107,11 +113,11 @@ const wantedStops = (d: TripBoardSaved, b: TripBoardData, when: TripWhen): { sto
   // Picked, and not on any day of the plan: the first day there, until the person moves it.
   for (const key of picked) {
     const item = done.has(key) ? undefined : sight.get(key) ?? food.get(key);
-    const own = item && daysAt(b, item.placeKey, when);
+    const own = item && daysAt(b, item.placeKey, when, days);
     if (own) see(key, own.start);
     else if (item) left.push(item.name);
   }
-  return { stops: out.map((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as unknown as TripStop), left };
+  return { stops: out.map((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as unknown as TripStop), left, old };
 };
 
 /** The person wrote something on it: a code, a time, a price, a tick, or that it is booked. */
@@ -138,25 +144,35 @@ export interface PicksSaved {
   same: boolean;
 }
 
+const daysIn = (s: Pick<TripStop, 'date' | 'endDate'>): string => (s.endDate ? `${s.date}/${s.endDate}` : s.date);
+/** Ways to get there a trip that was written before its days were kept may have been counted with. */
+const LANDINGS: readonly Pick<TripWhen, 'lands' | 'early'>[] = [{}, { lands: 1 }, { lands: 1, early: true }, { lands: 2 }, { lands: 2, early: true }];
+
 /** The person's trip with the picks, the plan and the estimates of a trip board written into it. */
 export const picksToTrip = (d: TripBoardSaved, b: TripBoardData, trip: TripData): PicksSaved => {
   const { view } = savedView(d, b);
   const { when, budget: cost } = view;
   const mark = own(b.tripId);
-  const { stops: wanted, left } = wantedStops(d, b, when);
+  const { stops: wanted, left, old } = wantedStops(d, b, when);
   const from = trip.fromBoard?.tripId === b.tripId ? trip.fromBoard : undefined;
-  // What the board wrote then, whichever day the flight picked at that time landed on.
-  const then = new Map<string, TripStop[]>();
+  const known = new Set(trip.stops.map((s) => s.id));
+  /** The rows as the trip has them, a flight by its number. */
+  const rows = trip.stops.map((s) => (old.has(s.id) && !known.has(old.get(s.id)!) ? { ...s, id: old.get(s.id)! } : s));
+  // The days the board wrote then. An older trip does not have them: then whichever day the flight picked at that time landed on.
+  const then = new Map<string, string[]>();
   if (from) {
-    for (const lands of [0, 1, 2]) {
-      for (const s of wantedStops(d, b, { start: from.start, nights: Math.max(1, daysBetween(from.start, from.end)), lands }).stops) then.set(s.id, [...(then.get(s.id) ?? []), s]);
+    for (const [id, days] of Object.entries(from.dates ?? {})) then.set(old.get(id) ?? id, [days]);
+    const plain = { start: from.start, nights: Math.max(1, daysBetween(from.start, from.end)) };
+    const { picked, hidden } = findMarks(d, b);
+    for (const at of from.dates ? [] : [...LANDINGS.map((x) => ({ ...plain, ...x })), onTheirWays(b, plain, picked, hidden).when]) {
+      for (const s of wantedStops(d, b, at).stops) then.set(s.id, [...(then.get(s.id) ?? []), daysIn(s)]);
     }
   }
   const byId = new Map(wanted.map((s) => [s.id, s]));
-  const theirs = trip.stops.filter((s) => !s.id.startsWith(mark));
+  const theirs = rows.filter((s) => !s.id.startsWith(mark));
   let moved = 0;
   let removed = 0;
-  const kept = trip.stops.flatMap((s): TripStop[] => {
+  const kept = rows.flatMap((s): TripStop[] => {
     if (!s.id.startsWith(mark)) return [s];
     const next = byId.get(s.id);
     if (!next) {
@@ -166,7 +182,7 @@ export const picksToTrip = (d: TripBoardSaved, b: TripBoardData, trip: TripData)
     }
     const was = then.get(s.id);
     // Booked, or moved by hand: the date is theirs.
-    if (s.ref || s.toBook === false || (was && !was.some((w) => w.date === s.date && w.endDate === s.endDate))) return [s];
+    if (s.ref || s.toBook === false || (was && !was.includes(daysIn(s)))) return [s];
     if (next.date === s.date && next.endDate === s.endDate) return [s];
     moved += 1;
     const { endDate: _old, ...rest } = s;
@@ -174,6 +190,8 @@ export const picksToTrip = (d: TripBoardSaved, b: TripBoardData, trip: TripData)
   });
   const here = new Set(kept.map((s) => s.id));
   const fresh = wanted.filter((s) => !here.has(s.id) && !covered(theirs, s));
+
+  const written = new Set([...here, ...fresh.map((s) => s.id)]);
 
   const planned: TripPlanned[] = (cost?.lines ?? []).map((l) => ({
     id: `${mark}cost:${plain(l.label)}`, label: l.label, low: Math.round(l.low), high: Math.round(l.high), currency: cost!.currency,
@@ -198,10 +216,11 @@ export const picksToTrip = (d: TripBoardSaved, b: TripBoardData, trip: TripData)
     ...(trip.budget === undefined && budget !== null ? { budget: Math.round(budget) } : {}),
     stops: [...kept, ...fresh].sort(bySchedule),
     planned: [...wasPlanned.filter((p) => !p.id.startsWith(mark)), ...planned],
-    fromBoard: { tripId: b.tripId, ...span }
+    fromBoard: { tripId: b.tripId, ...span, dates: Object.fromEntries(wanted.filter((s) => written.has(s.id)).map((s) => [s.id, daysIn(s)])) }
   };
   const had = new Set(wasPlanned.map((p) => p.id));
-  const bare = (t: TripData) => ({ ...t, planned: (t.planned ?? []).map(({ updatedAt: _u, ...p }) => p) });
+  // The days it was written with say nothing new to anybody.
+  const bare = (t: TripData) => ({ ...t, fromBoard: t.fromBoard && { ...t.fromBoard, dates: undefined }, planned: (t.planned ?? []).map(({ updatedAt: _u, ...p }) => p) });
   return {
     data,
     added: { toBook: fresh.filter((s) => s.toBook).length, plans: fresh.filter((s) => !s.toBook).length, costs: planned.filter((p) => !had.has(p.id)).length },

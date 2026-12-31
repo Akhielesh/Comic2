@@ -233,6 +233,13 @@ describe('moving it by key', () => {
 });
 
 describe('moving it by word', () => {
+  it('names a month of 30 days as it names one of 31', () => {
+    // 468 px for 475 days: 30.5 px for May and 29.6 px for April.
+    show((b) => Object.assign(b.brief, { windowFrom: '2027-02-05', windowTo: '2028-05-25' }));
+    const names = within(screen.getByRole('group', { name: 'Go to a month' })).getAllByRole('button').map((b) => b.textContent);
+    expect(names).toEqual(['', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', '']);
+  });
+
   it('goes to a month and keeps the day', () => {
     show();
     fireEvent.click(screen.getByRole('button', { name: 'September 2027' }));
@@ -299,6 +306,11 @@ describe('moving it by word', () => {
     show((b) => b.climate.forEach((c) => { c.weeks = c.weeks.map(() => c.weeks[0]).map((w, i) => ({ ...w, week: c.weeks[i].week })); }));
     const row = screen.getByText('No week of these months has clearly better weather').closest('li')!;
     expect(row.textContent).toMatch(/Your dates: highs of \d+ to \d+°, rain on/);
+  });
+
+  it('is said with one full stop, also when the page it was read on wrote its own', () => {
+    show((b) => (b.events[0].effect = 'Many shops and museums close.'));
+    expect(screen.getByRole('button', { name: 'Freedom Day, Apr 25. Many shops and museums close. Go to these dates' })).toBeInTheDocument();
   });
 
   it('goes to a date on the calendar, and the arrows walk along it', () => {

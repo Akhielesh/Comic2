@@ -85,6 +85,72 @@ describe('following the answer', () => {
     vi.unstubAllGlobals();
   });
 
+  it('a press opens a card at once or not at all, and only a card that passes the end lets go', () => {
+    const grown: Array<() => void> = [];
+    vi.stubGlobal('ResizeObserver', class { constructor(fn: () => void) { grown.push(fn); } observe() {} disconnect() {} });
+    const now = vi.spyOn(Date, 'now');
+    height = PANE; // everything fits
+    render(<Thread text="done" />);
+    const pane = screen.getByTestId('pane');
+    const card = document.createElement('section');
+    card.setAttribute('data-widget-frame', '');
+    let tall = 100;
+    card.getBoundingClientRect = () => ({ height: tall }) as DOMRect;
+    pane.firstElementChild!.append(card);
+    const grow = (cardTo: number, to: number) => { tall = cardTo; height = to; act(() => grown.forEach((fn) => fn())); };
+    fireEvent.click(card);
+    grow(190, PANE);
+    expect(screen.getByText('following')).toBeTruthy();
+    // It opens little by little, past the end.
+    fireEvent.click(card);
+    grow(210, PANE + 20);
+    grow(230, PANE + 40);
+    expect(screen.getByText('let go')).toBeTruthy();
+    pane.scrollTop = 40;
+    act(() => { fireEvent.scroll(pane); });
+    expect(screen.getByText('following')).toBeTruthy();
+    // Pressed, nothing opened; it grows by itself much later (a refresh, a late picture).
+    fireEvent.click(card);
+    now.mockReturnValue(Date.now() + 5_000);
+    grow(330, PANE + 140);
+    expect(pane.scrollTop).toBe(140);
+    expect(screen.getByText('following')).toBeTruthy();
+    now.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('takes hold again when the card is closed and nothing is left below, but not under a person who scrolled up', () => {
+    const grown: Array<() => void> = [];
+    vi.stubGlobal('ResizeObserver', class { constructor(fn: () => void) { grown.push(fn); } observe() {} disconnect() {} });
+    const resize = (to: number) => { height = to; act(() => grown.forEach((fn) => fn())); };
+    height = 2_000;
+    render(<Thread text="done" />);
+    const pane = screen.getByTestId('pane');
+    const card = document.createElement('section');
+    card.setAttribute('data-widget-frame', '');
+    let tall = 60;
+    card.getBoundingClientRect = () => ({ height: tall }) as DOMRect;
+    pane.firstElementChild!.append(card);
+    fireEvent.click(card);
+    tall = 900;
+    resize(2_840);
+    expect(screen.getByText('let go')).toBeTruthy();
+    // Closed again: the scroller has not moved, so no scroll event comes.
+    fireEvent.click(card);
+    tall = 60;
+    resize(2_000);
+    expect(screen.getByText('following')).toBeTruthy();
+    resize(2_200);
+    expect(pane.scrollTop).toBe(1_700);
+    // Read a little further up: more words do not pull the thread back, however near its end it is.
+    pane.scrollTop = 1_690;
+    act(() => { fireEvent.scroll(pane); });
+    resize(2_205);
+    expect(pane.scrollTop).toBe(1_690);
+    expect(screen.getByText('let go')).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
   // The browser half was seen in Chromium: a line above the view closed, and the thread moved up by its height.
   it('has the browser keep its own hands off the scroller only while following', () => {
     height = 2_000;
@@ -209,6 +275,61 @@ describe('an answer longer than the pane', () => {
     act(() => { view.rerender(<Answer writing={null} news="ended" />); });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     expect(pane.scrollTop).toBe(3_500);
+  });
+
+  it('is kept in view when a button on a card asked for it, though that card then says so in a line', () => {
+    observed();
+    height = 2_000;
+    rows = [];
+    const view = render(<Answer writing={null} />);
+    const pane = screen.getByTestId('pane');
+    const card = document.createElement('section');
+    card.setAttribute('data-widget-frame', '');
+    let tall = 300;
+    card.getBoundingClientRect = () => ({ height: tall }) as DOMRect;
+    pane.firstElementChild!.append(card);
+    // The card's button sends the question (pin), and its status line comes with the question and the answer's start.
+    card.addEventListener('click', () => screen.getByRole('button', { name: 'send' }).click());
+    fireEvent.click(card);
+    tall = 332;
+    rows = [{ id: 'q', at: 2_032 }, { id: 'x', at: 2_110 }];
+    height = 2_150;
+    view.rerender(<Answer writing="x" />);
+    grow(2_150);
+    grow(2_300);
+    expect(pane.scrollTop).toBe(1_800);
+    grow(4_000);
+    expect(pane.scrollTop).toBe(2_016);
+  });
+
+  it('is still followed when a card asks for something more meanwhile', () => {
+    observed();
+    const { pane } = start(2_000, 2_080);
+    const card = document.createElement('section');
+    card.setAttribute('data-widget-frame', '');
+    let tall = 300;
+    card.getBoundingClientRect = () => ({ height: tall }) as DOMRect;
+    pane.firstElementChild!.append(card);
+    // The question waits in the message box until this answer is done.
+    card.addEventListener('click', () => window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: 'Hotels too' } })));
+    fireEvent.click(card);
+    tall = 332;
+    grow(2_300);
+    expect(pane.scrollTop).toBe(1_800);
+  });
+
+  it('is come back to at its first line, when it grew past the pane without a scroll', () => {
+    observed();
+    const { view, pane } = start(2_000, 2_080);
+    grow(2_490);
+    scrolled(pane);
+    // The last scroll event found the end near. The rest is written below, and nothing scrolls any more.
+    grow(2_800);
+    grow(3_600);
+    expect(pane.scrollTop).toBe(1_984);
+    view.unmount();
+    render(<Answer writing={null} news="ended" />);
+    expect(screen.getByTestId('pane').scrollTop).toBe(1_984);
   });
 
   it('a chat opened again in the middle of an answer goes to where it was left', () => {

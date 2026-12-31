@@ -254,7 +254,7 @@ const newOn = (day: DayView, before: DayView | undefined): { key: string; name: 
     .filter((e) => !before?.events.some((b) => b.key === e.key))
     .map((e) => ({ key: e.key, name: e.on.to > day.date ? `${e.name}, until ${formatDay(e.on.to)}` : e.name, effect: e.effect, src: e.src }));
 
-const airWords = (air: NonNullable<DayView['air']>): string => `In the air. You land on ${formatDay(air.until, 'weekday')}.${air.stuck ? ' What is planned here needs another day.' : ''}`;
+const airWords = (air: NonNullable<DayView['air']>): string => `${air.ground ? 'On the way. You arrive on' : 'In the air. You land on'} ${formatDay(air.until, 'weekday')}.${air.stuck ? ' What is planned here needs another day.' : ''}`;
 
 /** `town` is said where no heading over the days says it already. `maybeLater`: nothing says for certain which day they land. */
 const DayHead: React.FC<{ day: DayView; before?: DayView; board: Shared['board']; town: boolean; maybeLater: boolean }> = ({ day, before, board, town, maybeLater }) => {

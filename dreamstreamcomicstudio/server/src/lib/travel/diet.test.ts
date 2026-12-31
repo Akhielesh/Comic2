@@ -136,6 +136,57 @@ describe('rules in their own words', () => {
     expect(got.open.map((o) => o.foods)).toEqual(open);
     expect(hasFoodRule({ diet, dietNote })).toBe(true);
   });
+  it('a wish is not lost beside a food that is fine, in any order and with any mark between them', () => {
+    const notes = [
+      'no eggs, dairy is fine, low salt', 'low salt, no eggs, dairy is fine', 'dairy is fine; low salt; no eggs', 'no eggs - dairy is fine - low salt', 'no eggs but dairy is fine but low salt',
+      'low salt and dairy is fine, no eggs', 'no eggs, dairy is fine and low salt', 'no eggs (dairy is fine), low salt', 'no eggs, eats cheese, low salt'
+    ];
+    for (const dietNote of notes) expect(foodRules({ diet: ['eggless'], dietNote }).open, dietNote).toEqual([{ text: 'low salt', foods: '', serious: false }]);
+    const open = (dietNote: string) => foodRules({ diet: ['vegetarian'], dietNote }).open.map((o) => o.text);
+    expect(open('dairy is fine, garlic')).toEqual(['garlic']);
+    expect(open('eats cheese, diabetic')).toEqual(['diabetic']);
+    expect(open('cheese is fine if pasteurised')).toEqual(['cheese is fine if pasteurised']);
+    expect(open('no honey except in tea')).toEqual(['no honey except in tea']);
+    expect(foodRules({ diet: [], dietNote: 'chicken is fine if halal' })).toMatchObject({ rules: ['halal'], open: [] });
+    // What goes on with a list of what they do eat is still no rule.
+    expect(open('eats cheese, rice, tofu')).toEqual([]);
+    expect(open('dairy is fine, eggs too')).toEqual([]);
+    // The wish in the middle does not end the list it stands in.
+    expect(foodRules({ diet: [], dietNote: 'allergic to eggs, low salt, nuts' })).toMatchObject({ rules: ['eggless', 'nut-free'], serious: ['eggless', 'nut-free'], open: [{ text: 'low salt' }] });
+    expect(open('eats cheese, low salt, rice')).toEqual(['low salt']);
+  });
+  it('a wish about salt or how a dish is cooked is held against no kitchen', () => {
+    const [salt] = foodRules({ diet: ['vegetarian'], dietNote: 'low salt' }).open;
+    expect(cooksWith('Every dish is finished with sea salt at a low table.', salt)).toBeNull();
+  });
+  it('a food is no wish about how it is cooked, and what kills is no small matter', () => {
+    const read = (dietNote: string) => foodRules({ diet: [], dietNote });
+    expect(read('allergic to soft cheese and light cream').open).toEqual([
+      { text: 'allergic to soft cheese', foods: 'soft cheese', serious: true }, { text: 'light cream', foods: 'light cream', serious: true }
+    ]);
+    expect(read('raw fish, soft cheese').open.map((o) => o.foods)).toEqual(['raw fish', 'soft cheese']);
+    expect(read('no nuts, soft food').open).toEqual([{ text: 'soft food', foods: '', serious: false }]);
+    expect(read('small amounts of nuts kill him')).toEqual({ rules: ['nut-free'], serious: [], open: [] });
+    expect(read('my little one is allergic to milk')).toEqual({ rules: ['dairy-free'], serious: ['dairy-free'], open: [] });
+  });
+  it.each<[TripDiet[], string, TripDiet[], string[]]>([
+    [['kosher'], 'shellfish makes my wife ill, allergy', [], ['shellfish']],
+    [['kosher'], 'shellfish, severe allergy', [], ['shellfish']],
+    [['vegan'], 'milk, severe allergy', ['dairy-free'], []],
+    [['vegan'], 'egg. Severe allergy.', ['eggless'], []],
+    [['vegetarian'], 'fish, severe allergy', [], ['fish']],
+    [['vegetarian'], 'fish and shellfish (severe allergy)', [], ['fish', 'shellfish']],
+    [['vegan'], 'no onions. Milk, severe allergy', ['dairy-free'], []],
+    [['nut-free'], 'severe allergy, carries an epipen', ['nut-free'], []]
+  ])('an allergy named before the word is kept, whatever a rule about taste had covered: %j and "%s"', (diet, dietNote, serious, foods) => {
+    const got = foodRules({ diet, dietNote });
+    expect(got.serious).toEqual(serious);
+    expect(got.rules).toEqual([...new Set([...diet, ...serious])]);
+    expect(got.open.filter((o) => o.serious).map((o) => o.foods)).toEqual(foods);
+  });
+  it('an allergy to nothing that is named is said as it stands', () => {
+    expect(foodRules({ diet: ['vegan'], dietNote: 'severe allergy' }).open).toEqual([{ text: 'severe allergy', foods: '', serious: true }]);
+  });
   it('words that cannot be read are asked about, never taken for "eats everything"', () => {
     expect(foodRules({ diet: [], dietNote: 'eats non-veg' }).open).toHaveLength(1);
     expect(foodRules({ diet: [], dietNote: 'low salt' }).open).toHaveLength(1);
@@ -210,6 +261,20 @@ describe('what a page says a kitchen cooks with', () => {
     expect(cooksWith('Peanuts can be left out if you ask.', 'nut-free')).toBe('some');
     expect(cooksWith('Every dish has a story, and the walnut tables are lovely.', 'nut-free')).toBe('some');
     expect(cooksWith('Grilled fish and rice.', 'nut-free')).toBeNull();
+  });
+  it('knows what a rule of faith or taste leaves out of a dish', () => {
+    for (const d of ['halal', 'kosher', 'vegetarian', 'vegan', 'pescatarian'] as const) expect(cooksWith('Every dish is cooked with pork.', d), d).toBe('all');
+    expect(cooksWith('The pork belly is great.', 'halal')).toBe('some');
+    expect(cooksWith('Every dish is cooked in wine.', 'halal')).toBe('all');
+    expect(cooksWith('Every dish is paired with a wine.', 'halal')).toBeNull();
+    expect(cooksWith('Every bowl has turkey bacon.', 'halal')).toBeNull();
+    expect(cooksWith('Every dish has fish.', 'vegetarian')).toBe('all');
+    expect(cooksWith('Every dish has fish.', 'pescatarian')).toBeNull();
+    // Meat somewhere on the menu, or a dish that only sounds like it.
+    expect(cooksWith('Everything from burgers to salads is good.', 'vegetarian')).toBe('some');
+    expect(cooksWith('Everything is cooked with pork except the vegetarian menu.', 'vegetarian')).toBe('some');
+    expect(cooksWith('Every dish has vegan cheese.', 'vegan')).toBeNull();
+    expect(cooksWith('Every dish is meat-free.', 'vegetarian')).toBeNull();
   });
   it('reads the same for an allergy that has no name on the map', () => {
     const [sesame] = foodRules({ diet: ['vegetarian'], dietNote: 'one of us is vegetarian and allergic to sesame' }).open;

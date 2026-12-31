@@ -21,20 +21,47 @@ const COUNT_WORDS = [...UNITS, 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen'
   'twenty', ...UNITS.map(unit => 'twenty ' + unit), 'thirty', ...UNITS.map(unit => 'thirty ' + unit), 'forty'];
 const COUNT = '(\\d{1,3}|' + [...COUNT_WORDS].reverse().join('|') + ')';
 const BOOK = '(?:comic(?: book)?|manga|storybook|picture book|book|story|strip|graphic novel|issue|webtoon)';
+// "about 15 pages", "at least 10 pages", "no more than 8 pages": the number is still the one they said.
+const ROUGHLY =
+  '(?:(?:about|around|roughly|approx|approximately|exactly|at least|at most|up to|maybe|just|only|like|say|a total of|total of|total|max|maximum|maximum of|min|minimum|minimum of|no more than|not more than|no less than) )*';
+// What may follow a count that was wished for. "I need 2 pages redrawn" and "2 pages with more action" are about pages
+// the comic has; "12 pages including the cover" and "12 pages about a robot" are about the comic.
+const LONG_ENOUGH =
+  "(?= ?(?:$|[\\n,.;:!?)]|(?:please|long|total|in total|in all|altogether|or so|or less|or more|max|maximum|tops|at most|at least|including|incl|counting|not counting|plus|about|but|so|because|if|then|(?:with|and|without) (?:an? |the |its )?(?:[a-z]+ )?covers?|for (?:it|this|now|me|us|my|our|kids|the (?:comic|book|story)))\\b))";
+const WISH = "(?:i|we)(?:'d| would)? (?:want|need|like)(?: (?:it|this|the " + BOOK + ")(?: to (?:be|have))?| to have)?";
 const REQUIREMENTS = new RegExp('\\b(?:' + [
-  COUNT + ' pages? ' + BOOK,
+  COUNT + ' pages? (?:long )?' + BOOK,
   // "a 6-page bedtime story", "an 8-page short comic": the count names the book with a word or two between.
   COUNT + " page (?:[a-z']+ ){1,2}" + BOOK,
-  BOOK + ' (?:in|of|with|across) ' + COUNT + ' pages?',
+  BOOK + ' (?:in|of|with|across) ' + ROUGHLY + COUNT + ' pages?',
+  BOOK + ' ' + ROUGHLY + COUNT + ' pages' + LONG_ENOUGH,
   '(?:in|make it|keep it to|length of|page count of|aim for) ' + COUNT + ' pages?',
-  '(?:create|write|draw|draft|plan|give me) (?:an? )?' + COUNT + ' pages?',
+  '(?:make|keep) (?:it|this|the ' + BOOK + ') (?:(?:into|to|at|be|in|under) )?' + ROUGHLY + COUNT + ' pages?',
+  '(?:create|write|draw|draft|plan|give me|make me) (?:an? )?' + COUNT + ' pages?',
   // A child's own way of asking ("I want 100 pages!"): a plural count after a wish, never "page 3".
   "(?:i want(?: it)?|i'd like(?: it)?|i would like(?: it)?|can it be|can it have) (?:an? )?" + COUNT + ' pages',
+  // "I need 12 pages", "it should be about 7 pages", "let's do 12 pages", "make us 10 pages".
+  '(?:' + WISH + '|(?:should|must|could|can|will|would|has to|have to|needs to|need to|want to) (?:be|have)|(?:make|give|write|draw|plan) (?:me|us)|(?:do|go for|go with|aim for|keep to)) ' + ROUGHLY + COUNT + ' pages' + LONG_ENOUGH,
+  // "page count 10", "total pages: 10", "pages: 10", never "pages 3 and 4".
+  '(?:page count|total pages|number of pages|(?<=(?:^|[\\n,.;(]) ?)pages(?= ?[:=]))(?: is| of| to| ?[:=])? ?' + COUNT + '(?= ?(?:$|[\\n.;!?)]|, ?[a-z]))',
+  // The message opens with it: "12 pages of a robot learning to dance", "8 pages about my dog".
+  '(?<=^ ?)' + ROUGHLY + '(?!(?:[1-3]|one|two|three) )' + COUNT + ' pages(?= (?:about|of an?|of my|on|for) )',
   // A count said as its own clause ("…for my 5-year-old, 8 pages please"), never "she read 40 pages of her diary".
-  '(?<=^|\\n|[,.;:!?(] ?|\\b(?:and|just|only|about|around|maybe|exactly) )' + COUNT + ' pages?(?= ?(?:please|long|total|in total|or so|max|maximum|tops|at most)?(?:$|[\\n,.;:!?)]))'
-].join('|') + ')\\b', 'g');
+  '(?<=^|\\n|[,.;:!?(] ?|\\b(?:and|just|only|about|around|maybe|exactly) )' + ROUGHLY + COUNT + ' pages?' + LONG_ENOUGH
+  // Not a length: "make it 2 pages longer", "write 3 pages more", "give me 2 pages in another style".
+].join('|') + ')(?! (?:longer|shorter|more|fewer|less|extra|again|darker|lighter|brighter|redrawn|redone|rewritten|in (?:another|a new|a different|other))\\b|\\w)', 'g');
 
 const normalize = (text: string): string => text.toLowerCase().replace(/[’]/g, "'").replace(/[-‐‑–—]/g, ' ').replace(/[^\S\n]+/g, ' ');
+
+/** The ways a page count is typed, as one: "12pages", "12 pgs", "a 12-pager", "a dozen pages". */
+const spelled = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/(\d)(?=(?:pages?|pgs?)\b)/g, '$1 ')
+    .replace(/(?<=\d ?)pgs?\b/g, 'pages')
+    .replace(/\b(?:a )?dozen pages\b/g, '12 pages')
+    .replace(/([a-z\d])[ -]pager\b/g, '$1 page comic');
 
 /** A length said as a range ("15-20 pages", "10 to 12 pages", "between 6 and 8 pages"). */
 export interface StatedRange {
@@ -53,7 +80,7 @@ export const middleOf = (range: StatedRange): number => Math.round((range.min + 
 /** The last length a sentence asks for: one count, or a range with its middle. */
 const statedLength = (text: string): { pages: number; range?: StatedRange } | undefined => {
   const ranges: StatedRange[] = [];
-  const marked = text.toLowerCase().replace(/[^\S\n]+/g, ' ').replace(TENS_RE, '$1 ').replace(RANGE_RE, (said: string, a: string, b: string) => {
+  const marked = spelled(text).replace(TENS_RE, '$1 ').replace(RANGE_RE, (said: string, a: string, b: string) => {
     const min = countOf(a);
     const max = countOf(b);
     // "3 and 4 pages" adds up to nothing: "and" is a range only after "between".

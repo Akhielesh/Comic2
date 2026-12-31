@@ -419,7 +419,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
    */
   const hasChatDraft = (id: string): boolean => {
     const d = readComposerDraft({ owner: draftOwner, surface: 'chat', id });
-    return !!(d.text.trim() || d.attachments.length || d.lost.length);
+    return !!(d.text.trim() || d.attachments.length || d.lost.length || d.waiting);
   };
   // Apply the persisted light/dark theme to <html> as soon as the studio mounts,
   // and take it off again when leaving so the rest of the app stays light.
@@ -1200,12 +1200,12 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   };
 
   // A question from a board. A trip can only be changed in the chat that planned it, so a trip's board goes back there,
-  // after whatever was being written in it; any other board starts a new chat.
-  const handleAskFromBoard = (text: string, tripIds: string[]) => {
-    const planned = tripIds.length > 0 && sessionsRef.current.find((s) =>
-      s.turns.some((t) => t.artifacts?.some((a) => a.type === 'trip_board' && tripIds.includes((a.data as { tripId?: string } | undefined)?.tripId ?? '')))
-    );
-    if (!planned) return handleStartChat(text);
+  // after whatever was being written in it. A chat changes the last trip it planned and no other (services/tripContext),
+  // so where another one came after it, and for any other board, it is a new chat: that one is told the trip in words.
+  const handleAskFromBoard = (text: string, tripIds: string[], about?: () => string) => {
+    const lastTrip = (s: ChatSession) => (s.turns.flatMap((t) => t.artifacts ?? []).filter((a) => a.type === 'trip_board').at(-1)?.data as { tripId?: string } | undefined)?.tripId;
+    const planned = tripIds.length > 0 && sessionsRef.current.find((s) => tripIds.includes(lastTrip(s) ?? ''));
+    if (!planned) return handleStartChat([text, about?.()].filter(Boolean).join('\n\n'));
     setActiveId(planned.id);
     setView('chat');
     setComposerSeed(text);
@@ -1231,15 +1231,34 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     []
   );
 
+  /** A chat whose answer is being written now, as pressing Stop would leave it. */
+  const stoppedHere = (s: ChatSession): ChatSession => {
+    const run = pendingAnswerOf(s);
+    if (!run) return s;
+    return {
+      ...s,
+      turns: s.turns.map((t) => (t.id === run.turnId
+        ? signVersion(toStoppedTurn(signWords(t, getTurnLive(run.turnId)), run.connectorPrivacy), run.runId, t.variants?.length ?? 0)
+        : withoutPending(t, run.runId)))
+    };
+  };
+
   const handleDelete = (id: string) => {
-    // Stop any in-flight generation for the chat being removed, and forget what was being written in it.
-    abortStream(id);
     const scope = { owner: draftOwner, surface: 'chat' as const, id };
-    const gone = latestSession(id);
-    const draft = readComposerDraft(scope);
+    const kept = latestSession(id);
+    // An answer still being written is stopped with the chat: what came back would otherwise pass for a finished one.
+    const gone = kept && isStreaming(id) ? stoppedHere(kept) : kept;
+    abortStream(id);
+    // Forget what was being written in it. A message that waited for that answer goes back in the box, before the rest.
+    const { waiting, ...written } = readComposerDraft<ChatAttachment>(scope);
+    const draft = {
+      ...written,
+      text: [waiting?.text, written.text].filter(Boolean).join('\n\n'),
+      attachments: [...(waiting?.attachments ?? []), ...written.attachments]
+    };
     const wasOpen = activeId === id;
     dropComposerDraft(scope);
-    void deleteChatSession(id);
+    const taken = deleteChatSession(id);
     dropHotSession(id);
     const next = sessionsRef.current.filter((s) => s.id !== id);
     const fresh = next.length === 0 ? createEmptySession() : null;
@@ -1260,11 +1279,12 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         onClick: () => {
           if (!isChatSessionVisible(gone)) return; // somebody else signed in meanwhile
           const back = { ...settleLoadedTurns(gone), updatedAt: Date.now() };
-          void restoreChatSession(back);
+          void restoreChatSession(back, taken);
           if (!aliveRef.current) putHotSession(back); // the page was left and opened again: the view that is there shows it
           if (draft.text || draft.attachments.length) changeComposerDraft(scope, () => draft);
-          // The empty chat that stood in for the last one goes again, if nothing was begun in it.
-          const standIn = fresh && !sessionsRef.current.find((s) => s.id === fresh.id)?.turns.length && !hasChatDraft(fresh.id) ? fresh.id : null;
+          // The empty chat that stood in for the last one goes again, if nothing was begun in it. Only this view's own
+          // list can say so: once the page was left, the chat may be in use in the view that is there now.
+          const standIn = fresh && aliveRef.current && !latestSession(fresh.id)?.turns.length && !hasChatDraft(fresh.id) ? fresh.id : null;
           if (standIn) void deleteChatSession(standIn);
           commitSessions((prev) => (prev.some((s) => s.id === id) ? prev : [back, ...prev.filter((s) => s.id !== standIn)]));
           if (wasOpen || standIn) setActiveId(id);
@@ -2316,10 +2336,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       lookForAnswers();
       void sendWaiting();
     },
-    // What another tab or device added to the open chat meanwhile, once for each return. An answer being written there is
-    // then followed here.
-    fresh: (online: boolean) => {
-      const id = activeIdRef.current;
+    // What another tab or device added to a chat meanwhile: the open one, once for each return, and one that is chosen in
+    // the list, which holds it as this page last saw it. An answer being written there is then followed here.
+    fresh: (online: boolean, id = activeIdRef.current) => {
       if (online && id) void refreshChatSession(id).then(() => lookForAnswers());
     }
   });
@@ -2504,7 +2523,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // On phones the chat list floats over the conversation, so choosing anything in it closes it.
   const closeOnMobile = () => { if (sidebarFloats) setSidebarOpen(false); };
   const { putListAway } = useStableActions({ putListAway: () => setSidebarOpen(false) });
-  const openChat = (id: string) => { setActiveId(id); setView('chat'); };
+  const openChat = (id: string) => {
+    setActiveId(id);
+    setView('chat');
+    catchUp.fresh(navigator.onLine !== false, id);
+  };
   const patchActive = (patch: Partial<ChatSession> | ((s: ChatSession) => Partial<ChatSession>)) => {
     if (activeId) updateSession(activeId, (s) => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch), updatedAt: Date.now() }));
   };
@@ -2517,7 +2540,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     onNewProject: () => setProjectModal({ editing: null }),
     onEditProject: (project: ChatProject) => setProjectModal({ editing: project }),
     onDeleteProject: handleDeleteProject,
-    onEditMemory: handleEditMemory,
+    onEditMemory: () => { handleEditMemory(); closeOnMobile(); },
     onBack,
     onOpenSearch: () => { setPaletteOpen(true); closeOnMobile(); },
     onOpenLibrary: () => { setView('library'); closeOnMobile(); },
@@ -2818,7 +2841,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
               <LibraryView
                 sessions={sessions}
                 comics={projects}
-                onOpenSource={(sessionId) => { setActiveId(sessionId); setView('chat'); }}
+                onOpenSource={openChat}
                 onUseInChat={handleUseLibraryItem}
                 onUseReference={(file) => { startFreshChat(); setComposerAttachment(file); }}
                 sidebarControl={sidebarControl}

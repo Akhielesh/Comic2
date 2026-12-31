@@ -3,8 +3,10 @@
 // Following used to be decided after each render, from how far the bottom was by then: one large chunk (a card, a
 // table, a picture) put the bottom out of range and the thread stopped following for the rest of the answer. Here the
 // decision changes only when the person scrolls: up lets go, back to the end takes hold again. Growth never changes it,
-// but for one kind: a card that opens because the person pressed it. They want to read it from where it begins, and
-// following would show them its last lines.
+// but for one kind: a card that opens right after the person pressed it. They want to read it from where it begins, and
+// following would show them its last lines. A press that asks the chat something is over with the question: its card may
+// say so in a line of its own, and the answer is still followed. Closed again, the card leaves the thread at its end: then
+// it takes hold again.
 //
 // An answer longer than the pane is followed only until its own beginning reaches the top. There the thread stands
 // still, so a long answer or a trip is read from its first line and nobody scrolls back up to find it; the round
@@ -50,6 +52,9 @@ const QUESTION_SHARE = 0.3;
 /** Scrolling down to within this many pixels of the end takes hold again. */
 export const PIN_RANGE_PX = 24;
 
+/** A card that opens does so within this time of the press; one that grows later does it by itself. */
+export const PRESS_OPENS_MS = 1_000;
+
 export interface StickToBottom {
   scrollerRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
@@ -75,6 +80,8 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
   const startOf = useRef<string | null>(null);
   // Where the scroller was last known to be, so a scroll event can tell the person moving up from content growing.
   const lastTop = useRef(0);
+  // The card pressed a moment ago, as it was then, and where the thread stood.
+  const pressed = useRef<{ card: Element; height: number; top: number; at: number } | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [missed, setMissed] = useState(false);
 
@@ -105,6 +112,16 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
     return Math.max(0, el.scrollTop + from - topOf(el) - START_GAP_PX);
   }, []);
 
+  const kept = useRef<{ chatId: string; at: SavedScroll } | null>(null);
+  /** The place of the last scroll event, until the next frame writes it. */
+  const pending = useRef<SavedScroll | null>(null);
+  const save = useCallback((at: SavedScroll) => {
+    pending.current = null;
+    if (kept.current?.chatId === chatId && kept.current.at === at) return;
+    kept.current = { chatId, at };
+    writeSavedScroll(chatId, at);
+  }, [chatId]);
+
   /** To the newest words, but never past the beginning of the answer being written. */
   const toEnd = useCallback(() => {
     const el = scrollerRef.current;
@@ -113,8 +130,11 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
     const end = el.scrollHeight - el.clientHeight;
     el.scrollTop = start === null ? el.scrollHeight : Math.min(start, end);
     lastTop.current = el.scrollTop;
-    setAtBottom(start === null || end - start <= PIN_RANGE_PX);
-  }, [startTop]);
+    const stands = start !== null && end - start > PIN_RANGE_PX;
+    setAtBottom(!stands);
+    // The answer grows on below without a scroll event: this is the place to come back to, not the end.
+    if (stands) save(el.scrollTop);
+  }, [startTop, save]);
 
   useLayoutEffect(() => {
     const el = scrollerRef.current;
@@ -130,13 +150,10 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    let pending: SavedScroll | null = null;
     let frame: number | null = null;
     const flush = () => {
       frame = null;
-      if (pending === null) return;
-      writeSavedScroll(chatId, pending);
-      pending = null;
+      if (pending.current !== null) save(pending.current);
     };
     const onScroll = () => {
       const top = el.scrollTop;
@@ -157,25 +174,36 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
         hold(left <= PIN_RANGE_PX);
       }
       // The place is taken at the event: at cleanup the scroller may already hold the next chat's.
-      pending = pinned.current && left <= PIN_RANGE_PX ? 'bottom' : top;
+      pending.current = pinned.current && left <= PIN_RANGE_PX ? 'bottom' : top;
       if (typeof window.requestAnimationFrame !== 'function') flush();
       else if (frame === null) frame = window.requestAnimationFrame(flush);
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     // The thread grew (words, a card, a picture that loaded) or its pane changed height (a longer draft, the phone
     // keyboard). It runs after layout and before paint, so the newest line never shows out of place.
-    let pressed: { card: Element; height: number } | null = null;
     const onPress = (e: Event) => {
       const card = e.target instanceof Element ? e.target.closest('[data-widget-frame]') : null;
-      pressed = card ? { card, height: card.getBoundingClientRect().height } : null;
+      pressed.current = card ? { card, height: card.getBoundingClientRect().height, top: el.scrollTop, at: Date.now() } : null;
+    };
+    // While an answer is written the question only waits in the message box, and nobody calls `pin`.
+    const onAsked = () => { pressed.current = null; };
+    window.addEventListener('dreamstream:send', onAsked);
+    /** The card just pressed grew, and the thread no longer ends where it stood then (it may open little by little). */
+    const opened = (): boolean => {
+      const p = pressed.current;
+      if (!p?.card.isConnected || Date.now() - p.at > PRESS_OPENS_MS) return false;
+      return p.card.getBoundingClientRect().height > p.height + 1 && el.scrollHeight - p.top - el.clientHeight > PIN_RANGE_PX;
     };
     const content = contentRef.current;
     content?.addEventListener('click', onPress, true);
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      if (pinned.current && pressed?.card.isConnected && pressed.card.getBoundingClientRect().height > pressed.height + 1) {
-        pressed = null;
+      if (pinned.current && opened()) {
+        pressed.current = null;
         startOf.current = null;
         hold(false);
+      } else if (!pinned.current && el.clientHeight > 0 && el.scrollHeight - el.scrollTop - el.clientHeight <= 1) {
+        // The end came to the person: a card was closed. No scroll event says so when the scroller itself stood still.
+        hold(true);
       }
       if (pinned.current) toEnd();
     });
@@ -201,13 +229,14 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
     return () => {
       el.removeEventListener('scroll', onScroll);
       content?.removeEventListener('click', onPress, true);
+      window.removeEventListener('dreamstream:send', onAsked);
       resize?.disconnect();
       changes?.disconnect();
       viewport?.removeEventListener('resize', onViewport);
       if (frame !== null) window.cancelAnimationFrame(frame);
       flush();
     };
-  }, [chatId, hold, toEnd]);
+  }, [chatId, hold, save, toEnd]);
 
   // An answer that starts while the thread is at its end is kept in view from its beginning. A chat opened again in the
   // middle of an answer goes to where it was left.
@@ -218,6 +247,7 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
     if (!writing || writing === before.writing || !pinned.current) return;
     if (before.chatId !== chatId && readSavedScroll(chatId) !== undefined) return;
     startOf.current = writing;
+    pressed.current = null;
     toEnd();
   }, [chatId, writing, toEnd]);
 
@@ -230,6 +260,7 @@ export const useStickToBottom = (chatId: string, news: string, writing: string |
 
   const pin = useCallback((turnId?: string) => {
     startOf.current = turnId ?? null;
+    pressed.current = null;
     hold(true);
     toEnd();
   }, [hold, toEnd]);

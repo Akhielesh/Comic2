@@ -8,7 +8,6 @@ import {
   archiveOf,
   bookName,
   bookOf,
-  coverSpecHash,
   currentVersion,
   getRender,
   isPageStale,
@@ -24,6 +23,7 @@ import {
   type RenderVersion
 } from './doc.js';
 import { DOC_LIMITS } from './limits.js';
+import { coverMoved } from './pictureFreshness.js';
 import { aspectFromSize, aspectMatches } from './models.js';
 import { isPanelSourceArchive } from './history/apply.js';
 import { closingWords } from './closing.js';
@@ -76,7 +76,7 @@ export function coverStatus(doc: ComicDoc): BookSlot['status'] {
     case 'stale':
       return r.status;
     case 'ready':
-      if (r.specHash && r.specHash !== coverSpecHash(doc)) return 'stale';
+      if (coverMoved(doc)) return 'stale';
       return !r.specHash && r.origin === 'adopted' ? 'custom' : 'ready';
     default:
       return 'planned';

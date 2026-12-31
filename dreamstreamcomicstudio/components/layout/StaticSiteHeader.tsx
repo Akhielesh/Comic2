@@ -205,11 +205,11 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
         </>
       ) : (
         <>
-          <Button variant="ghost" size="sm" onClick={onSignIn} className="hidden sm:inline-flex">
+          <Button variant="ghost" size="sm" {...prefetchProps('auth')} onClick={onSignIn} className="hidden sm:inline-flex">
             Sign in
           </Button>
           {/* Compact label on phones so the header never overflows a ~360px viewport. */}
-          <Button size="sm" onClick={onRequestAccess ?? onSignIn}>
+          <Button size="sm" {...prefetchProps('auth')} onClick={onRequestAccess ?? onSignIn}>
             <Mail aria-hidden="true" />
             <span className="hidden sm:inline">Sign up</span>
             <span className="sm:hidden">Join</span>

@@ -57,6 +57,8 @@ import { feature as layout } from './layout/index';
 import { feature as sets } from './sets/index';
 // --- Structure by conversation: the pages before and after a change, a page's versions, the Director's ideas ---
 import { feature as structure } from './conversation/cards/structure/index';
+// --- Review my comic in the chat: what the stored checks noted, page by page; its folder loads lazily ---
+import { feature as review } from './conversation/cards/review/index';
 
 export type {
   AdminSectionRegistration,
@@ -127,6 +129,8 @@ export const featureModules = (): readonly FeatureModule[] =>
     sets,
     // Structure by conversation (comic-studio-v4.md § Change the structure): three cards, each loaded on first use.
     structure,
+    // Review my comic in the chat (comic-studio-v4.md § 6.11): one card, loaded on first use.
+    review,
     // The pro editor and its companions (pro plan §10 Wave 3), before History. Each is listed once it registers
     // something: the K2b stubs register nothing, so the registries are exactly what they were without them.
     ...[editor, confidence, consistency, save, guide].filter(hasRegistrations),

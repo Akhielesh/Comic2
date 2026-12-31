@@ -71,6 +71,8 @@ describe('the plan on real dates', () => {
 
   it('names the place to stay they picked, and no way that was measured from another one', () => {
     const NOTE = 'One place to stay here. Pick another and the plan still holds.';
+    // The flight of the plan lands on day 2, so its bed is for that night.
+    const NIGHT = 'The night before is on the way, so you need the room from day 2.';
     const board = make((b) => {
       const [own] = b.stays.filter((s) => s.placeKey === 'lisbon');
       b.stays.push({ ...own, key: 'stay-other', name: 'Other sample hotel' });
@@ -82,14 +84,41 @@ describe('the plan on real dates', () => {
     });
     const own = board.days[1].items[0].ref!;
     const of = (picked: string[]) => days(plan('2027-05-10', 6, board, { picked: new Set(picked) }).rows)[1].items.map((i) => ({ key: i.key, title: i.title, note: i.note, hop: i.item.hop?.minutes }));
-    expect(of([])[0]).toMatchObject({ key: own, note: NOTE });
+    expect(of([])[0]).toMatchObject({ key: own, note: `${NOTE} ${NIGHT}` });
     expect(of([])[1].hop).toBe(18);
     const [bed, tower, lunch] = of(['stay-other']);
-    expect(bed).toEqual({ key: 'stay-other', title: 'Other sample hotel', note: undefined, hop: undefined });
+    expect(bed).toEqual({ key: 'stay-other', title: 'Other sample hotel', note: NIGHT, hop: undefined });
     expect([tower.hop, lunch.hop]).toEqual([undefined, 6]);
     // Their own choice of the plan's place keeps its measured ways, and is no longer one of many.
-    expect(of([own])[0]).toMatchObject({ key: own, note: undefined });
+    expect(of([own])[0]).toMatchObject({ key: own, note: NIGHT });
     expect(of([own])[1].hop).toBe(18);
+  });
+
+  it('says from which day the room is needed by the flight they take, not by the one the plan was made with', () => {
+    const HOLDS = 'One place to stay here. Pick another and the plan still holds.';
+    const DAWN = 'You land before dawn, so you need the room from day 1.';
+    const board = make((b) => {
+      const own = b.stays.find((s) => s.placeKey === 'lisbon')!;
+      const [first, second] = b.legs[0].options;
+      Object.assign(first, { departs: '2027-06-28T18:00', arrives: '2027-06-29T01:20' });
+      Object.assign(second, { departs: '2027-06-28T20:00', arrives: '2027-06-29T10:00' });
+      b.legs[0].options.push({ ...second, key: 'same-day', departs: '2027-06-28T06:00', arrives: '2027-06-28T20:00' });
+      b.days[1].items = [{ key: 'a', part: 'morning', kind: 'stay', ref: own.key, title: own.name, note: `${HOLDS} ${DAWN}` }];
+    });
+    const note = (picked: string[]) => {
+      const edits = { ...NO_EDITS, picked: new Set(picked) };
+      const beds = days(dayPlan(board, tripView(board, { start: '2027-06-28', nights: 6 }, edits.picked), edits).rows).flatMap((d) => d.items.flatMap((i) => (i.stay?.placeKey === 'lisbon' ? [{ day: d.day.n, note: i.note }] : [])));
+      expect(beds).toHaveLength(1);
+      return beds[0];
+    };
+    const [night, day] = board.legs[0].options.map((o) => o.key);
+    expect(note([night])).toEqual({ day: 2, note: `${HOLDS} ${DAWN}` });
+    expect(note([day])).toEqual({ day: 2, note: `${HOLDS} The night before is on the way, so you need the room from day 2.` });
+    // A flight that is there the same evening: the bed is on that day too.
+    expect(note(['same-day'])).toEqual({ day: 1, note: HOLDS });
+    // With a room of their own only the words about the night are left.
+    expect(note([night, board.days[1].items[0].ref!])).toEqual({ day: 2, note: DAWN });
+    expect(note(['same-day', board.days[1].items[0].ref!])).toEqual({ day: 1, note: undefined });
   });
 
   it('keeps the note of the plan to the way it was written for', () => {
@@ -143,6 +172,27 @@ describe('what each day says of itself', () => {
     // Nobody knows when they land on dates without a ticket, so nothing is said about that day. The next one is known.
     expect(days(plan('2027-05-10').rows)[1].items.map((i) => i.time)).toEqual([undefined, undefined]);
     expect(days(plan('2027-05-10').rows)[2].items[0].time).toMatch(/^9 AM/);
+  });
+
+  it('begins no dinner before they land, also with a journey without a clock in between', () => {
+    const late = make((b) => {
+      b.legs[0].options.forEach((o) => { if (o.arrives) Object.assign(o, { departs: '2027-06-28T14:00', arrives: '2027-06-29T21:20' }); });
+      const [, lunch] = b.days[1].items;
+      b.days[1].items = [{ key: 'd2-0', part: 'morning', kind: 'travel', ref: 'leg-lis-opo', title: 'Train to Porto' }, { ...lunch, ref: 'food-2', hop: undefined, part: 'evening', title: 'Dinner in Porto' }];
+    });
+    const dinner = days(plan('2027-06-28', 6, late).rows)[1].items.find((i) => i.food)!;
+    expect(dinner.time).toBeUndefined();
+  });
+
+  it('puts lunch at noon also when they land before they left', () => {
+    const over = make((b) => {
+      b.brief.stops[0].lng = -170;
+      b.legs[0].options.forEach((o) => { if (o.arrives) Object.assign(o, { departs: '2027-06-28T13:00', arrives: '2027-06-28T02:05', minutes: 600 }); });
+      b.days[0].items = [{ ...b.days[0].items[0], part: 'midday', note: undefined }, { ...b.days[1].items[1], key: 'd1-2', hop: undefined }];
+      b.food[0].hours = undefined;
+    });
+    const lunch = days(plan('2027-06-28', 6, over).rows)[0].items.find((i) => i.food)!;
+    expect(lunch.time).toMatch(/^12/);
   });
 
   it('sends nobody to a door before it opens, and says no time where the hours cannot be read', () => {

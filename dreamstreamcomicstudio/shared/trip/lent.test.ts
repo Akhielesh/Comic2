@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isLentPicture, isLentSource, keptTrip, lentLegs, withLent, withoutLent } from './lent';
+import { isLentPicture, isLentSource, keptTrip, lentLegs, withoutLent, type LentWay } from './lent';
+import { withLent } from './lentBack';
+import { sampleTripBoard } from './sample';
 import type { TripBoardData, TripOption } from './types';
 
 const source = (key: string, credit?: string) => ({ key, url: `https://example.org/${key}`, title: key, site: 'example.org', snippet: `Words of ${key}`, readAt: '2026-12-01T00:00:00Z', ...(credit ? { credit } : {}) });
@@ -70,6 +72,60 @@ describe('what a service only lends', () => {
     expect(back.legs[0].options[0].lent).toBeUndefined();
     expect(back.legs[0].options[1]).toMatchObject({ lent: 'away' });
     expect(withLent(kept, []).legs[0].options[0].lent).toBe('away');
+  });
+
+  it('counts a fare that is back on the board, and says what still is not there', () => {
+    const b = sampleTripBoard();
+    b.sources.push(source('s-goo', 'Google Maps') as TripBoardData['sources'][number]);
+    const train = b.legs[1].options[0];
+    Object.assign(train, { src: ['s-goo'], price: { ...train.price!, src: ['s-goo'] } });
+    b.budget = { currency: 'USD', missing: ['Food'], lines: [{ ...b.budget!.lines[0], key: 'flights' }, { ...b.budget!.lines[2], key: 'way-1', src: ['s-goo'] }, { ...b.budget!.lines[1], key: 'stays' }] };
+    const kept = withoutLent(b);
+    expect(kept.budget!.lines.map((l) => l.key)).toEqual(['flights', 'stays']);
+    const said = (way?: Partial<LentWay>) => withLent(kept, [{ key: 'leg-lis-opo', ways: way ? [{ mode: 'train', name: 'Alfa Pendular', minutes: 180, basis: 'live', ...way }] : [] }]).budget!;
+    const back = said({ price: { low: 30, high: 45, currency: 'EUR', per: 'person', basis: 'live', covers: 'one way' } });
+    expect(back.lines.map((l) => [l.key, l.label, Math.round(l.low), Math.round(l.high)])).toEqual([['flights', 'Flights', 1360, 1640], ['way-1', 'Lisbon to Porto', 69, 103], ['stays', 'Rooms', 760, 1100]]);
+    expect(back.missing).toEqual(['Food']);
+    // It answered, without a fare.
+    expect(said({}).missing).toEqual(['Food', 'Lisbon to Porto by Alfa Pendular: no price was found']);
+    // Nobody answered, or nobody was asked yet: it stays what is not kept.
+    for (const none of [said(), withLent(kept, null).budget!]) expect(none).toEqual(kept.budget);
+  });
+
+  it('puts every fare back in its own line, also the one back to the town the flight home leaves from', () => {
+    const b = sampleTripBoard();
+    b.sources.push(source('s-goo', 'Google Maps') as TripBoardData['sources'][number]);
+    const [out, on, home] = b.legs;
+    const [lisbon, porto] = b.brief.stops;
+    const faro = { ...porto, key: 'faro', name: 'Faro' };
+    b.brief.stops = [lisbon, porto, faro];
+    const ride = (key: string, from: typeof porto, to: typeof porto, src: string) => ({ ...on, key, from: from.key, to: to.key, fromName: from.name, toName: to.name, options: [{ ...on.options[0], key: `${key}-train`, src: [src], price: { ...on.options[0].price!, src: [src] } }] });
+    b.legs = [out, ride('one', lisbon, porto, 's-goo'), ride('two', porto, faro, 's-rail'), ride('three', faro, lisbon, 's-goo'), { ...home, from: lisbon.key, fromName: lisbon.name }];
+    const [fly, stay, train] = b.budget!.lines;
+    const line = (key: string, label: string, src: string) => ({ ...train, key, label, src: [src] });
+    b.budget = { currency: 'USD', missing: [], lines: [{ ...fly, key: 'flights' }, line('way-1', 'Lisbon to Porto', 's-goo'), line('way-2', 'Porto to Faro', 's-rail'), line('way-3', 'Faro to Lisbon', 's-goo'), { ...stay, key: 'stays' }] };
+    const kept = withoutLent(b);
+    expect(kept.budget!.lines.map((l) => l.key)).toEqual(['flights', 'way-2', 'stays']);
+    const ways: LentWay[] = [{ mode: 'train', name: 'Alfa Pendular', minutes: 180, basis: 'live', price: { low: 30, currency: 'EUR', per: 'person', basis: 'live', covers: 'one way' } }];
+    const { lines, missing } = withLent(kept, [{ key: 'one', ways }, { key: 'three', ways }]).budget!;
+    expect(lines.map((l) => [l.key, l.label])).toEqual(b.budget.lines.map((l) => [l.key, l.label]));
+    expect(missing).toEqual([]);
+  });
+
+  it('puts one fare back when the same way is made twice and only one of them was lent, and names a missing rate', () => {
+    const b = sampleTripBoard();
+    b.sources.push(source('s-goo', 'Google Maps') as TripBoardData['sources'][number]);
+    const [out, on] = b.legs;
+    const [lisbon, porto] = b.brief.stops;
+    b.brief.stops = [lisbon, porto, { ...lisbon, key: 'lisbon-2' }, { ...porto, key: 'porto-2' }];
+    const ride = (key: string, from: string, to: string, src: string) => ({ ...on, key, from, to, options: [{ ...on.options[0], key: `${key}-train`, src: [src], price: { ...on.options[0].price!, src: [src] } }] });
+    b.legs = [out, ride('one', 'lisbon', 'porto', 's-rail'), ride('three', 'lisbon-2', 'porto-2', 's-goo')];
+    const [fly, , train] = b.budget!.lines;
+    b.budget = { currency: 'USD', missing: [], lines: [{ ...fly, key: 'flights' }, { ...train, key: 'way-1' }, { ...train, key: 'way-3', src: ['s-goo'] }] };
+    const kept = withoutLent(b);
+    const answer = [{ key: 'three', ways: [{ mode: 'train' as const, name: 'Alfa Pendular', minutes: 180, basis: 'live' as const, price: { low: 30, currency: 'EUR', per: 'person' as const, basis: 'live' as const, covers: 'one way' } }] }];
+    expect(withLent(kept, answer).budget).toMatchObject({ lines: [{ key: 'flights' }, { key: 'way-1' }, { key: 'way-3' }], missing: [] });
+    expect(withLent({ ...kept, rates: [] }, answer).budget!.missing).toEqual(['Lisbon to Porto: priced in EUR, and no exchange rate was found']);
   });
 
   it('gives a taxi the time of the road it takes', () => {

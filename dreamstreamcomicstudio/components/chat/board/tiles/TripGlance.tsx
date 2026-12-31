@@ -3,8 +3,9 @@
 import React, { useMemo } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDays, tripView } from '../../../../shared/trip/when';
-import { planDates, tripFacts, tripItems } from '../../../../shared/board/data/tripBoard';
+import { pickedNames, planDates, tripFacts } from '../../../../shared/board/data/tripBoard';
 import type { TripBoardSaved } from '../../../../shared/board/data/types';
+import { useLentFacts } from '../../../../services/board/lentFacts';
 import type { TripBoardState } from '../../../../services/board/tripBoard';
 import { cn } from '../../../../lib/utils';
 import { IconButton } from '../../../ds';
@@ -23,12 +24,15 @@ const MOST = 4;
 
 export const TripGlance: React.FC<{ trip: TripBoardState & { board: NonNullable<TripBoardState['board']>; when: NonNullable<TripBoardState['when']> }; saved: TripBoardSaved; onOpen: () => void }> = ({ trip, saved, onOpen }) => {
   const { when, setWhen, edits } = trip;
-  const board = useMemo(() => agedBoard(trip.board), [trip.board]);
+  // A tile asks for nothing itself. Fares its page has asked for are counted here as well, so both name one total.
+  const aged = useMemo(() => agedBoard(trip.board), [trip.board]);
+  const board = useLentFacts(aged, when, false);
   const { brief } = board;
   const [unit] = useTempUnit();
   const today = todayHere();
   const view = useMemo(() => tripView(board, when, edits.picked, edits.hidden), [board, when, edits.picked, edits.hidden]);
-  const { flight, budget } = view;
+  // The fare of these very days, as on the slider and in the total: the month's lowest may be for another day.
+  const { fare: flight, budget } = view;
   const total = (n: number) => formatMoney(Math.round(n), budget!.currency);
   const facts = [
     ...view.climate.slice(0, 2).map((c) => ({
@@ -43,8 +47,8 @@ export const TripGlance: React.FC<{ trip: TripBoardState & { board: NonNullable<
 
   const during = trip.dates !== 'open' && today >= when.start && today <= view.end;
   const planned = during ? planDates(saved, board, today).filter((p) => p.at === today) : [];
-  const picked = useMemo(() => { const items = tripItems(board); return [...edits.picked].map((k) => items.get(k)).filter((i) => !!i); }, [board, edits.picked]);
-  const list = planned.length ? planned.map((p) => p.label) : picked.map((i) => i.title);
+  const picked = useMemo(() => pickedNames(board, edits.picked), [board, edits.picked]);
+  const list = planned.length ? planned.map((p) => p.label) : picked;
   const shown = list.length > MOST ? list.slice(0, MOST - 1) : list;
   const more = list.length - shown.length;
   const head = planned.length ? `Today, ${formatDay(today, 'weekday')}` : 'Picked';

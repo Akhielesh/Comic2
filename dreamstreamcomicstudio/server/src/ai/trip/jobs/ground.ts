@@ -495,12 +495,12 @@ const run = async (env: TripEnv): Promise<TripJobResult> => {
     const batches = Array.from({ length: Math.ceil(docs.length / 3) }, (_, i) => docs.slice(i * 3, i * 3 + 3));
     await Promise.all(
       batches.map(async (batch) => {
-        const facts = await within<Pulled<Fact & { town: string }>[], Pulled<Fact & { town: string }>[] | null>(
-          env.pull(aroundSpec(new Map(batch.map(({ s, doc }) => [doc.url, placeEnd(s)]))), batch.map((b) => b.doc)), null
-        );
+        let read = true;
+        const spec = { ...aroundSpec(new Map(batch.map(({ s, doc }) => [doc.url, placeEnd(s)]))), unread: () => { read = false; } };
+        const facts = await within<Pulled<Fact & { town: string }>[], Pulled<Fact & { town: string }>[] | null>(env.pull(spec, batch.map((b) => b.doc)), null);
         for (const { doc } of batch) pages.add(pageKey(doc.url));
         // A guide that was read and names no way is not one that could not be read.
-        if (facts) for (const { s } of batch) out.set(s.key, out.get(s.key) ?? []);
+        if (facts && read) for (const { s } of batch) out.set(s.key, out.get(s.key) ?? []);
         for (const f of facts ?? []) out.set(f.town, [...(out.get(f.town) ?? []), f]);
       })
     );

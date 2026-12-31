@@ -166,6 +166,37 @@ it('an answer this page lost and another device finished is the one that shows',
   expect(screen.getByText('idle')).toBeTruthy();
 });
 
+it('a chat chosen in the list shows what was asked in it elsewhere, in another tab or on another device', async () => {
+  cleanup();
+  const winds = createEmptySession({ title: 'Winds', turns: exchange(5, 'And on Sunday?', 'Windy.'), updatedAt: T0 - 60_000 });
+  await saveChatSession(winds);
+  await flush();
+  render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+  await screen.findByRole('button', { name: 'send' });
+  await flush();
+  const choose = async (title: string) => {
+    if (!screen.queryByRole('button', { name: `Options for ${title}` })) press('show chats');
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${title}`) }));
+    await flush();
+  };
+  expect(shown()).toEqual(first.map((t) => t.content));
+  // Another tab of this browser went on with it, and the phone after that.
+  const row = (await listChatSessions()).find((s) => s.id === winds.id)!;
+  const later = exchange(6, 'Is there a storm?', 'No storm.');
+  idb.seed('dreamstream_chat', 'sessions', [{ ...row, turns: [...row.turns, ...later], updatedAt: Date.now(), rev: 'page.other.2' } as unknown as Record<string, unknown>]);
+  await choose('Winds');
+  expect(shown()).toEqual([...winds.turns, ...later].map((t) => t.content));
+  await choose('Tides');
+  expect(shown()).toEqual(first.map((t) => t.content));
+  const last = exchange(7, 'And rain?', 'A little.');
+  const at = Date.now() + 1_000;
+  cloud.rows = cloud.rows.map((r) => ((r.data as { id?: string }).id !== winds.id ? r : {
+    ...r, data: { ...r.data, turns: [...winds.turns, ...last], updatedAt: at }, updated_at: new Date(at).toISOString()
+  }));
+  await choose('Winds');
+  expect(shown()).toEqual([...winds.turns, ...later, ...last].map((t) => t.content));
+});
+
 it('with nothing new, coming back costs one small question', async () => {
   cloud.selects = [];
   await comeBack();

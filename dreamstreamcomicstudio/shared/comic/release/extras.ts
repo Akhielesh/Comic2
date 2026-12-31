@@ -121,7 +121,10 @@ export function coverCandidates(doc: Pick<ComicDoc, 'cover' | 'archive' | 'handm
   return found.map((asset, i) => ({ path: asset.path, asset, label: `Cover ${i + 1}` }));
 }
 
-/** The studio's drawings behind the book: ready character sheets (drawn, not a child's artwork), place sheets, the board. */
+/** Drawn, also when what it shows has changed since: a sketch behind the book stays one (finish.ts shownSheet). */
+const drawnSheet = (status: string | undefined): boolean => status === 'ready' || status === 'stale';
+
+/** The studio's drawings behind the book: drawn character sheets (not a child's artwork), place sheets, the board. */
 export function sketchCandidates(doc: Pick<ComicDoc, 'cast' | 'places' | 'style' | 'handmade'>): ExtraCandidate[] {
   if (doc.handmade) return [];
   const out: ExtraCandidate[] = [];
@@ -131,8 +134,8 @@ export function sketchCandidates(doc: Pick<ComicDoc, 'cast' | 'places' | 'style'
     seen.add(a.path);
     out.push({ path: a.path, asset: a, label: label.trim() || 'Sketch' });
   };
-  for (const c of doc.cast ?? []) if (c.sheet?.status === 'ready' && c.artSource !== 'artwork') push(c.sheet.asset, c.name);
-  for (const p of doc.places ?? []) if (p.sheet?.status === 'ready') push(p.sheet.asset, p.name);
+  for (const c of doc.cast ?? []) if (drawnSheet(c.sheet?.status) && c.artSource !== 'artwork') push(c.sheet.asset, c.name);
+  for (const p of doc.places ?? []) if (drawnSheet(p.sheet?.status)) push(p.sheet.asset, p.name);
   push(doc.style?.board, 'Look board');
   return out;
 }

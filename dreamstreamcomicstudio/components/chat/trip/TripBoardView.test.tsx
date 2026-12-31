@@ -312,6 +312,24 @@ describe('the digest in an answer', () => {
     expect(words(document.querySelector('[data-trip-row="stays"]'))).not.toContain('No place to stay found');
   });
 
+  it('says "not found" only of a town that was searched', () => {
+    const b = sampleTripBoard();
+    const [lisbon, porto] = b.brief.stops;
+    b.brief.stops = [lisbon, porto, { ...porto, key: 'evora', name: 'Evora' }, { ...porto, key: 'faro', name: 'Faro' }];
+    b.food = b.food.filter((f) => f.placeKey === 'lisbon');
+    b.gaps = [
+      { key: 'g1', section: 'stays', placeKey: 'porto', text: 'No page that could be read names a place to stay in Porto clearly enough to show.', links: [] },
+      { key: 'g2', section: 'stays', placeKey: 'evora', text: 'Places to stay in Evora were not looked up: only the 4 longest stops are.', links: [] },
+      { key: 'g3', section: 'stays', placeKey: 'porto', text: 'Room prices by month could not be checked just now.', links: [] },
+      // On a long board the same is said once for several towns, and stands with none of them.
+      { key: 'g4', section: 'food', text: 'Places to eat in Porto and Faro could not be checked just now.', links: [] }
+    ];
+    render(<Host mode="card" board={b} />);
+    const row = (name: string) => words(document.querySelector(`[data-trip-row="${name}"]`));
+    expect(row('stays')).toContain('No place to stay found in Porto and Faro. Places to stay in Evora were not looked up.');
+    expect(row('food')).toContain('No kitchen found in Evora. Places to eat in Porto and Faro could not be checked just now.');
+  });
+
   it('counts in "not found" only what its list holds', () => {
     const b = sampleTripBoard();
     b.gaps.push({ key: 'rooms', section: 'stays', placeKey: 'lisbon', text: 'No hostels were found in Lisbon.', links: [] });

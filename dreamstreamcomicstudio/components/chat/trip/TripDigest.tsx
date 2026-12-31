@@ -3,7 +3,7 @@
 import React, { useMemo, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { TripBoardData, TripFood, TripPrice, TripSectionKey, TripSight, TripStay, TripWhen } from '../../../shared/trip/types';
-import { wayTaken } from '../../../shared/trip/way';
+import { sameFlight, wayTaken } from '../../../shared/trip/way';
 import { bedWhen, firstWhen, roomFits, tripView, type TripView } from '../../../shared/trip/when';
 import { cn } from '../../../lib/utils';
 import { Button, Collapse, LiveDot } from '../../ds';
@@ -21,14 +21,14 @@ import { DaySection } from './DaySection';
 import { FoodSection } from './FoodSection';
 import { BASIS_WORDS, formatMinutes, formatMoney, formatMonth, formatRange, formatTimes, NOT_YOUR_DATES, PER_WORDS, seenFor } from './format';
 import { GapsSection } from './GapsSection';
-import { datedLinks, daysAt, doorWords, gapsAtEnd, heard, legLinks, legsInOrder, legView, matchWords, sortItems, visitsOf, type DatedLink } from './listModel';
+import { datedLinks, daysAt, doorWords, gapsAtEnd, heard, homeHalfWords, legLinks, legsInOrder, legView, matchWords, oneWayLinks, soldWithOut, sortItems, visitsOf, type DatedLink } from './listModel';
 import { LegSection } from './LegSection';
 import { LookAgain, StillOut } from './LookAgain';
 import { BODY, Fact, HomeMoney, Links, QUIET, SMALL_HEAD, TextButton } from './listParts';
 import { NewsSection } from './NewsSection';
 import { TripTooShort } from './NoNight';
 import { NotesSection } from './NotesSection';
-import { cutParts } from './seek';
+import { cutParts, soughtIn, type Sought } from './seek';
 import { photosOf, PhotoSection } from './PhotoSection';
 import { readPhoto } from './photo';
 import { PhraseSection } from './PhraseSection';
@@ -167,17 +167,30 @@ const LegLine: React.FC<Seen> = ({ board, view, edits }) => {
   return <>
     {legs.slice(0, MOST_LINES).map((leg) => {
       const rows = legView(leg, board, view, 'fit', edits.hidden).rows;
-      const taken = wayTaken(board, leg, edits.picked, edits.hidden)?.key;
-      const row = rows.find((r) => r.option.key === taken) ?? rows[0];
+      const way = wayTaken(board, leg, edits.picked, edits.hidden);
+      const row = rows.find((r) => r.option.key === way?.key) ?? rows[0];
       if (!row) return null;
+      const lead = `${leg.fromName} to ${leg.toName}`;
+      // Only halves of return tickets are left, and they fly out on none of them.
+      if (!way && rows.every((r) => soldWithOut(r.option))) {
+        return (
+          <div key={leg.key} data-home-open="" className={cn(BODY, WRAP_TEXT)}>
+            <span className="text-[var(--ds-muted)]">{`${lead}: `}</span>no fare for this way alone yet
+            <Links links={oneWayLinks(leg, view.when, board.brief).slice(0, 1)} className="[&_a]:font-semibold" />
+          </div>
+        );
+      }
+      // Their flight, on the ticket that has the way home they picked with it.
+      const mine = leg.options.find((o) => edits.picked.has(o.key) && (o === row.option || sameFlight(o, row.option)));
+      const half = soldWithOut(row.option) && !row.price ? homeHalfWords(row.option, board, edits, true) : null;
       const { option, price, month, stale } = row;
       const times = option.departs && option.arrives ? formatTimes(option.departs, option.arrives) : null;
       // "Flights AUS to HND, any airline" is no answer: that nothing was found is, with the way to the fares of these days.
       const bare = !price && !option.minutes && !times && !option.withOut && !option.lent;
       return (
         <Choice
-          key={leg.key} board={board} lead={`${leg.fromName} to ${leg.toName}`} name={option.name} picked={edits.picked.has(option.key)}
-          facts={[times, option.minutes ? tight(formatMinutes(option.minutes)) : null, option.withOut && !price ? 'in the price of the way out' : null, stale && !price ? NOT_YOUR_DATES : bare ? 'no price or time found' : null]} price={price} month={month}
+          key={leg.key} board={board} lead={lead} name={option.name} picked={!!mine}
+          facts={[times, option.minutes ? tight(formatMinutes(option.minutes)) : null, half && `${half[0].toLowerCase()}${half.slice(1)}`, stale && !price ? NOT_YOUR_DATES : bare ? 'no price or time found' : null]} price={price} month={month}
           old={stale || bare ? { fresh: legLinks(option, leg, view.when, board.brief)[0] } : undefined} src={option.src}
         />
       );
@@ -189,11 +202,19 @@ const LegLine: React.FC<Seen> = ({ board, view, edits }) => {
 const ratingWords = ({ rating }: Pick<TripStay | TripFood, 'rating'>): string | null => (rating ? `${rating.value} of ${rating.outOf} on ${rating.platform}` : null);
 
 /** A town they sleep in that has nothing in this list would be missing from it without a word. */
-const Without: React.FC<Seen & { list: 'stays' | 'food'; what: string }> = ({ board, list, what }) => {
+const Without: React.FC<Seen & { list: 'stays' | 'food'; one: string; many: string }> = ({ board, list, one, many }) => {
   if (partState(board, [list]) !== 'done') return null;
-  const has = (key: string) => visitsOf(board.brief, key).some((v) => board[list].some((i) => i.placeKey === v.key));
-  const towns = [...new Set(board.brief.stops.filter((s) => s.nights > 0 && !has(s.key)).map((s) => s.name))];
-  return towns.length ? <p className={cn(BODY, WRAP_TEXT, 'm-0 text-[var(--ds-muted)]')}>{`No ${what} found in ${inWords(towns)}.`}</p> : null;
+  const visits = (key: string) => visitsOf(board.brief, key).map((v) => v.key);
+  const bare = board.brief.stops.filter((s) => s.nights > 0 && !board[list].some((i) => visits(s.key).includes(i.placeKey)));
+  const towns = (how: Sought) => [...new Set(bare.filter((s) => soughtIn(board, list, s.name, visits(s.key)) === how).map((s) => s.name))];
+  const [searched, unanswered, skipped] = [towns('searched'), towns('unanswered'), towns('skipped')];
+  // "Not found" is said only of a town that was searched.
+  const words = [
+    searched.length ? `No ${one} found in ${inWords(searched)}.` : null,
+    unanswered.length ? `${many} in ${inWords(unanswered)} could not be checked just now.` : null,
+    skipped.length ? `${many} in ${inWords(skipped)} were not looked up.` : null
+  ].filter(Boolean).join(' ');
+  return words ? <p className={cn(BODY, WRAP_TEXT, 'm-0 text-[var(--ds-muted)]')}>{words}</p> : null;
 };
 
 const StayLine: React.FC<Seen> = (seen) => {
@@ -214,7 +235,7 @@ const StayLine: React.FC<Seen> = (seen) => {
         );
       })}
       <Rest names={all.slice(MOST_LINES).flatMap((x) => x.place ?? [])} />
-      <Without {...seen} list="stays" what="place to stay" />
+      <Without {...seen} list="stays" one="place to stay" many="Places to stay" />
     </PhotoSet>
   );
 };
@@ -236,7 +257,7 @@ const FoodLine: React.FC<Seen> = (seen) => {
         );
       })}
       <Rest names={all.slice(MOST_LINES).flatMap((x) => x.place ?? [])} />
-      <Without {...seen} list="food" what="kitchen" />
+      <Without {...seen} list="food" one="kitchen" many="Places to eat" />
     </PhotoSet>
   );
 };

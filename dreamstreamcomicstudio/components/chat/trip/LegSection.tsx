@@ -6,7 +6,7 @@ import { Bike, Bus, Car, CarTaxiFront, ChevronDown, Footprints, Minus, Plane, Pl
 import { landingHour, NO_LATE_WORDS } from '../../../shared/trip/landing';
 import { isLentSource, type LentAsk } from '../../../shared/trip/lent';
 import type { TripBoardData, TripLeg, TripMode, TripPoint, TripPrice, TripWhen } from '../../../shared/trip/types';
-import { soldWith, wayTaken } from '../../../shared/trip/way';
+import { sameFlight, wayTaken } from '../../../shared/trip/way';
 import { useLentAsk, useLentOnScreen } from '../../../services/board/lentFacts';
 import { cn } from '../../../lib/utils';
 import { Collapse, Segmented } from '../../ds';
@@ -14,7 +14,7 @@ import { NumberRoll, useWidgetView } from '../artifacts/kit';
 import { CHART_PLOT_BG, WRAP_TEXT } from '../studioDesign';
 import type { TripEdits, TripSectionProps } from './contract';
 import { BASIS_WORDS, formatClock, formatDay, formatLocal, formatMinutes, formatMoney, formatMonth, formatRange, formatTimes, isQuoted, monthBasis, nameInLine, PER_WORDS, seenFor, timeBasis } from './format';
-import { changesText, datedLinks, factsLine, gapsOnLeg, legLinks, legsInOrder, legView, legWhen, skippedOn, soldWithOut, type DatedLink, type LegRow, type LegSort, type LegView, type Scale } from './listModel';
+import { changesText, datedLinks, factsLine, gapsOnLeg, homeHalfWords, legLinks, legsInOrder, legView, legWhen, ONLY_HALVES, oneWayLinks, skippedOn, soldWithOut, tooSoon, wayNames, type DatedLink, type LegRow, type LegSort, type LegView, type Scale } from './listModel';
 import { useOnScreen } from './pace';
 import { PlaceName } from './PlaceName';
 import { WhenYouLand } from './WhenYouLand';
@@ -173,7 +173,7 @@ const stopsWords = (row: LegRow): string | null => {
 };
 const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: readonly DatedLink[]; /** The fare on the chosen dates, when the one shown is from others. */ fresh?: DatedLink; edits: TripEdits; columns: Columns; clocks: boolean; folds: boolean; /** The day plan goes by this one. */ planned: boolean; open: boolean; onToggle(): void }> = ({ row, view, board, links, fresh, edits, columns, clocks, folds, planned, open, onToggle }) => {
+const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: readonly DatedLink[]; /** The fare on the chosen dates, when the one shown is from others. */ fresh?: DatedLink; edits: TripEdits; columns: Columns; clocks: boolean; folds: boolean; /** The day plan goes by this one. */ planned: boolean; /** What this same flight costs with the way home they picked. */ ticket?: TripPrice; /** Its name on a button. */ called: string; open: boolean; onToggle(): void }> = ({ row, view, board, links, fresh, edits, columns, clocks, folds, planned, ticket, called, open, onToggle }) => {
   const { option, price, stale = false } = row;
   const { sources, brief } = board;
   const mode = MODE[option.mode] ?? MODE.car;
@@ -194,11 +194,10 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
   const runs = option.runs ? option.runs.charAt(0).toLowerCase() + option.runs.slice(1) : null;
   const km = option.km ? `${Math.round(option.km).toLocaleString()} km` : null;
   const within = soldWithOut(option);
-  // With several tickets on the board, which way out this way home belongs to.
-  const outs = within ? soldWith(option, board) : [];
-  const withOut = outs.length === 1 && view.rows.length > 1 ? `In the price of ${outs[0].name} out` : 'In the price of the way out';
+  const withOut = within ? homeHalfWords(option, board, edits, view.rows.length < 2) : '';
   const seen = price ? seenFor(price, brief.nights) : null;
   const inPlan = planned ? 'in the day plan' : null;
+  const together = ticket ? <span data-ticket="" className={cn(BODY, WRAP_TEXT, 'block font-medium tabular-nums')}>{`With your way home this ticket is ${formatRange(ticket)}.`}</span> : null;
   const inline = [!columns.time && row.minutes !== null ? formatMinutes(row.minutes) : null];
 
   return (
@@ -229,7 +228,7 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
             <Links links={links} />
             <Sources src={[...new Set([...option.src, ...(price?.src ?? []), ...option.pros.flatMap((p) => p.src), ...option.cons.flatMap((p) => p.src)])]} sources={sources} fact={option.name} small="narrow" />
             {/* At the end of the column, so the buttons stand under each other from way to way. */}
-            <ItemMarks itemKey={option.key} name={option.name} edits={edits} className="ms-auto" />
+            <ItemMarks itemKey={option.key} name={called} edits={edits} className="ms-auto" />
           </div>
         </div>
         {columns.time ? (
@@ -260,6 +259,7 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
                     (row.month && !stale) || view.same.when ? null : seen, view.same.covers ? null : price.covers, price.how ? `worked out from ${price.how}` : null, manyCosts && row.offScale
                   ])}
                 </span>
+                {together}
                 {stale ? <NotYours fresh={fresh} /> : null}
               </>
             ) : (
@@ -276,6 +276,7 @@ const Row: React.FC<{ row: LegRow; view: LegView; board: TripBoardData; links: r
               <p className={cn(BODY, WRAP_TEXT, 'm-0 tabular-nums')}>
                 <Fact src={price.src} sources={sources} fact={`${option.name}: ${formatRange(price)} ${PER_WORDS[price.per]}`} className="font-semibold">{formatRange(price)}</Fact> {PER_WORDS[price.per]}<HomeMoney price={price} board={board} />
                 <span className={QUIET}>{`, ${[BASIS_WORDS[price.basis], price.covers, seen].filter(Boolean).join(', ')}`}</span>
+                {together}
               </p>
             ) : null}
             {folds && good + bad ? (
@@ -324,8 +325,15 @@ const Leg: React.FC<TripSectionProps & { leg: TripLeg; sort: LegSort; open: read
   const columns: Columns = { time: mostHave(v.rows, timeKnown), price: mostHave(v.rows, priceKnown) };
   const plotted = v.rows.length > 1 && (columns.time || columns.price);
   // The rest of the board goes by one of these ways. Their own pick says so itself; else the row it is does.
-  const taken = v.rows.length > 1 && board.days.some((d) => d.items.some((i) => i.ref === leg.key)) ? wayTaken(board, leg, edits.picked, edits.hidden)?.key : undefined;
-  const planned = taken && !edits.picked.has(taken) ? taken : undefined;
+  const called = wayNames(leg.options);
+  const way = wayTaken(board, leg, edits.picked, edits.hidden);
+  const taken = v.rows.length > 1 && board.days.some((d) => d.items.some((i) => i.ref === leg.key)) ? way?.key : undefined;
+  // Their pick, on the ticket that has their way home with it: the same flight, and another price.
+  const mine = way && !edits.picked.has(way.key) ? v.rows.find((r) => edits.picked.has(r.option.key) && sameFlight(r.option, way)) : undefined;
+  const planned = taken && !edits.picked.has(taken) && !mine ? taken : undefined;
+  // Only halves of return tickets they do not fly out on: nobody sells those alone.
+  const homeOpen = !way && !skipped && v.rows.length > 0 && v.rows.every((r) => soldWithOut(r.option));
+  const missed = local || skipped ? null : tooSoon(leg, board, view.when, edits);
   // A leg of flights is planned by the clock, so every row starts with it, also to say that it is not given.
   const clocks = v.rows.some((r) => r.option.mode === 'flight' && r.option.departs) && v.rows.every((r) => r.option.mode === 'flight');
   const stale = v.rows.filter((r) => r.stale);
@@ -383,7 +391,7 @@ const Leg: React.FC<TripSectionProps & { leg: TripLeg; sort: LegSort; open: read
         </dl>
       ) : null}
       {terms.length ? <p className={cn(BODY_QUIET, WRAP_TEXT, 'm-0 mt-1 max-w-[78ch] text-pretty tabular-nums')}>{terms.map((t, i) => <React.Fragment key={i}>{i ? ' ' : null}{t}</React.Fragment>)}</p> : null}
-      {shared.length ? <Links links={shared} className="mt-0.5" /> : null}
+      {shared.length && !homeOpen ? <Links links={shared} className="mt-0.5" /> : null}
       {plotted ? (
         <div className={cn(COLS, colsOf(columns), 'mt-2.5 border-b border-[var(--ds-hairline)] pb-0.5')}>
           <span aria-hidden="true" className="hidden [@container(min-width:40rem)]:block" />
@@ -396,16 +404,23 @@ const Leg: React.FC<TripSectionProps & { leg: TripLeg; sort: LegSort; open: read
           {dated.map(({ r: row, links }) => (
             <Row
               key={row.option.key} row={row} view={v} board={board} edits={edits} links={own(links).filter((l) => l !== freshOf(row, links))} fresh={freshOf(row, links)}
-              columns={columns} clocks={clocks} folds={folds} planned={planned === row.option.key} open={open.includes(row.option.key)} onToggle={() => toggle(row.option.key)}
+              columns={columns} clocks={clocks} folds={folds} planned={planned === row.option.key} ticket={mine === row ? way?.price : undefined} called={called.get(row.option.key) ?? row.option.name} open={open.includes(row.option.key)} onToggle={() => toggle(row.option.key)}
             />
           ))}
         </ul>
       ) : leg.options.length ? null : <p className={cn(BODY_QUIET, 'm-0 mt-1')}>No way was found for this leg.</p>}
       {lacks ? <p className={cn(QUIET, 'm-0 mt-1.5')}>{lacks}</p> : null}
+      {missed ? <p data-too-soon="" className={cn(BODY, WRAP_TEXT, 'm-0 mt-1.5 max-w-[78ch] text-pretty tabular-nums')}>{missed}</p> : null}
+      {homeOpen ? (
+        <div data-home-open="" className={cn(BODY, WRAP_TEXT, 'mt-1.5 flex max-w-[78ch] flex-wrap items-baseline gap-x-2')}>
+          <p className="m-0">{ONLY_HALVES}</p>
+          <Links links={oneWayLinks(leg, view.when, brief)} />
+        </div>
+      ) : null}
       {landing && mode === 'page' && !skipped ? <WhenYouLand board={board} leg={leg} landing={landing} /> : null}
       {v.rows.some((r) => r.option.lent === 'away') ? <NotKept board={board} when={view.when} ask={{ key: leg.key, ...(landing ? { at: landing.at } : {}) }} /> : null}
       <GapLines gaps={holes} brief={brief} when={view.when} />
-      <PutAway items={leg.options} edits={edits} />
+      <PutAway items={leg.options.map((o) => ({ key: o.key, name: called.get(o.key) ?? o.name }))} edits={edits} />
     </div>
   );
 };

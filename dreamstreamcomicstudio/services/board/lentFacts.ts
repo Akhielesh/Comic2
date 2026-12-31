@@ -6,7 +6,10 @@
 // The way from an airport is asked for the hour they land (shared/trip/landing.ts), also on a board that has all its
 // other figures: the research reads every timetable for the morning.
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { lentLegs, MOST_LEGS, withLent, type LentAsk, type LentLeg } from '../../shared/trip/lent';
+import { lentLegs, MOST_LEGS, type LentAsk, type LentLeg } from '../../shared/trip/lent';
+import { withLent } from '../../shared/trip/lentBack';
+import { researchOf } from '../../shared/board/data/tripBoard';
+import type { TripBoardSaved } from '../../shared/board/data/types';
 import type { TripBoardData, TripWhen } from '../../shared/trip/types';
 import { post } from '../apiClient';
 
@@ -28,8 +31,14 @@ const watch = (fn: () => void) => {
   watchers.add(fn);
   return () => void watchers.delete(fn);
 };
-const tell = (): void => watchers.forEach((fn) => fn());
+let told = 0;
+const tell = (): void => {
+  told += 1;
+  watchers.forEach((fn) => fn());
+};
 let openings = 0;
+/** Goes up with every answer, for whoever sums up a trip outside of its page. */
+export const lentFacts = { subscribe: watch, version: (): number => told };
 
 /** The board as it arrived, for as long as this page is open. */
 export const keepWhole = (board: TripBoardData): void => void whole.set(board.runId, board);
@@ -84,10 +93,30 @@ const isOpen = (runId: string, ask: Pick<LentAsk, 'key' | 'at'>, opening?: numbe
   return !was || (was.state === 'failed' && was.opening !== opening);
 };
 
+type Known = TripBoardData | { legs: LentLeg[]; asking: ReadonlySet<string> };
+const knownOf = (runId: string): Known | undefined => whole.get(runId) ?? known.get(runId);
+const drawnWith = (board: TripBoardData, state: Known | undefined): TripBoardData => {
+  if (!lentLegs(board).length) return board;
+  const last = drawn.get(board);
+  if (last && last.by === state) return last.board;
+  const next = !state ? board : 'v' in state ? state : withLent(board, state.legs, state.asking);
+  drawn.set(board, { by: state, board: next });
+  return next;
+};
+/**
+ * A saved trip with the figures its page has on screen now, for the words around that page: the headline, the brief and
+ * the tile name the total the page names. Only for the screen: what is written down reads the saved rows themselves.
+ */
+export const asOnScreen = (saved: TripBoardSaved): TripBoardSaved => {
+  const board = researchOf(saved);
+  const now = board && drawnWith(board, knownOf(board.runId));
+  return !board || now === board ? saved : { ...saved, research: [{ id: board.runId, asOf: board.asOf, payload: now! }] };
+};
+
 /** The board with those figures back on it. `opened`: a person is looking at the whole of it, so what comes on screen may be asked for. */
 export const useLentFacts = <B extends TripBoardData | null>(board: B, when: TripWhen | null, opened: boolean): B => {
   const runId = board?.runId;
-  const state = useSyncExternalStore(watch, () => (runId ? whole.get(runId) ?? known.get(runId) : undefined), () => undefined);
+  const state = useSyncExternalStore(watch, () => (runId ? knownOf(runId) : undefined), () => undefined);
   const wants = opened && !!when && runId ? runId : null;
   useEffect(() => {
     if (!wants) return;
@@ -100,12 +129,7 @@ export const useLentFacts = <B extends TripBoardData | null>(board: B, when: Tri
       else open.delete(wants);
     };
   }, [wants]);
-  if (!board || !lentLegs(board).length) return board;
-  const last = drawn.get(board);
-  if (last && last.by === state) return last.board as B;
-  const next = !state ? board : 'v' in state ? state : withLent(board, state.legs, state.asking);
-  drawn.set(board, { by: state, board: next });
-  return next as B;
+  return board && (drawnWith(board, state) as B);
 };
 
 /** Asks for the journeys somebody has on screen, once each, while they have the board open. In a hidden tab it waits. */

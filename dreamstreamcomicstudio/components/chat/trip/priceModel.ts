@@ -80,12 +80,13 @@ export const basisSentence = (year: FareYear): string => {
 export const fareLinks = (board: Pick<TripBoardData, 'legs' | 'gaps' | 'stays' | 'brief'>, what: TripMonthPrice['what'], when: TripWhen): DatedLink[] => {
   const dated = (template: string) => /\{(?:depart|return|month|day\d)/.test(template);
   const own = (links: readonly TripLink[]) => links.filter((l) => dated(l.template));
-  const gaps = (section: 'flights' | 'stays') => board.gaps.filter((g) => g.section === section).flatMap((g) => gapLinks(board.brief, { ...g, links: own(g.links) }, when));
+  const gaps = (section: 'flights' | 'stays', on: TripWhen) => board.gaps.filter((g) => g.section === section).flatMap((g) => gapLinks(board.brief, { ...g, links: own(g.links) }, on));
+  const beds = bedWhen(when);
   const links =
     what === 'flight'
-      ? [...datedLinks(own(board.legs.filter((l) => l.kind === 'main').flatMap((l) => l.options.filter((o) => o.mode === 'flight').flatMap((o) => o.links))), when, board.brief), ...gaps('flights')]
-      // A room is for the nights at its own stop.
-      : [...board.stays.flatMap((s) => datedLinks(own(s.links), daysAt(board.brief, s.placeKey, bedWhen(when)), board.brief, bedWhen(when))), ...gaps('stays')];
+      ? [...datedLinks(own(board.legs.filter((l) => l.kind === 'main').flatMap((l) => l.options.filter((o) => o.mode === 'flight').flatMap((o) => o.links))), when, board.brief), ...gaps('flights', when)]
+      // A room is for the nights at its own stop, from the day the first bed is needed.
+      : [...board.stays.flatMap((s) => datedLinks(own(s.links), daysAt(board.brief, s.placeKey, beds), board.brief, beds)), ...gaps('stays', beds)];
   // One way in for each service: five fares of one site are one page there.
   const seen = new Set<string>();
   return links.filter((l) => !seen.has(l.provider) && !!seen.add(l.provider)).slice(0, 4);

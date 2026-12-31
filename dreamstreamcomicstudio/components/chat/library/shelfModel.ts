@@ -4,6 +4,9 @@ import { FILE_KINDS } from '../../../shared/library/fileKinds';
 import type { LibraryDoc, LibraryHighlight, LibraryShelf } from '../../../shared/library/types';
 import { sizeWords, storedSizeWords } from '../../../shared/library/words';
 
+/** Nothing of the account is here, and not because it said it holds nothing: nobody knows what it holds, so nobody says it is empty. */
+export const neverReached = (s: { behind: boolean; readAt: number | null; wasEmpty: boolean; docs: readonly unknown[] }): boolean => s.behind && s.readAt === null && !s.wasEmpty && !s.docs.length;
+
 export type ShelfSort = 'read' | 'added' | 'title' | 'author' | 'size';
 export const SHELF_SORTS: ReadonlyArray<{ value: ShelfSort; label: string }> = [
   { value: 'read', label: 'Last opened' },

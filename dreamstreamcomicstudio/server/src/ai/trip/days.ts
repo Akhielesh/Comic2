@@ -9,8 +9,9 @@ import type {
   TripBoardData, TripBrief, TripDay, TripDayItem, TripFood, TripGap, TripLeg, TripMode, TripNote, TripOption, TripPart, TripPlace, TripSight, TripStay, TripWhen
 } from '../../../../shared/trip/types.js';
 import { openOn, type OpenSpan } from '../../../../shared/trip/openingHours.js';
-import { EXTRA_MINUTES, wayTaken } from '../../../../shared/trip/way.js';
-import { addDays, daysBetween, eventsFor, landsAfter, landsAtNight, roomsTaken } from '../../../../shared/trip/when.js';
+import { minutesToKeep } from '../../../../shared/trip/lent.js';
+import { EXTRA_MINUTES, GOES, legBetween, minutesWords, wayTaken } from '../../../../shared/trip/way.js';
+import { addDays, bedNote, bedWhen, daysBetween, eventsFor, firstNight, landsAfter, movesOf, onTheirWays, roomsTaken } from '../../../../shared/trip/when.js';
 import { airportByCode, kmBetween } from '../../lib/airports.js';
 import { foodRules, hasFoodRule, heldAgainst, mustConfirm, partlyKnown } from '../../lib/travel/diet.js';
 import { MAX_LINE_STOPS, roadLines, roadTimes, type RoadPoint } from '../../lib/travel/osrm.js';
@@ -23,7 +24,7 @@ import { hoursBetween } from './place.js';
 import type { AskModel } from './pull.js';
 import { plain } from './read.js';
 
-type Board = Pick<TripBoardData, 'brief' | 'legs' | 'sights' | 'food' | 'stays' | 'notes'> & Partial<Pick<TripBoardData, 'gaps' | 'events'>>;
+type Board = Pick<TripBoardData, 'brief' | 'legs' | 'sights' | 'food' | 'stays' | 'notes'> & Partial<Pick<TripBoardData, 'gaps' | 'events' | 'sources'>>;
 
 // ------------------------------------------------------------- journeys ------
 
@@ -33,11 +34,7 @@ const HALF_DAY_MINUTES = 330;
 const HALF_DAY_KM = 250;
 const HALF_DAY_FLIGHT_KM = 900;
 
-/** The journey between two places: this way round, or else the same one the other way. */
-export const legBetween = (legs: TripLeg[], from: string, to: string): TripLeg | undefined => {
-  const open = legs.filter((l) => l.kind !== 'local');
-  return open.find((l) => l.from === from && l.to === to) ?? open.find((l) => l.from === to && l.to === from);
-};
+export { legBetween, minutesWords };
 
 interface Journey {
   to: string;
@@ -71,11 +68,9 @@ const halfHour = (h: number): string => {
 };
 
 /** When a flight lands, by the ticket or by the clock of the town it goes to. Said only as far as the times, or the hours in the air and the two clocks, make it certain. */
-const landingOf = (j: Journey, from: TripPlace, to: TripPlace, day: string): Pick<Journey, 'air' | 'land' | 'via'> => {
+const landingOf = (j: Journey, from: TripPlace, to: TripPlace, day: string, air: number): Pick<Journey, 'air' | 'land' | 'via'> => {
   const { option } = j;
   if (!option) return {};
-  // The card counts the days in the air the same way, so the plan and the slider never disagree.
-  const air = landsAfter(option, from, to, day) ?? 0;
   if (option.mode !== 'flight') return air ? { air } : {};
   const clock = hoursBetween(from.tz, to.tz, day);
   const on = clock === null ? null : (option.minutes ? option.minutes / 60 : kmBetween(from, to) / JET_KMH) + clock;
@@ -107,7 +102,8 @@ export const landsBefore = (option: Pick<TripOption, 'departs' | 'arrives'> | nu
 
 const minuteOf = (local: string): number => Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
 
-const journey = (board: Board, from: TripPlace | undefined, to: TripPlace, day: string, toName = to.name): Journey => {
+/** `air`: the days on the way, as the card counts them. Without it they are read off the way itself. */
+const journey = (board: Board, from: TripPlace | undefined, to: TripPlace, day: string, air?: number): Journey => {
   const leg = from && legBetween(board.legs, from.key, to.key);
   const best = leg ? wayTaken(board, leg) : null;
   // The same way turned round, or a ticket for another day, says how long it takes and not when it leaves.
@@ -115,19 +111,24 @@ const journey = (board: Board, from: TripPlace | undefined, to: TripPlace, day: 
   const option = best && !timed ? { ...best, departs: undefined, arrives: undefined } : best;
   const km = from ? kmBetween(from, to) : 0;
   const half = option?.minutes ? option.minutes + (EXTRA_MINUTES[option.mode] ?? 0) <= HALF_DAY_MINUTES : km <= (option?.mode === 'flight' ? HALF_DAY_FLIGHT_KM : HALF_DAY_KM);
-  const made: Journey = { to: toName, half, ...(option ? { leg, option } : leg ? { refused: leg } : {}), ...(timed ? { clock: { leaves: minuteOf(best!.departs!), lands: minuteOf(best!.arrives!) } } : {}) };
+  // Half of a return ticket is no way home for whoever flies out on another one. That is not what they ruled out.
+  const refused = !!leg && leg.options.every((o) => board.brief.refuse?.includes(o.mode));
+  const made: Journey = { to: to.name, half, ...(option ? { leg, option } : refused ? { refused: leg } : leg ? { leg } : {}), ...(timed ? { clock: { leaves: minuteOf(best!.departs!), lands: minuteOf(best!.arrives!) } } : {}) };
   if (!from) return made;
-  const land = landingOf(made, from, to, day);
+  const land = landingOf(made, from, to, day, air ?? (option ? landsAfter(option, from, to, day) : 0) ?? 0);
   return { ...made, ...land, ...(land.air ? { half: false } : {}) };
 };
 
+/** The same town under two names or two keys. */
+const sameTown = (a: TripPlace, b: TripPlace): boolean => a.key === b.key || kmBetween(a, b) < 5;
 /** Two airports this close share one ticket (flights.ts), so the way home starts at the first of them. */
 const ONE_TICKET_KM = 250;
 /** The way home. When nothing joins the last town to home it is two journeys: back to the town the flight leaves from, then the flight. */
 export const waysHome = (board: Pick<Board, 'brief' | 'legs'>): { from: TripPlace; to: TripPlace }[] => {
   const { stops, origin } = board.brief;
   const last = stops[stops.length - 1];
-  if (!origin || !last) return [];
+  // A trip that ends where it began needs no way home: the last journey was it.
+  if (!origin || !last || sameTown(last, origin)) return [];
   if (!legBetween(board.legs, last.key, origin.key)) {
     const open = board.legs.filter((l) => l.kind !== 'local');
     const port = stops.find((s) => s.key !== last.key && open.some((l) => l.from === s.key && l.to === origin.key)) ??
@@ -149,17 +150,17 @@ const LAST_LUNCH = 15 * 60;
 /** Nobody leaves for the airport before this if it can be helped. */
 const EARLIEST = 5 * 60;
 
+/** Less than this in a town they pass through is no visit. */
+const SHORT_VISIT = 90;
+const clockWords = (minute: number): string => `${Math.floor(minute / 60) % 24}:${String(minute % 60).padStart(2, '0')}`;
 /** Whoever leaves before this has to set out on the day before. */
 const AFTER_MIDNIGHT = 3 * 60;
 
-const GO: Record<TripMode, string> = {
-  flight: 'Fly', train: 'Train', bus: 'Bus', shuttle: 'Shuttle', taxi: 'Taxi', rideshare: 'Ride', car: 'Drive', ferry: 'Ferry', metro: 'Metro', walk: 'Walk', bike: 'Cycle'
-};
-export const minutesWords = (m: number): string => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
-const journeyTitle = (j: Journey): string => (j.onTheWay ? `On the way to ${j.to}` : j.via ? `Travel to ${j.to} by way of ${j.via}` : `${j.option ? GO[j.option.mode] : 'Travel'} to ${j.to}`);
-const journeyNote = (j: Journey): string | undefined => {
+const journeyTitle = (j: Journey): string => (j.onTheWay ? `On the way to ${j.to}` : j.via ? `Travel to ${j.to} by way of ${j.via}` : `${j.option ? GOES[j.option.mode] : 'Travel'} to ${j.to}`);
+const journeyNote = (j: Journey, sources: TripBoardData['sources'] = []): string | undefined => {
   if (!j.option || j.onTheWay) return undefined;
-  const { name, minutes, minutesBasis, offSale } = j.option;
+  const { name, minutesBasis, offSale } = j.option;
+  const minutes = minutesToKeep(j.option, sources);
   const way = `${name}${minutes ? `, ${minutesBasis === 'estimate' ? 'about ' : ''}${minutesWords(minutes)}` : ''}`;
   // "The 12th at 00:15" is easy to read as the evening of the 12th: then the plane has gone. The hour itself stands beside it.
   const night = j.clock && j.clock.leaves < AFTER_MIDNIGHT ? `It leaves before the morning of this day: be ${j.option.mode === 'flight' ? 'at the airport' : 'there'} the evening before.` : undefined;
@@ -396,8 +397,7 @@ type Block =
   | { is: 'travel'; part: TripPart; journey: Journey }
   | { is: 'visit'; visit: Visit }
   | { is: 'rest'; part: TripPart; rest: Rest; tip?: TripNote }
-  /** `early`: they land after midnight and before dawn, so the bed is the one of the night before. */
-  | { is: 'stay'; part: TripPart; stop: number; early?: boolean };
+  | { is: 'stay'; part: TripPart; stop: number };
 
 export interface DraftDay {
   n: number;
@@ -412,6 +412,9 @@ export interface Draft {
   gaps: TripGap[];
   stayAt: (TripStay | undefined)[];
   openAt: OpenAt;
+  /** The dates with the nights on the way, and the brief with the nights this plan gives each stop. */
+  trip: TripWhen;
+  brief: TripBrief;
 }
 
 const nightsAt = (brief: TripBrief): number[] => {
@@ -428,7 +431,14 @@ export const composeDays = (board: Board, when: TripWhen): Draft => {
   const { stops, origin, pace } = brief;
   const nights = nightsAt(brief);
   const total = nights.reduce((a, b) => a + b, 0) + 1;
-  const arrives = nights.map((_, i) => 1 + nights.slice(0, i).reduce((a, b) => a + b, 0));
+  // Which day they set out for each stop, reach it and sleep there first: counted once, for this plan and for the card.
+  const asked = { ...brief, stops: stops.map((s, i) => ({ ...s, nights: nights[i] })) };
+  const trip = onTheirWays({ brief: asked, legs: board.legs }, { start: when.start, nights: total - 1 }).when;
+  const moves = movesOf(asked, bedWhen(trip)) ?? stops.map(() => ({ go: 0, there: 0, bed: 0, until: 0 }));
+  const [leaves, lands] = [moves.map((m) => m.go + 1), moves.map((m) => m.there + 1)];
+  const sleeps = moves.map((m) => m.until > m.bed);
+  /** The day they are gone from it again: on to the next one, or home. */
+  const gone = stops.map((_, i) => leaves[i + 1] ?? total);
   const gaps: TripGap[] = [];
   const few = pace === 'full' ? 2 : 1;
   let heightTip = board.notes.find((n) => n.topic === 'altitude');
@@ -445,74 +455,99 @@ export const composeDays = (board: Board, when: TripWhen): Draft => {
     return { is: 'visit', visit: v };
   };
   const dayAt = (n: number): string => addDays(when.start, n - 1);
-  const ways = stops.map((s, i) => journey(board, i ? stops[i - 1] : origin, s, dayAt(arrives[i])));
-  /** Days in the air before the first night there. The room and the first look around are for the day they land, when there is a night left. */
-  const air = ways.map((w) => w.air ?? 0);
-  const lands = air.map((a, i) => a > 0 && nights[i] > a);
-  const rests = stops.map((s, i): Rest | null => restFor(i ? stops[i - 1] : origin, s, i === 0, when) ?? (lands[i] ? { note: 'Kept light: this is the day you land.', high: false } : null));
-  const home = waysHome(board).map((w) => journey(board, w.from, w.to, dayAt(total)));
+  /** A day in one town, from the morning on, with a rest at its beginning or not. */
+  const aDay = (n: number, i: number, rest: Rest | null): Block[] => {
+    // The only full day at a place is not spent resting: it just holds a little less.
+    const spare = nights[i] > 2 && gone[i] - lands[i] > 1;
+    // Someone who arrived in time to rest that same day starts gently; someone who travelled all day rests now.
+    return [
+      ...(rest && spare ? [resting('morning', rest)] : []),
+      visit(n, i, rest ? 'light' : 'whole', rest && spare ? ['midday', 'afternoon', 'evening'] : ['morning', 'midday', 'afternoon', 'evening'], rest ? (spare ? few : Math.max(1, PER_DAY[pace] - 1)) : PER_DAY[pace])
+    ];
+  };
+  const ways = stops.map((s, i) => journey(board, i ? stops[i - 1] : origin, s, dayAt(leaves[i]), lands[i] - leaves[i]));
+  /** They land a day or more after they set out, and still have a night there after that. The room and the first look around are for that day. */
+  const settles = stops.map((_, i) => lands[i] > leaves[i] && sleeps[i] && lands[i] < gone[i]);
+  const rests = stops.map((s, i): Rest | null => restFor(i ? stops[i - 1] : origin, s, i === 0, when) ?? (settles[i] ? { note: 'Kept light: this is the day you land.', high: false } : null));
+  const homeward = waysHome(board);
+  const home = homeward.map((w) => journey(board, w.from, w.to, dayAt(total)));
   /** The last minute in town before the way home, when the ticket says so. */
   const flight = home[home.length - 1];
   const until = flight?.clock && flight.option && home.slice(0, -1).every((j) => j.option?.minutes) ? flight.clock.leaves - beforeLeaving(flight.option.mode) - home.slice(0, -1).reduce((n, j) => n + j.option!.minutes!, 0) : null;
+  const seen = new Set<number>();
+  /** A town they are in for some hours: between getting there and going on. Nothing when those hours hold nothing, which is said. */
+  const passThrough = (n: number, i: number, k: number): Block[] => {
+    const { option, half } = ways[i];
+    // Every journey that is still to come on this day ends the visit, the way home too.
+    const off = Math.min(...ways.slice(i + 1).flatMap((w, x) => (leaves[i + 1 + x] === n && w.clock && w.option ? [w.clock.leaves - beforeLeaving(w.option.mode)] : [])), (n === total ? until : null) ?? Infinity);
+    const came: TripPart[] = inTown(ways[i]) ?? (half || !option?.minutes ? [k ? 'afternoon' : 'midday'] : leftFrom(PART_HOURS.morning[0] + option.minutes + intoTown(option.mode)));
+    const part = came.find((p) => (off === Infinity ? p !== 'evening' : PART_HOURS[p][0] + SHORT_VISIT <= off));
+    if (!part) return [];
+    seen.add(i);
+    return [visit(n, i, 'part', [part], few)];
+  };
 
   const days: DraftDay[] = [];
   for (let n = 1; n <= total; n += 1) {
-    const moves = arrives.flatMap((a, i) => (a === n ? [i] : []));
-    const woke = n === 1 ? -1 : arrives.reduce((at, a, i) => (a < n && nights[i] > 0 ? i : at), -1);
+    const moving = leaves.flatMap((a, i) => (a === n ? [i] : []));
+    const landed = lands.flatMap((a, i) => (a === n && a > leaves[i] ? [i] : []));
+    const flying = lands.findIndex((a, i) => leaves[i] < n && n < a);
+    const woke = lands.reduce((at, a, i) => (a < n ? i : at), -1);
     const blocks: Block[] = [];
-    moves.forEach((i, k) => {
-      const passing = nights[i] === 0;
-      const { clock } = ways[i];
-      // With no starting place, day 1 is simply the day they arrive.
-      if (i > 0 || origin) blocks.push({ is: 'travel', part: clock ? partAt(clock.leaves) : k ? 'afternoon' : 'morning', journey: ways[i] });
-      if (passing) blocks.push(visit(n, i, 'part', [k ? 'afternoon' : 'midday'], few));
-      else if (air[i]) return;
-      else {
-        const left = inTown(ways[i]);
-        blocks.push({ is: 'stay', part: left ? (left[0] ?? 'evening') : ways[i].half ? 'afternoon' : 'evening', stop: i });
-        if (left ? !left.length : !ways[i].half) return;
-        const parts: TripPart[] = left ?? ['afternoon', 'evening'];
-        const rest = parts.length > 1 ? rests[i] : null;
-        if (rest) blocks.push(resting('afternoon', rest));
-        // A second move in one day, or a body that needs the afternoon: only dinner is left.
-        blocks.push(rest || k || parts.length === 1 ? visit(n, i, 'part', ['evening'], 0) : visit(n, i, 'part', parts, few));
+    if (flying >= 0) blocks.push({ is: 'travel', part: 'morning', journey: { ...ways[flying], onTheWay: true } });
+    for (const i of landed) {
+      if (!settles[i]) {
+        // On the ground, and on or home the same day.
+        if (sleeps[i]) blocks.push({ is: 'stay', part: 'morning', stop: i });
+        else if (!nights[i]) blocks.push(...passThrough(n, i, 0));
+        continue;
       }
-    });
-    if (!moves.length && n < total) {
-      const since = n - arrives[woke];
-      const left = lands[woke] && since === air[woke] ? inTown(ways[woke]) : null;
-      if (lands[woke] && since < air[woke]) blocks.push({ is: 'travel', part: 'morning', journey: { ...ways[woke], onTheWay: true } });
-      else if (left && !left.includes('midday')) {
+      const left = inTown(ways[i]);
+      if (left && !left.includes('midday')) {
         // On the ground too late for a day in town: the room, and dinner if there is still one.
-        blocks.push({ is: 'stay', part: left[0] ?? 'evening', stop: woke });
-        if (left.length > 1) blocks.push(resting('afternoon', rests[woke]!));
-        if (left.length) blocks.push(visit(n, woke, 'part', ['evening'], 0));
+        blocks.push({ is: 'stay', part: left[0] ?? 'evening', stop: i });
+        if (left.length > 1) blocks.push(resting('afternoon', rests[i]!));
+        if (left.length) blocks.push(visit(n, i, 'part', ['evening'], 0));
       } else {
-        const late = lands[woke] && !(inTown(ways[woke])?.includes('midday') ?? true);
-        // Whoever landed in the evening feels the clock and the height on the day after.
-        const rest = since === (lands[woke] ? air[woke] : 1) ? rests[woke] : late && since === air[woke] + 1 ? restFor(woke ? stops[woke - 1] : origin, stops[woke], woke === 0, when) : null;
-        if (lands[woke] && since === air[woke]) blocks.push({ is: 'stay', part: 'morning', stop: woke, early: landsAtNight(ways[woke].option) });
-        // The only full day at a place is not spent resting: it just holds a little less.
-        const spare = nights[woke] > 2;
-        if (rest && spare) {
-          // Someone who arrived in time to rest that same day starts gently; someone who travelled all day rests now.
-          blocks.push(resting('morning', rest));
-        }
-        const whole: TripPart[] = rest && spare ? ['midday', 'afternoon', 'evening'] : ['morning', 'midday', 'afternoon', 'evening'];
-        blocks.push(visit(n, woke, rest ? 'light' : 'whole', whole, rest ? (spare ? few : Math.max(1, PER_DAY[pace] - 1)) : PER_DAY[pace]));
+        blocks.push({ is: 'stay', part: 'morning', stop: i });
+        blocks.push(...aDay(n, i, rests[i]));
       }
     }
+    moving.forEach((i, k) => {
+      const { clock } = ways[i];
+      // With no starting place, day 1 is simply the day they arrive.
+      if (i > 0 || origin) blocks.push({ is: 'travel', part: clock ? partAt(clock.leaves) : k || landed.some((l) => !sleeps[l]) ? 'afternoon' : 'morning', journey: ways[i] });
+      if (lands[i] > n) return;
+      if (!sleeps[i]) {
+        blocks.push(...passThrough(n, i, k));
+        return;
+      }
+      const left = inTown(ways[i]);
+      blocks.push({ is: 'stay', part: left ? (left[0] ?? 'evening') : ways[i].half ? 'afternoon' : 'evening', stop: i });
+      if (left ? !left.length : !ways[i].half) return;
+      const parts: TripPart[] = left ?? ['afternoon', 'evening'];
+      const rest = parts.length > 1 ? rests[i] : null;
+      if (rest) blocks.push(resting('afternoon', rest));
+      // A second move in one day, or a body that needs the afternoon: only dinner is left.
+      blocks.push(rest || k || parts.length === 1 ? visit(n, i, 'part', ['evening'], 0) : visit(n, i, 'part', parts, few));
+    });
+    const elsewhere = moving.length > 0 || landed.length > 0 || flying >= 0;
+    if (!elsewhere && n < total) {
+      // Whoever landed in the evening feels the clock and the height on the day after.
+      const late = settles[woke] && !(inTown(ways[woke])?.includes('midday') ?? true);
+      blocks.push(...aDay(n, woke, n !== lands[woke] + 1 ? null : !settles[woke] ? rests[woke] : late ? restFor(woke ? stops[woke - 1] : origin, stops[woke], woke === 0, when) : null));
+    }
     if (n === total) {
-      if (!moves.length && !(air[woke] && !lands[woke])) {
+      if (!elsewhere) {
         // Two days away and both of them journeys: the morning before going home is all there is.
-        const only = nights[woke] === 1 && !visits.some((v) => v.stop === woke && v.room > 0);
+        const only = moves[woke].until - moves[woke].bed === 1 && !visits.some((v) => v.stop === woke && v.room > 0);
         if (until !== null ? until >= LAST_MORNING : !home.length || (home.length === 1 && home[0].half) || only) {
           blocks.push(visit(n, woke, 'part', until !== null && until >= LAST_LUNCH ? ['morning', 'midday'] : ['morning'], few));
         }
       }
-      home.forEach((j, k) => blocks.push({ is: 'travel', part: j.clock ? partAt(j.clock.leaves) : home.length > 1 && k === 0 && (until === null || until < LAST_MORNING) ? 'morning' : 'afternoon', journey: j }));
+      home.forEach((j, k) => blocks.push({ is: 'travel', part: j.clock ? partAt(j.clock.leaves) : home.length > 1 && k === 0 && !elsewhere && (until === null || until < LAST_MORNING) ? 'morning' : 'afternoon', journey: j }));
     }
-    days.push({ n, stop: moves.length ? moves[moves.length - 1] : woke, blocks, title: '', meals: {} });
+    days.push({ n, stop: moving.length ? moving[moving.length - 1] : flying >= 0 ? flying : landed[0] ?? woke, blocks, title: '', meals: {} });
   }
 
   // Opening hours of the very day, public holidays and closures included. Read once for each text and day.
@@ -530,8 +565,7 @@ export const composeDays = (board: Board, when: TripWhen): Draft => {
   };
 
   // The same town twice (Lima, Cusco, Lima) is one list of sights, food and rooms.
-  const same = (a: TripPlace, b: TripPlace) => a.key === b.key || kmBetween(a, b) < 5;
-  const groups = stops.map((s) => stops.findIndex((x) => same(x, s)));
+  const groups = stops.map((s) => stops.findIndex((x) => sameTown(x, s)));
   const keysOf = (i: number) => new Set(stops.filter((_, k) => groups[k] === groups[i]).map((s) => s.key));
   const used = new Set<string>();
   const stayAt = stops.map((_, i) => board.stays.find((s) => keysOf(i).has(s.placeKey)));
@@ -567,7 +601,7 @@ export const composeDays = (board: Board, when: TripWhen): Draft => {
       if (v.parts.includes('midday') && !d.meals.midday) d.meals.midday = pickMeal(kitchens, used, middle ?? stayAt[v.stop] ?? stops[v.stop], 13, d.n, picky, openAt) ?? undefined;
       if (v.parts.includes('evening')) d.meals.evening = pickMeal(kitchens, used, stayAt[v.stop] ?? v.sights[v.sights.length - 1] ?? stops[v.stop], 19.5, d.n, picky, openAt) ?? undefined;
     }
-    d.title = titleOf(d, stops, origin);
+    d.title = titleOf(d, stops, d.n === total ? origin : undefined);
   }
 
   // What they asked for and nobody found, and journeys where only ruled-out ways exist.
@@ -577,27 +611,37 @@ export const composeDays = (board: Board, when: TripWhen): Draft => {
     if (names.some((x) => means(wish, x)) || board.gaps?.some((g) => g.section === 'sights' && means(wish, g.text))) continue;
     gaps.push({ key: `gap-wish-${gaps.length + 1}`, section: 'days', text: `No page with facts was found for "${wish}", so it has no day yet.`, links: [mapLink(`${wish}, ${stops[0].country ?? stops[0].name}`)] });
   }
-  const homeward = waysHome(board);
   for (const [j, from, to] of [...ways.map((w, i) => [w, i ? stops[i - 1] : origin, stops[i]] as const), ...home.map((w, i) => [w, homeward[i].from, homeward[i].to] as const)]) {
     if (!j.refused || !from || !to) continue;
     const modes = [...new Set(j.refused.options.map((o) => o.mode))].join(', ');
     gaps.push({ key: `gap-way-${gaps.length + 1}`, section: 'ground', text: `The only ways found from ${from.name} to ${to.name} are ones you ruled out (${modes}).`, links: groundLinks(from, to).slice(0, 2) });
   }
   stops.forEach((s, i) => {
-    if (!air[i] || lands[i] || !nights[i] || i === stops.length - 1) return;
-    gaps.push({ key: `gap-night-${s.key}`, section: 'days', placeKey: s.key, text: `You land in ${s.name} on the day you move on, so the night there is spent on the way. Add a night, or leave it out.`, links: [mapLink(s)] });
+    if (sleeps[i] || seen.has(i)) return;
+    if (!nights[i]) {
+      gaps.push({ key: `gap-night-${s.key}`, section: 'days', placeKey: s.key, text: `There is no night in ${s.name} on this trip, and between getting there and going on there is no time to see it. Add a night, or leave it out.`, links: [mapLink(s)] });
+      return;
+    }
+    gaps.push({ key: `gap-night-${s.key}`, section: 'days', placeKey: s.key, text: `You land in ${s.name} on the day you ${i === stops.length - 1 ? 'go home' : 'move on'}, so the night there is spent on the way. Add a night, or leave it out.`, links: [mapLink(s)] });
+  });
+  // Two tickets that do not fit together, when there was no later one to take instead.
+  [...ways, ...home].forEach((j, i, all) => {
+    const before = all[i - 1];
+    if (!before?.clock || !j.clock || before.option!.arrives! <= j.option!.departs!) return;
+    const from = i < stops.length ? stops[i - 1] : homeward[i - stops.length].from;
+    gaps.push({ key: `gap-night-before-way-${i + 1}`, section: 'days', placeKey: from.key, text: `The way on from ${from.name} with ${j.option!.name} leaves at ${clockWords(j.clock.leaves)} on ${dayWords(j.option!.departs!.slice(0, 10))}, and you get there at ${clockWords(before.clock.lands)} on ${dayWords(before.option!.arrives!.slice(0, 10))}. Take a later one, or an earlier way there.`, links: groundLinks(from, i < stops.length ? stops[i] : homeward[i - stops.length].to).slice(0, 2) });
   });
   stops.forEach((s, i) => {
     if (!ways[i].clock || !landsBefore(ways[i].option) || !nights[i]) return;
-    const day = dayAt(arrives[i] - 1);
+    const day = dayAt(leaves[i] - 1);
     gaps.push({ key: `gap-night-before-${s.key}`, section: 'stays', placeKey: s.key, text: `You land in ${s.name} the day before you leave, on ${dayWords(day)}. The rooms here are for the nights from ${dayWords(addDays(day, 1))}, so that first night needs a room as well.`, links: stayLinks(s, { children: brief.children, rooms: roomsTaken(brief) }).slice(0, 1).map((l) => ({ ...l, note: 'Set the first night one day earlier there.' })) });
   });
   if (home.length > 1 && until !== null && until < EARLIEST) {
     const { from, to } = homeward[0];
-    const at = `${Math.floor(flight.clock!.leaves / 60)}:${String(flight.clock!.leaves % 60).padStart(2, '0')}`;
-    gaps.push({ key: 'gap-way-home', section: 'days', placeKey: from.key, text: `The flight home leaves ${to.name} at ${at}, and ${from.name} is ${minutesWords(home[0].option!.minutes!)} away. Sleep in ${to.name} the night before, or take a later flight.`, links: groundLinks(from, to).slice(0, 2) });
+    const minutes = minutesToKeep(home[0].option!, board.sources ?? []);
+    gaps.push({ key: 'gap-way-home', section: 'days', placeKey: from.key, text: `The flight home leaves ${to.name} at ${clockWords(flight.clock!.leaves)}, and ${from.name} is ${minutes ? minutesWords(minutes) : 'another journey'} away. Sleep in ${to.name} the night before, or take a later flight.`, links: groundLinks(from, to).slice(0, 2) });
   }
-  return { days, gaps, stayAt, openAt };
+  return { days, gaps, stayAt, openAt, trip, brief: asked };
 };
 
 const short = (names: string[]): string => {
@@ -646,11 +690,12 @@ const itemsOf = (d: DraftDay, draft: Draft, board: Board): Placed[] => {
   };
   for (const b of d.blocks) {
     if (b.is === 'travel') {
-      const note = journeyNote(b.journey);
+      const note = journeyNote(b.journey, board.sources);
       out.push({ part: b.part, kind: 'travel', ...(b.journey.leg ? { ref: b.journey.leg.key } : {}), title: journeyTitle(b.journey), ...(note ? { note } : {}) });
     } else if (b.is === 'stay') {
       const stay = draft.stayAt[b.stop];
-      if (stay) out.push({ part: b.part, kind: 'stay', ref: stay.key, title: stay.name, note: `One place to stay here. Pick another and the plan still holds.${b.early ? ` You land before dawn, so you need the room from day ${d.n - 1}.` : b.part === 'morning' ? ` The night before is on the way, so you need the room from day ${d.n}.` : ''}`, ...spot(stay) });
+      const night = firstNight(draft.brief, draft.brief.stops[b.stop].key, draft.trip);
+      if (stay) out.push({ part: b.part, kind: 'stay', ref: stay.key, title: stay.name, ...(night ? { note: bedNote(night) } : {}), ...spot(stay) });
     } else if (b.is === 'rest') {
       out.push({ part: b.part, kind: 'free', title: 'Rest after the journey', note: b.rest.note });
       if (b.tip) out.push({ part: b.part, kind: 'tip', ref: b.tip.key, title: 'About the height', note: b.tip.text.length > 220 ? `${b.tip.text.slice(0, 219).trimEnd()}…` : b.tip.text });

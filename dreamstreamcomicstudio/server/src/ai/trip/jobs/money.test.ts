@@ -45,7 +45,7 @@ describe('moneyJob', () => {
   it('gives each rate its own day and source, and the board can convert with them', async () => {
     const { env, book } = makeEnv(brief());
     const r = await moneyJob.run(env);
-    expect(r).toMatchObject({ state: 'ready', note: 'Rates for PEN and USD, 2026-12-29' });
+    expect(r).toMatchObject({ state: 'ready', note: 'Rates for PEN and USD, 29 December 2026' });
     expect(r.patch.rates).toMatchObject([{ from: 'EUR', to: 'PEN', rate: 3.9123, date: '2026-12-29' }, { from: 'EUR', to: 'USD', rate: 1.1 }]);
     expect(book.get(r.patch.rates![0].src[0])).toMatchObject({ url: FX_OPEN_SOURCE.url, snippet: '1 EUR = 3.912 PEN, reference rate of 2026-12-29. Cards and exchange offices give a little less.' });
     expect(book.get(r.patch.rates![1].src[0])!.url).toBe(FX_SOURCE.url);

@@ -14,7 +14,7 @@ import { MASTHEAD_PRESET_IDS, MASTHEAD_PRESETS, mastheadPreset, type CoverThird,
 import { RELEASE_LIMITS } from '../../../shared/comic/release/card';
 import { fontString } from '../../../shared/comic/lettering/fonts';
 import type { FontId } from '../../../shared/comic/lettering/style';
-import { normalizeCoverSource } from '../../../shared/comic/release/card';
+import { coverBefore } from '../../../shared/comic/coverPicture';
 import { cn } from '../../../lib/utils';
 import { FIELD, FOCUS_RING, OVERLINE } from '../../chat/studioDesign';
 import { isImeComposing } from '../../ds/enterKey';
@@ -110,7 +110,9 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
   const asset = doc.cover?.render?.asset;
   const coverUrl = asset ? studio.urlFor(asset, { width: 480 }) : undefined;
   const overlay = doc.cover?.lettering === 'overlay';
-  const source = normalizeCoverSource(doc.cover?.source);
+  // Only while the cover still shows the picture cut from a page, and there is something to go back to.
+  const before = coverBefore(doc);
+  const canGoBack = !!before && !('held' in before);
   const title = doc.cover?.title || doc.brief?.title || 'Your comic';
   const preset = (doc.cover?.titleStyle?.preset ?? 'classic') as MastheadPresetId;
   const colour = doc.cover?.titleStyle?.title?.textColor?.toLowerCase();
@@ -147,7 +149,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
             </div>
           )}
           {!noCover && <div className="flex min-w-0 flex-wrap gap-2">
-            {source && asset && (
+            {canGoBack && asset && (
               <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('undo', () => studio.act({ type: 'cover_from_page_undo', path: asset.path }))}>
                 Back to the cover you had
               </Button>

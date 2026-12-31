@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { DocOp } from '../../shared/comic/ops';
+import { applyOps, type DocOp } from '../../shared/comic/ops';
+import { pictureMarks } from '../../shared/comic/pictureFreshness';
 import type { StudioEvent } from '../../shared/comic/events';
-import type { Msg } from '../../shared/comic/doc';
+import { sheetSpecHash, type Msg } from '../../shared/comic/doc';
 import {
   URL_FALLBACK_TTL_MS,
   activeActivities,
@@ -143,6 +144,15 @@ describe('studioReducer — clears lost in transit', () => {
     expect(mayHaveDroppedClears([{ op: 'render', target: { kind: 'page', id: 'p' }, patch: { status: 'rendering' } }])).toBe(false);
     expect(mayHaveDroppedClears([{ op: 'style', patch: { status: 'locked', name: 'x' } }])).toBe(true);
     expect(mayHaveDroppedClears([{ op: 'style', patch: { status: 'drafted' } }])).toBe(false);
+    // An Undo that makes a character's picture current again (pictureFreshness.ts) sends its clear as null: no resync.
+    const book = makeSampleDoc();
+    const c = book.cast[0];
+    const asset = { path: 'u/p/sheets/one.webp', source: 'generated' as const, at: T };
+    const right = { ...book, cast: book.cast.map((x) => (x.id === c.id ? { ...x, sheet: { status: 'stale' as const, history: [], asset, specHash: sheetSpecHash(book, c) } } : x)) };
+    const coat: DocOp[] = [{ op: 'character', id: c.id, patch: { look: { summary: 'In a long green coat' } } }];
+    const marks = pictureMarks(applyOps(right, coat), right);
+    expect(marks).toHaveLength(1);
+    expect(mayHaveDroppedClears(JSON.parse(JSON.stringify(marks)))).toBe(false);
 
     let s = run(loaded(5), start('a'), ev('a', { type: 'ops', rev: 6, ops: [{ op: 'render', target: { kind: 'page', id: 'pg_3' }, patch: { status: 'queued' } }] }));
     expect(s.doc?.pages[2].render.error).toBeUndefined(); // fixture failed page had no error text

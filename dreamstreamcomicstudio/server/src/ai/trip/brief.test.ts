@@ -35,7 +35,7 @@ describe('shareNights', () => {
     expect(shareNights(7, [1, 1, 1])).toEqual([3, 2, 2]);
     expect(shareNights(5, [4, 1])).toEqual([3, 2]);
     expect(shareNights(1, [1, 1])).toEqual([1, 0]);
-    for (let total = 1; total <= 60; total += 1) for (const w of [[1], [3, 1], [1, 5, 2], [0, 0, 1, 9]]) expect(shareNights(total, w).reduce((a, b) => a + b, 0)).toBe(total);
+    for (let total = 1; total <= 60; total += 1) for (const w of [[1], [3, 1], [1, 5, 2], [0, 0, 1, 9], [0, 0]]) expect(shareNights(total, w).reduce((a, b) => a + b, 0)).toBe(total);
   });
 });
 
@@ -50,6 +50,7 @@ describe('planNights', () => {
     const clash = planNights([4, 4], 6, 'steady');
     expect(clash.nights).toEqual([3, 3]);
     expect(clash.said[0]).toContain('add up to 6');
+    expect(planNights([0, 0], 6, 'steady').nights).toEqual([3, 3]);
     expect(planNights([undefined], 90, 'steady').nights).toEqual([60]);
     expect(planNights([undefined, undefined, undefined], 2, 'steady').nights).toEqual([1, 1, 0]);
   });

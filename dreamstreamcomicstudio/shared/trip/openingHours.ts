@@ -62,14 +62,38 @@ const LONG_DAY = /\b(?:(mo)n(?:days?)?|(tu)e(?:s(?:days?)?)?|(we)d(?:nesdays?)?|
 /** "M" beside a dash, a comma or a time is a day; the "M" of "9AM" and "10:00 M" is not. */
 const LETTER_DAY = /(?<![\w:])([MWF])(?=\s*[-,]|\s+(?:\d|off\b|closed\b))|(?<=(?:Mo|Tu|We|Th|Fr|Sa|Su|M|W|F)\s*[-,]\s*)([MWF])\b/g;
 const HALF_CLOCK = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b\.?/gi;
+/** "1:00-5:00PM", "8:30-11:30AM": one half for two times, and nobody can say for certain what the first one means. */
+const HALF_SAID = /(?<![\d:])\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?\s*[ap]\.?m\b|(?<![a-z])[ap]\.?m\b\.?\s*-\s*\d{1,2}(?::\d{2})?(?!\s*[ap]\.?m\b)(?![\d:])/i;
+/** "5:00-midnight": in the morning or in the evening. */
+const TO_MIDNIGHT = /(?<![\d:])[1-9](?::\d{2})?\s*-\s*midnight\b/i;
+/** "9:00-5:00" is nine to five by a clock of twelve hours, and nothing in it says so. */
+const HALF_MISSING = /(?<![\d:])(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})(?![\d:])(?!\s*[ap]\.?m\b)/gi;
+const inDoubt = (text: string): boolean => {
+  if (HALF_SAID.test(text) || TO_MIDNIGHT.test(text)) return true;
+  const plain = middayAsTime(text);
+  // One half said anywhere: then the times without one are by the same clock of twelve hours.
+  const halves = new RegExp(HALF_CLOCK.source, 'i').test(plain);
+  let before: { ends: number; short: boolean; at: number } | null = null;
+  return [...plain.matchAll(HALF_MISSING)].some((m) => {
+    const [h1, m1, h2, m2] = m.slice(1);
+    const [from, to] = [Number(h1) * 60 + Number(m1), Number(h2) * 60 + Number(m2)];
+    // A map writes "10:00-02:00" with two figures and means the night.
+    const short = h1.length === 1 || h2.length === 1;
+    const twelve = from >= 60 && to >= 60 && Number(h1) <= 12 && Number(h2) <= 12;
+    // "9:00-12:00, 1:00-5:00": nobody opens again before they have closed.
+    const again = before && /^\s*(?:,|&|and)\s*$/i.test(plain.slice(before.at, m.index)) && from < before.ends;
+    const doubt = twelve && ((short && (to <= from || halves)) || (!!again && (short || before!.short)));
+    before = { ends: to, short, at: m.index + m[0].length };
+    return doubt;
+  });
+};
+const middayAsTime = (text: string): string => text.replace(/\bnoon\b/gi, '12:00').replace(/-\s*midnight\b/gi, '-24:00');
 /**
  * The same form out of what travel guides write: "Daily 10:00-16:00", "M-F 9AM-5PM", "10:00-18:00 daily". Only words that
  * mean one thing are changed; what is left over is still refused below.
  */
 const inMapForm = (text: string): string =>
-  text
-    .replace(/[–—]/g, '-')
-    .replace(/\bnoon\b/gi, '12:00').replace(/-\s*midnight\b/gi, '-24:00')
+  middayAsTime(text)
     .replace(HALF_CLOCK, (all, h: string, m: string | undefined, half: string) => (Number(h) < 1 || Number(h) > 12 ? all : `${String((Number(h) % 12) + (/p/i.test(half) ? 12 : 0)).padStart(2, '0')}:${m ?? '00'}`))
     .replace(LONG_DAY, (all) => all[0].toUpperCase() + all[1].toLowerCase())
     .replace(LETTER_DAY, (all) => ({ M: 'Mo', W: 'We', F: 'Fr' })[all] ?? all)
@@ -78,7 +102,9 @@ const inMapForm = (text: string): string =>
 
 /** The week a published text describes, or null when it says more than days and times. */
 export const readOpenWeek = (raw: string | undefined): OpenWeek | null => {
-  const text = inMapForm(raw?.trim().replace(/\.$/, '') ?? '');
+  const words = raw?.trim().replace(/\.$/, '').replace(/[–—]/g, '-') ?? '';
+  if (inDoubt(words)) return null;
+  const text = inMapForm(words);
   if (!text) return null;
   // "Mo-Fr 09:00-17:00, Sa 10:00-14:00": a comma before a day starts another rule, as a semicolon does.
   const rules = text.replace(NEXT_RULE, '$1;').split(';').map((r) => r.trim()).filter(Boolean);

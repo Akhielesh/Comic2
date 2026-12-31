@@ -19,7 +19,7 @@ import { Skeleton } from '../../ds/Skeleton';
 import { CLIP_TEXT, HAIRLINE, HUE_SOFT_BG, INK, MUTED, RADIUS_CONTROL, RADIUS_PANEL } from '../studioDesign';
 import { ItemCover } from './ItemCover';
 import { usedWords } from './StorageDialog';
-import { foundHighlight, kindWords, lineOf, onShelf, progressOf, progressWords, SHELF_SORTS, sourceWords, spokenLine, type ShelfSort } from './shelfModel';
+import { foundHighlight, kindWords, lineOf, neverReached, onShelf, progressOf, progressWords, SHELF_SORTS, sourceWords, spokenLine, type ShelfSort } from './shelfModel';
 import type { ShelfHandle } from './useShelf';
 
 const SORT_KEY = 'ds_library_sort';
@@ -65,10 +65,10 @@ const EMPTY: Record<LibraryShelf, { title: string; description: string }> = {
   document: { title: 'No documents yet', description: 'Papers, handouts and notes you want to keep, ready to read and to use in any chat.' }
 };
 
-/** The account did not answer: what stands here is what this device last had. */
-export const BehindNote: React.FC = () => (
+/** The account did not answer: what stands here is what this device last had (`nothing`: it was empty then). */
+export const BehindNote: React.FC<{ nothing?: boolean }> = ({ nothing = false }) => (
   <p role="status" className={cn('m-0 mb-3 flex flex-wrap items-center gap-x-2 text-[13px] leading-5', MUTED)}>
-    Your account could not be reached. This is what this device last had; opened files still open.
+    Your account could not be reached. {nothing ? 'It was empty when it last answered.' : 'This is what this device last had; opened files still open.'}
     <Button size="sm" variant="link" className="px-0" onClick={() => void library.refresh()}>Try again</Button>
   </p>
 );
@@ -88,6 +88,7 @@ export const Shelf: React.FC<{ shelf: ShelfHandle; which: LibraryShelf; query: s
   });
   const [shown, setShown] = useState(PAGE);
   const { state } = shelf;
+  const unreached = neverReached(state);
   const all = onShelf(state.docs, { shelf: which, sort });
   const docs = query.trim() ? onShelf(all, { query, sort }) : all;
   const word = which === 'book' ? 'book' : 'document';
@@ -108,13 +109,13 @@ export const Shelf: React.FC<{ shelf: ShelfHandle; which: LibraryShelf; query: s
           {SHELF_SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </Select>
       ) : null}
-      {/* How much is used only the account knows: until it has answered once there is no number to show. */}
+      {/* How much is used only the account knows: until it has answered on this visit there is no number to show. */}
       {state.behind && !state.readAt ? null : <Button size="sm" variant="ghost" className={cn('-me-1 ms-auto px-1.5 font-normal tabular-nums', MUTED)} onClick={shelf.storage} aria-label={`Storage: ${usedWords(state)}`}>{sizeWords(state.usage.usedBytes)} of {sizeWords(state.usage.limitBytes)}</Button>}
     </div>
   );
   const notes = (
     <>
-      {state.behind && state.docs.length ? <BehindNote /> : null}
+      {state.behind && !unreached ? <BehindNote nothing={!state.docs.length} /> : null}
       {state.fromBefore ? (
         <p role="status" className={cn('m-0 mb-3 flex flex-wrap items-center gap-x-2 text-[13px] leading-5', MUTED)}>
           {state.fromBefore === 1 ? 'One item was' : `${state.fromBefore} items were`} kept on this device before you signed in.
@@ -132,7 +133,7 @@ export const Shelf: React.FC<{ shelf: ShelfHandle; which: LibraryShelf; query: s
       </div>
     );
   }
-  if (state.behind && !state.docs.length) return <>{notes}<Unreached /></>;
+  if (unreached) return <>{notes}<Unreached /></>;
   if (!all.length) {
     return (
       <>

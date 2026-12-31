@@ -50,6 +50,19 @@ describe('the Library wall', () => {
     expect(buildWall({ sessions: again, shelf: [doc] }).flatMap((e) => (/^Hotel/.test(e.name) ? [[e.kind, e.name, isFileEntry(e) ? e.item.sessionId : '']] : []))).toEqual([['document', 'Hotel', ''], ['file', 'Hotel.pdf', 's2']]);
   });
 
+  it('never takes another file for the one that was kept, however alike they are', () => {
+    const file = (id: string, name: string, text: string) => ({ id, name, mimeType: 'text/csv', kind: 'document', dataUrl: `data:text/csv;base64,${btoa(text)}` });
+    const inChat = (...attachments: object[]) => [{ id: 's1', title: 'Costs', turns: [{ id: 't1', role: 'user', content: '', createdAt: 1, attachments }] }] as unknown as ChatSession[];
+    const kept = (title: string) => [{ id: `d-${title}`, shelf: 'document', kind: 'csv', title, chatId: 's1', originalBytes: 8, highlights: [], tags: [], createdAt: 2, updatedAt: 2 }] as unknown as LibraryDoc[];
+    const names = (sessions: ChatSession[], shelf: LibraryDoc[]) => buildWall({ sessions, shelf }).map((e) => e.name);
+    const months = inChat(file('a1', 'January.csv', 'rent;900'), file('a2', 'February.csv', 'rent;950'));
+    expect(names(months, kept('January'))).toEqual(['January', 'February.csv']);
+    expect(names(months, [...kept('January'), ...kept('February')])).toEqual(['January', 'February']);
+    // The same file sent twice stands there once; two versions under one name cannot be told apart, so both stay.
+    expect(names(inChat(file('a1', 'January.csv', 'rent;900'), file('a2', 'January.csv', 'rent;900')), kept('January'))).toEqual(['January']);
+    expect(names(inChat(file('a1', 'January.csv', 'rent;900'), file('a2', 'January.csv', 'rent;950')), kept('January'))).toEqual(['January', 'January.csv', 'January.csv']);
+  });
+
   it('holds the news stories kept for later, with who wrote them and how far they were read', () => {
     const stories = [
       { url: 'https://port.test/ferry', title: 'The night ferry returns', source: 'Port Post', dek: 'It sails at nine.', readMinutes: 4, savedAt: new Date(at(26)).toISOString(), place: 0.4 },

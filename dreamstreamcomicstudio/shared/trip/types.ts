@@ -253,6 +253,8 @@ export interface TripOption extends Sourced {
    * `asking`: they are being asked for again. Never written by the research.
    */
   lent?: 'away' | 'asking';
+  /** With `lent`: on which day after leaving they arrive, worked out while its times were here. The nights go by it. */
+  lands?: number;
 }
 
 /** A wait between two flights of one journey. */
@@ -275,6 +277,8 @@ export interface TripLeg {
   /** Main journeys come first; `local` is getting around inside a stop. */
   kind: 'main' | 'between' | 'local';
   options: TripOption[];
+  /** The ways as they would be taken, best first. Written when the figures they were weighed by were only lent (shared/trip/lent.ts). */
+  order?: string[];
 }
 
 /** What a trip tends to cost in one month, from published or reported prices. */
@@ -532,6 +536,10 @@ export interface TripWhen {
   lands?: number;
   /** They land after midnight and before dawn. The bed they fall into is the one of the night before (bedWhen). */
   early?: true;
+  /** Set by bedWhen alone: days after leaving that the first bed is booked from. The towns still share the nights by `lands`. */
+  bed?: number;
+  /** The same for the towns further on that they reach a day or more after they set out for them, by key. */
+  onward?: Record<string, Pick<TripWhen, 'lands' | 'early' | 'bed'>>;
 }
 
 export const TRIP_LIMITS = {

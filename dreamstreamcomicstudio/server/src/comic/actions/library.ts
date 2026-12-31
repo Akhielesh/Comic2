@@ -27,6 +27,7 @@ import { LOOK_RESTORE_MAX, restorePlacementOps, type LookRestore, type LookResto
 import { looksWaiting } from '../../../../shared/comic/keptLook.js';
 import { TRAIT_AXES, TRAIT_CUSTOM_MAX } from '../../../../shared/comic/style/traits.js';
 import { personWords } from '../style/read.js';
+import { markPictures } from '../lookPage.js';
 import { logSourceAdopt } from '../counters.js';
 import { planRefAdds } from '../refs/addRefs.js';
 import { measureAfter } from '../style/measure.js';
@@ -208,6 +209,7 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...choice, ...(art || hasArt ? [] : unlead), ...cardOps, ...artOps, ...relead];
   // VIS-2: a look the person picked is theirs to undo from the toast and Ctrl+Z (sent only when it undoes exactly).
   ctx.session.commit(ops, { origin: commitOrigin, label: `Style: ${preset.name}`, ...(commitOrigin === 'user' ? { undo: true as const } : {}) });
+  markPictures(ctx.session, live);
   if (art) {
     void ctx.publishUrls([art.path, ...(art.variants || []).map((v) => v.path)]).catch(() => undefined);
     measureAfter(ctx, ops);
@@ -315,6 +317,7 @@ async function restorePresetLook(ctx: StudioContext, presetId: string, restore: 
   const placed = restorePlacementOps(applyOps(base, plan.ops), restore, plan.refs);
   const ops = [...away, ...plan.ops, ...placed];
   ctx.session.commit(ops, { origin, label: `Put back ${name}` });
+  markPictures(ctx.session, live);
   void ctx.publishUrls([art.path, ...(art.variants || []).map((v) => v.path)]).catch(() => undefined);
   measureAfter(ctx, ops);
   return { outcome: { status: 'done', message: `Put back ${name}. ${FREE_NOTE}` }, done: Promise.resolve() };

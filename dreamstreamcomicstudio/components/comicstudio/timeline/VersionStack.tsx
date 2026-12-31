@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, SplitSquareHorizontal, Star } from 'lucide-react';
 import { getRender, targetLabel, type RenderTarget } from '../../../shared/comic/doc';
 import type { StudioController } from '../types';
-import { byokFromDoc } from '../board/boardModel';
+import { byokFromDoc, pageDrawUsd } from '../board/boardModel';
 import { Picture } from '../board/Picture';
 import {
   ORIGIN_LABEL,
@@ -319,7 +319,7 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
       {selected.current && selected.stale && staleKind && (
         <p className={`rounded-xl border px-3 py-2 text-[12.5px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>
           This version was drawn before the latest script or style changes, so it shows as out of date. Pick another version (free) or redraw it (
-          {cost.approx(redrawPrice(doc, staleKind, byok, prices))}) from the page menu.
+          {cost.approx(target.kind === 'page' ? pageDrawUsd(doc, target.id, byok, prices) : redrawPrice(doc, 'cover', byok, prices))}) from the page menu.
         </p>
       )}
       {/* "Use this version" is an instant render_use patch, so the version UI says what the old

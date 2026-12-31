@@ -5,6 +5,7 @@ import { UK_CREDIT, ukAdvice, ukPassage } from '../../../lib/travel/advisories.j
 import { orStop } from '../../../lib/travel/wikimedia.js';
 import { fetchGuide, WIKIVOYAGE_CREDIT } from '../../../lib/travel/wikivoyage.js';
 import { isCurrencyCode, latestRates, type FxLatest } from '../../tools/fx.js';
+import { dayWords } from '../brief.js';
 import { nothing, type TripEnv, type TripJob, type TripJobResult } from '../contract.js';
 import type { PullDoc } from '../pull.js';
 import { countriesOf, inTime, joined, mainStop, slug } from './countries.js';
@@ -120,8 +121,9 @@ const run = async (env: TripEnv): Promise<TripJobResult> => {
     : [];
   const { notes } = paying;
   if (!rates.length && !notes.length) return others.length ? nothing('No exchange rate answered', gaps) : { patch: { gaps }, state: 'ready', note: 'The whole trip is in one currency' };
+  const oldest = rates.map((r) => r.date).filter(Boolean).sort()[0];
   const said = [
-    ...(rates.length ? [`rates for ${joined(rates.map((r) => r.to))}, ${rates.map((r) => r.date).filter(Boolean).sort()[0]}`] : []),
+    ...(rates.length ? [`rates for ${joined(rates.map((r) => r.to))}${oldest ? `, ${dayWords(oldest)}` : ''}`] : []),
     ...(notes.length ? [`${notes.length} ${notes.length === 1 ? 'note' : 'notes'} on paying`] : [])
   ];
   const text = joined(said);

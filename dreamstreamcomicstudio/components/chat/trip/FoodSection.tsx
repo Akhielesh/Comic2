@@ -99,7 +99,7 @@ export const FoodSection: React.FC<TripSectionProps> = ({ board, view, edits, mo
     <Section
       name="food"
       title="Where to eat"
-      said={diet ? <><span className="text-[var(--ds-ink)]">{dietSentence(brief)}.</span> {tally.join(', ').replace(/^./, (c) => c.toUpperCase())}.</> : null}
+      said={diet ? <><span className="text-[var(--ds-ink)]">{dietSentence(brief)}.</span>{tally.length ? ` ${tally.join(', ').replace(/^./, (c) => c.toUpperCase())}.` : null}</> : null}
       tools={kept.length > 2 && sorts.length > 1 ? <Segmented<SortKey> label="Sort places to eat" size="sm" value={sorts.includes(sort) ? sort : 'fit'} onChange={(v) => setSort(v)} options={sorts.map((value) => ({ value, label: SORT_WORDS[value] }))} /> : null}
     >
       {canFilter ? (

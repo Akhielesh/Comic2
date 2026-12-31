@@ -44,6 +44,15 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-31 · Web · One more comic card type, and places in the reader
+
+- **Nothing here needs an app change to keep working.** The app is paused; this is for when it is picked up again.
+- **New comic card type:** `review` (the chat's answer to "Review my comic"). It holds the keys of the stored notes, and an app
+  that does not know it shows the message's words alone, which are written to stand on their own.
+- **`open_reader` may carry `pageId`,** the page to open at. Without it the reader opens where it did.
+- **A character's or place's picture may read `status: "stale"`** after a change of clothes, look or colours. The picture is
+  still there and is still the one to show; the next drawing of its pages makes a new one first.
+
 ### 2026-12-31 · Web · Chat: trips, files, new cards and what a saved chat holds
 
 The native app has no chat of its own today, and none is planned now. This is the list for when it gets one. Everything

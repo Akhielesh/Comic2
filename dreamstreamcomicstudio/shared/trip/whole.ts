@@ -81,8 +81,8 @@ const board = shape({
   climate: listOf(shape({ placeKey: name, weeks: listOf(shape({ week: num, highC: spread, lowC: spread, wet: num, rainMm: num })), years: or(text, ''), ...says('caution'), src })),
   forecast: listOf(shape({ placeKey: name, date: day, highC: num, lowC: num, rainChance: may(num), ...says('text'), src })),
   legs: listOf(shape({
-    key: name, from: name, to: name, fromName: or(text, ''), toName: or(text, ''), kind: or(among('main', 'between', 'local'), 'local'),
-    options: listOf(shape({ key: name, mode, name, minutes: may(num), minutesBasis: may(basis), km: may(num), stops: may(num), price: may(shape(price)), pros: points, cons: points, links, flights: may(texts), layovers: may(listOf(shape({ at: name, minutes: num, ...says('name', 'next') }))), departs: clock, arrives: clock, ...says('runs'), src }))
+    key: name, from: name, to: name, fromName: or(text, ''), toName: or(text, ''), kind: or(among('main', 'between', 'local'), 'local'), order: may(texts),
+    options: listOf(shape({ key: name, mode, name, minutes: may(num), minutesBasis: may(basis), km: may(num), stops: may(num), price: may(shape(price)), pros: points, cons: points, links, flights: may(texts), layovers: may(listOf(shape({ at: name, minutes: num, ...says('name', 'next') }))), departs: clock, arrives: clock, lands: may(num), ...says('runs'), src }))
   })),
   monthPrices: listOf(shape({ ...price, month, what: among('flight', 'stay') })),
   stays: listOf(shape({ ...place, fits: may(points) })),

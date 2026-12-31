@@ -31,6 +31,8 @@ export interface PullSpec<T> {
   keep: (item: Record<string, string>, doc: PullDoc) => T | null;
   /** The most items to ask for. */
   max?: number;
+  /** Hears when these pages were not read, so an empty list is not taken for "they say nothing". */
+  unread?(): void;
 }
 
 export type Pulled<T> = T & { src: string[] };
@@ -126,6 +128,7 @@ export const createPull =
     const items = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? (raw as { items?: unknown }).items : null;
     if (!Array.isArray(items)) {
       unread();
+      spec.unread?.();
       return [];
     }
     const out: Pulled<T>[] = [];

@@ -2,8 +2,8 @@
 // true of that date can be said on the day itself: a place that is closed on a Monday, a public holiday, the forecast
 // once there is one. Facts are looked up on the item the plan points at and never repeated here.
 import type { TripBoardData, TripDay, TripDayItem, TripFood, TripForecastDay, TripImage, TripLeg, TripLink, TripMode, TripOption, TripPart, TripPlace, TripPoint, TripPrice, TripSight, TripStay } from '../../../shared/trip/types';
-import { wayTaken } from '../../../shared/trip/way';
-import { addDays, eventsFor, plannedDays, type EventView, type TripView } from '../../../shared/trip/when';
+import { legBetween, wayTaken } from '../../../shared/trip/way';
+import { addDays, eventsFor, movesOf, plannedDays, type EventView, type TripView } from '../../../shared/trip/when';
 import type { TripEdits } from './contract';
 import { formatClock, formatDay, formatMinutes, formatSpan, formatTimes } from './format';
 import { formatSpans, hoursOn, type Span } from './hours';
@@ -61,8 +61,8 @@ export interface DayView {
   place?: TripPlace;
   events: EventView[];
   forecast?: TripForecastDay;
-  /** They are in the air on this day and land on the one named. `stuck`: something is planned on the ground all the same. */
-  air?: { until: string; stuck?: true };
+  /** They are on the way on this day, in the air or on the `ground`, and arrive on the one named. `stuck`: something is planned there all the same. */
+  air?: { until: string; stuck?: true; ground?: true };
   items: DayItemView[];
   /** Put away by the person: still here, one press from coming back. */
   away: DayItemView[];
@@ -135,10 +135,11 @@ const viewItem = (item: TripDayItem, date: string, board: TripBoardData, view: T
   }
   const leg = board.legs.find((l) => l.key === ref);
   if (leg) {
-    const option = wayTaken(board, leg, edits.picked, edits.hidden) ?? leg.options[0];
-    // The leg itself cannot be picked, only a way of doing it: the marks stay on the plan's own item.
-    if (!option) return { ...base, key: item.key, leg };
+    const option = wayTaken(board, leg, edits.picked, edits.hidden);
     const { note: written, ...rest } = base;
+    // The leg itself cannot be picked, only a way of doing it: the marks stay on the plan's own item. With no way left the
+    // journey is open, and what the plan says of its own way is not about theirs.
+    if (!option) return { ...rest, ...(written && !leg.options.some((o) => written.startsWith(o.name)) ? { note: written } : {}), key: item.key, leg };
     const note = written && journeyNote(written, leg.options, option);
     return { ...rest, ...(note ? { note } : {}), key: item.key, leg, option, name: option.name, minutes: option.minutes, price: option.price, ...(option.departs?.slice(0, 10) === date && option.arrives ? { clock: formatTimes(option.departs, option.arrives), part: partOf(option.departs) ?? item.part } : {}), links: legLinks(option, leg, view.when, board.brief), src: option.src };
   }
@@ -147,7 +148,6 @@ const viewItem = (item: TripDayItem, date: string, board: TripBoardData, view: T
 
 /** The plan's own words beside a bed nobody chose yet. */
 const NOT_CHOSEN = /^One place to stay here\. Pick another and the plan still holds\.\s*/;
-
 /**
  * The bed they picked in a town stands in the plan where the plan's own was. The way to it and the way on from it were
  * measured from the other one, so neither is said.
@@ -183,6 +183,8 @@ const MEAL = 75;
 const VISIT = 60;
 /** Nothing is suggested to begin later than this, and nobody is asked to wait longer for a door to open. */
 const LATEST = 21 * 60 + 30;
+/** Nobody calls it lunch when it begins after this. */
+const LAST_LUNCH = 15 * 60 + 30;
 const WAIT = 150;
 /** The part of the day a clock falls in. Nobody calls three at night a part of their day, so the plan keeps its own word. */
 const partOf = (local: string): TripPart | null => partAt(minutesOf(local));
@@ -203,18 +205,27 @@ export const dayTimes = (day: Pick<DayView, 'date' | 'items' | 'air'>, board: Tr
   if (day.air || landed === 'unknown') return out;
   const leaves = day.items.find((i) => i.leg && i.option && i.leg.to === board.brief.origin?.key);
   if (leaves && !leaves.clock) return out;
-  const home = leaves?.option?.departs ? minutesOf(leaves.option.departs) - BEFORE(leaves.option.mode) : Infinity;
+  /** The last minute before the next journey of the day, when its ticket says so. */
+  const until = (n: number): number => {
+    const next = day.items.slice(n + 1).find((i) => i.leg);
+    return next?.clock && next.option?.departs ? minutesOf(next.option.departs) - BEFORE(next.option.mode) : Infinity;
+  };
   let at: number | null = landed;
+  /** The last hour that was known: a journey without a clock does not begin before it. */
+  let known = 0;
   let part: TripPart | null = null;
-  for (const v of day.items) {
+  for (const [n, v] of day.items.entries()) {
     if (v.part !== part) {
       part = v.part;
-      at = Math.max(at ?? 0, STARTS[part]);
+      at = Math.max(at ?? known, STARTS[part]);
     }
     if (v.leg) {
       const { option } = v;
+      known = at ?? known;
       // On the road without a known hour: the day is picked up again in its next part.
       at = v.clock && option?.arrives?.slice(0, 10) === day.date ? minutesOf(option.arrives) + AFTER(option.mode) : null;
+      // Over the date line they are there hours before they left, and lunch is still at noon.
+      if (at !== null) part = null;
       continue;
     }
     if ((!v.sight && !v.food) || v.hours?.closed || at === null) continue;
@@ -228,9 +239,28 @@ export const dayTimes = (day: Pick<DayView, 'date' | 'items' | 'air'>, board: Tr
       continue;
     }
     const from = spans ? spans.map((s) => quarter(Math.max(early, s.from))).find((t, i) => t + (v.food ? 60 : needs) <= spans[i].to) : quarter(early);
-    if (from === undefined || from > LATEST || from - early > WAIT || from + needs > home) continue;
+    if (from === undefined || from > (v.meal === 'Lunch' ? LAST_LUNCH : LATEST) || from - early > WAIT || from + needs > until(n)) continue;
     out.set(v.item.key, v.sight?.minutes ? { from, to: from + needs } : { from });
     at = from + needs;
+  }
+  return out;
+};
+
+/** What belongs to a town stands after the way into it and before the way out of it, whatever part of the day the ticket they picked leaves in. */
+const roundTheirWays = (items: DayItemView[], stops: readonly TripPlace[], origin?: string): DayItemView[] => {
+  const name = (key: string | undefined) => stops.find((s) => s.key === key)?.name ?? key;
+  const town = (i: DayItemView): string | undefined => name((i.sight ?? i.food ?? i.stay)?.placeKey);
+  const out = [...items];
+  for (const way of items.filter((i) => i.leg && i.leg.kind !== 'local')) {
+    const [from, to] = [name(way.leg!.from), name(way.leg!.to)];
+    if (from === to) continue;
+    // Going home is the last thing of all, whatever town the rest is in.
+    const home = way.leg!.to === origin;
+    const isFirst = (i: DayItemView): boolean => (home ? !!town(i) || !!i.leg : town(i) === from);
+    const isLater = (i: DayItemView): boolean => !home && town(i) === to;
+    const at = out.indexOf(way);
+    const [before, after] = [out.slice(0, at), out.slice(at + 1)];
+    out.splice(0, out.length, ...before.filter((i) => !isLater(i)), ...after.filter(isFirst), way, ...before.filter(isLater), ...after.filter((i) => !isFirst(i)));
   }
   return out;
 };
@@ -243,14 +273,20 @@ export const daysDraft = (board: Pick<TripBoardData, 'status' | 'days'>): boolea
 export const dayPlan = (board: TripBoardData, view: TripView, edits: Pick<TripEdits, 'picked' | 'hidden'>): DayPlan => {
   const { when } = view;
   const last = when.nights + 1;
-  const { days: planned, over } = plannedDays(board, when);
+  const { days: planned, over } = plannedDays(board, when, edits.picked, edits.hidden);
   const rows: DayRow[] = [];
   let next = 1;
   let closed = 0;
   let timed = false;
   const draft = daysDraft(board);
-  const lands = when.lands ?? 0;
-  const landing = addDays(when.start, lands);
+  const moves = movesOf(board.brief, when) ?? [{ go: 0, there: when.lands ?? 0 }];
+  /** They go to this stop on the ground, so nobody is in the air. */
+  const byGround = (at: number): boolean => {
+    const [from, to] = [at ? board.brief.stops[at - 1] : board.brief.origin, board.brief.stops[at]];
+    const leg = from && legBetween(board.legs, from.key, to.key);
+    const way = leg && wayTaken(board, leg, edits.picked, edits.hidden);
+    return !!way && way.mode !== 'flight';
+  };
   // The hour somebody arrives somewhere on a day, by the tickets of the plan.
   const arrivals = new Map<string, number>();
   const free = (from: number, to: number) => {
@@ -261,16 +297,23 @@ export const dayPlan = (board: TripBoardData, view: TripView, edits: Pick<TripEd
     free(next, day.n - 1);
     next = Math.max(next, day.n + 1);
     const date = addDays(when.start, day.n - 1);
-    const all = withTheirBeds(day.items, board, edits.picked)
-      .map((item, at) => ({ item: viewItem(item, date, board, view, edits), at }))
-      .sort((a, b) => PART_ORDER.indexOf(a.item.part) - PART_ORDER.indexOf(b.item.part) || a.at - b.at)
-      .map(({ item }) => item);
+    const all = roundTheirWays(
+      withTheirBeds(day.items, board, edits.picked)
+        .map((item, at) => ({ item: viewItem(item, date, board, view, edits), at }))
+        .sort((a, b) => PART_ORDER.indexOf(a.item.part) - PART_ORDER.indexOf(b.item.part) || a.at - b.at)
+        .map(({ item }) => item),
+      board.brief.stops, board.brief.origin?.key
+    );
     const items = all.filter((i) => !edits.hidden.has(i.key));
     closed += items.filter((i) => i.hours?.closed).length;
     for (const { clock, option } of items) if (clock && option?.arrives) arrivals.set(option.arrives.slice(0, 10), minutesOf(option.arrives) + AFTER(option.mode));
-    const air: DayView['air'] = day.n <= lands ? { until: landing, ...(items.some((i) => i.sight || i.food) ? { stuck: true as const } : {}) } : undefined;
+    // The day they set out from home is on the way from its first hour. Leaving another town they were still there that day.
+    const flying = moves.findIndex((m) => day.n > m.go && day.n <= m.there);
+    const stuck = items.some((i) => (i.sight || i.food || i.stay || (i.item.kind === 'free' && flying === 0)) && (flying === 0 || day.n > moves[flying]?.go + 1 || (i.sight ?? i.food ?? i.stay)?.placeKey === board.brief.stops[flying]?.key));
+    const air: DayView['air'] = flying === 0 || (flying > 0 && (stuck || day.n > moves[flying].go + 1))
+      ? { until: addDays(when.start, moves[flying].there), ...(stuck ? { stuck: true as const } : {}), ...(byGround(flying) ? { ground: true as const } : {}) } : undefined;
     // The night flight lands on this day: without its hour nobody knows where the day begins.
-    const landed = lands > 0 && day.n === lands + 1 ? arrivals.get(date) ?? 'unknown' : null;
+    const landed = moves.some((m) => m.there > m.go && day.n === m.there + 1) ? arrivals.get(date) ?? 'unknown' : null;
     // The line over the day says already when they land.
     if (air) for (const i of items) if (i.leg && i.note && LANDS_NEXT.test(i.note)) delete i.note;
     if (!draft) {

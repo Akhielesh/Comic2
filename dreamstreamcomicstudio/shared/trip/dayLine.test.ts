@@ -101,6 +101,13 @@ describe('published hours', () => {
     // More than days and times is still nobody's to guess.
     for (const raw of ['Daily 9AM-5PM, last entry 4PM', 'Daily dawn-dusk', 'Apr-Oct daily 10:00-16:00', 'M-F by appointment', '9-5', 'Daily from 10:00']) expect(readOpenWeek(raw), raw).toBeNull();
   });
+  it('does not guess the half of the day the other time belongs to', () => {
+    for (const raw of ['Tu-Su 1:00-5:00PM', 'Daily 8:30-11:30AM, 1:00-4:30PM', 'Daily 6:00–10:30PM', 'Daily 9AM-5', 'Daily 9:00-5:00', 'Daily 10:00-5:00']) expect(readOpenWeek(raw), raw).toBeNull();
+    // A clock of 24 hours says it: nine to noon, and a bar that closes at two at night.
+    expect(readOpenWeek('Daily 9:00-12:00')!.days[0]).toEqual([{ from: 540, to: 720 }]);
+    expect(readOpenWeek('Daily 18:00-2:00')!.days[0]).toEqual([{ from: 1080, to: 1560 }]);
+    expect(readOpenWeek('Mo-Su 10:00-02:00')!.days[0]).toEqual([{ from: 600, to: 1560 }]);
+  });
   it('takes the holiday rule on a holiday, and is not sure without one', () => {
     expect(openOn('Mo-Su 09:00-17:00; PH off', DAY, true)).toEqual({ spans: [] });
     expect(openOn('Mo-Su 09:00-17:00', DAY, true)).toEqual({ spans: [{ from: 540, to: 1020 }], unsure: true });

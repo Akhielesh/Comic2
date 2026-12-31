@@ -105,7 +105,7 @@ export const WIDGET_COPY: Record<string, WidgetCopy> = {
   calendar_agenda: { label: 'Calendar', line: 'What is next, when to leave and where you are free.', needs: ['work'] },
   calendar_event_draft: { label: 'New calendar event', line: 'An event shown in its day before you add it.', needs: ['work'] },
   deck_draft: { label: 'Slide deck', line: 'A talk with charts, notes and sources, to present or download.', needs: ['work', 'study'] },
-  document: { label: 'Document', line: 'A write-up you can keep as Word, PDF or text.', needs: ['work', 'study'] },
+  document: { label: 'Document', line: 'A write-up you can keep as PDF, a web page or text.', needs: ['work', 'study'] },
   files: { label: 'Files made for you', line: 'Excel, Word, slides, PDF and more, with a look inside and a download.', needs: ['work', 'study'] },
   research_report: { label: 'Research report', line: 'The answer first, then each part with the sources under it.', needs: ['work', 'study', 'news'] },
   chart: { label: 'Chart', line: 'Your numbers as lines, bars or parts, with a sentence that reads them.', needs: ['work'] },

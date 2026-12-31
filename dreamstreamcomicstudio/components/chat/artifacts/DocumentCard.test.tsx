@@ -12,6 +12,7 @@ vi.mock('../../../hooks/useIsAdmin', () => ({ useIsAdmin: () => admin.value }));
 
 import { DocumentCard, outlineOf } from './DocumentCard';
 import { WidgetFrame } from './WidgetFrame';
+import { WIDGET_COPY } from '../gallery/widgetCopy';
 import { ExportError } from '../../comicstudio/export/errors';
 
 const doc = { title: 'Launch checklist', content: '## Before Friday\n\n- Print the RSVP list\n- Test the projector' };
@@ -40,6 +41,14 @@ describe('DocumentCard: Word (.docx)', () => {
     admin.value = false;
     render(<DocumentCard data={doc} />);
     expect(word()).toBeNull();
+  });
+
+  it('and the Gallery, which everyone reads, does not promise it', () => {
+    admin.value = false;
+    render(<DocumentCard data={doc} />);
+    for (const name of ['.md', '.html', 'PDF']) expect(screen.getByRole('button', { name })).toBeTruthy();
+    expect(WIDGET_COPY.document!.line).toMatch(/PDF/);
+    expect(WIDGET_COPY.document!.line).not.toMatch(/Word/);
   });
 
   it('for an admin with the kill switch on: exportMarkdownDocx, then downloadPlatformFile', async () => {

@@ -442,7 +442,8 @@ export const useQaController = (init: QaSceneInit): ComicStudioController => {
             immersive: action.immersive !== false,
             guided: !!action.guided,
             ...(action.readAloud ? { readAloud: true } : {}),
-            ...(action.premiere ? { premiere: true } : {})
+            ...(action.premiere ? { premiere: true } : {}),
+            ...(typeof action.pageId === 'string' && action.pageId ? { pageId: action.pageId } : {})
           }));
           break;
         case 'open_page':

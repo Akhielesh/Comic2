@@ -283,6 +283,12 @@ describe('what a page says is in the food', () => {
     expect(judge({}, named('Every dish has crushed peanuts.'), ['nut-free'], {})).toBeNull();
     expect(judge({}, named('Every dish has crushed peanuts.'), ['vegetarian'], {})).toMatchObject({ match: 'ask' });
   });
+  it('pork in every dish is as much for halal, and meat in every dish for a vegetarian', () => {
+    for (const d of ['halal', 'kosher', 'vegetarian', 'vegan'] as const) expect(judge({}, named('Every dish is cooked with pork.'), [d], {}), d).toBeNull();
+    // Some of it: told to who keeps halal, and no news to a vegetarian.
+    expect(judge({ 'diet:halal': 'yes' }, named('The pork belly is great.'), ['halal'], {})!.against.map((a) => a.text)).toEqual(['The pork belly is great.']);
+    expect(judge({ 'diet:vegetarian': 'yes' }, named('The pork belly is great.'), ['vegetarian'], {})).toMatchObject({ match: 'marked', against: [] });
+  });
   it('one with nuts in some of it stays, and says so', () => {
     const v = judge({}, named('The nut-free menu is good.', 'The satay with peanuts is great.'), ['nut-free'], {})!;
     expect(v.match).toBe('said');

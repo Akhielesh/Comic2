@@ -70,9 +70,9 @@ export const Surface: React.FC<SurfaceProps> = ({ header, right, tone = 'card', 
   );
 };
 
-/** The body of a card on the card's own padding, so a plain card's words stay on the answer's left edge. A body that begins the card has the same space above it. */
+/** The body of a card on the card's own padding, so a plain card's words stay on the answer's left edge. A body that begins the card has the same space above it; one that only begins a group under the header does not. */
 export const SurfaceBody: React.FC<{ className?: string; children?: React.ReactNode }> = ({ className, children }) => (
-  <div data-surface-body="" className={cn('px-[var(--widget-pad)] pb-[var(--widget-pad)] first:pt-[var(--widget-pad)]', className)}>{children}</div>
+  <div data-surface-body="" className={cn('px-[var(--widget-pad)] pb-[var(--widget-pad)] [[data-surface]>&:first-child]:pt-[var(--widget-pad)]', className)}>{children}</div>
 );
 
 /** The card's name: the size of the answer's own words, semibold, two lines at most. The button of a card that opens. */

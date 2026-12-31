@@ -56,6 +56,18 @@ export const SOURCE_WORDS: Record<LibraryItemOrigin, string> = { upload: 'Added 
 
 const lower = (...parts: Array<string | undefined>): string => plain(parts.filter(Boolean).join(' '));
 
+/**
+ * The file of a chat that a kept document is, as often as it stands in that chat. The document does not say which file it
+ * was, so chat, size and name must agree, and all that agree must hold the same: a file that may be another one stays.
+ */
+const keptFrom = (items: readonly LibraryItem[], doc: LibraryDoc): LibraryItem[] => {
+  if (!doc.chatId || !doc.originalBytes) return [];
+  const title = plain(doc.title).trim();
+  const called = (name: string) => [name, name.replace(/\.[a-z0-9]{1,10}$/i, '')].some((n) => plain(n).trim() === title);
+  const same = items.filter((i) => i.kind === 'file' && i.sessionId === doc.chatId && i.bytes === doc.originalBytes && called(i.name));
+  return same.every((i) => i.url === same[0].url) ? same : [];
+};
+
 export const buildWall = (input: { sessions: ChatSession[]; boards?: readonly CustomDashboard[]; comics?: readonly Project[]; shelf?: readonly LibraryDoc[]; stories?: readonly SavedStory[] }): WallEntry[] => {
   const stories: WallEntry[] = (input.stories ?? []).map((story) => ({
     id: `story:${story.url}`,
@@ -76,8 +88,9 @@ export const buildWall = (input: { sessions: ChatSession[]; boards?: readonly Cu
     doc
   }));
   // A file of a chat that was kept is on a shelf already: it stands on the wall once.
-  const kept = new Set((input.shelf ?? []).flatMap((d) => (d.chatId && d.originalBytes ? [`${d.chatId}:${d.originalBytes}`] : [])));
-  const loose = collectLibraryItems(input.sessions).filter((item) => item.kind !== 'file' || !kept.has(`${item.sessionId}:${item.bytes}`));
+  const passed = collectLibraryItems(input.sessions);
+  const kept = new Set((input.shelf ?? []).flatMap((doc) => keptFrom(passed, doc)));
+  const loose = passed.filter((item) => !kept.has(item));
   const files: WallEntry[] = loose.map((item) => ({
     id: item.id,
     kind: item.kind,

@@ -78,7 +78,7 @@ export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, 
             n={seriesOf(doc) ? undefined : 2}
             seriesTitle={seriesOf(doc)?.title}
             kids={kids}
-            faces={doc.cast.filter((c) => c.tier !== 'extra').slice(0, 4).map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }))}
+            faces={doc.cast.filter((c) => c.tier !== 'extra').slice(0, 4).map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' || c.sheet?.status === 'stale' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }))}
             variant="ghost"
             size="sm"
             onOpened={onLeave}

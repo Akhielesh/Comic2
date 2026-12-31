@@ -276,6 +276,22 @@ describe('suggestWhen', () => {
     const later = when('2027-07-10', b.brief.nights);
     expect(suggestWhen(b, later.nights, later).find((x) => x.kind === 'cheapest')!.already).toBeUndefined();
   });
+  it('calls no price theirs that nobody read for their own days', () => {
+    const b = board();
+    const way = b.legs.find((l) => l.kind === 'main' && l.from === b.brief.origin!.key)!;
+    way.options = way.options.filter((o) => o.mode !== 'flight');
+    const cheapest = (start: string) => suggestWhen(b, b.brief.nights, when(start, b.brief.nights)).find((x) => x.kind === 'cheapest')!;
+    const low = cheapest('2027-05-10').price!.low;
+    const { covers: _said, ...month } = b.monthPrices.find((p) => p.what === 'flight')!;
+    // A lower price for the month they are in, of a page that does not say what it is for.
+    b.monthPrices = [...b.monthPrices.filter((p) => p.month !== '2027-05'), { ...month, month: '2027-05', low: low - 30 }];
+    expect(cheapest('2027-05-10').already).toBeUndefined();
+    // And one that was seen for the cheapest day of it.
+    const flight = b.monthPrices.filter((p) => p.what === 'flight' && p.month !== '2027-05');
+    b.monthPrices = [...flight, { ...flight[0], month: '2027-06', low: low - 10, when: '2027-06-03', per: 'person', covers: 'round trip' }];
+    const june = cheapest('2027-06-20');
+    expect([june.already, june.own]).toEqual([undefined, undefined]);
+  });
   it('calls no month cheapest when only one has a price, or they are priced in different ways', () => {
     const b = board();
     b.monthPrices = b.monthPrices.slice(0, 1);
@@ -324,6 +340,27 @@ describe('the day they land', () => {
     expect(stopWhen(b.brief, 'lisbon', bedWhen(dawn.when))).toEqual({ start: '2027-06-28', nights: 4 });
     expect(dawn.budget!.lines[0]).toMatchObject({ low: 420, how: expect.stringContaining('6 nights') });
     expect(lands('08:15').budget!.lines[0]).toMatchObject({ low: 320, how: expect.stringContaining('5 nights') });
+  });
+  it('takes the hour of a ticket for the day of that ticket only', () => {
+    const b = board();
+    for (const o of b.legs[0].options) if (o.arrives) o.arrives = '2027-06-29T01:20';
+    expect(landingOf(b, on)).toEqual({ days: 1, early: '01:20' });
+    // Another day is another flight: how many days it takes stays, the hour does not.
+    expect(landingOf(b, '2027-07-05')).toEqual({ days: 1 });
+    expect(tripView(b, when('2027-07-05')).when.early).toBeUndefined();
+  });
+  it('shares the nights by the day they land, and only the first bed is a night earlier', () => {
+    const { brief } = board();
+    brief.stops[0].nights = 1;
+    brief.stops[1].nights = 5;
+    for (const nights of [6, 7, 9]) {
+      const at = { start: on, nights, lands: 1, early: true as const };
+      const [town, bed] = [stopWhen(brief, 'lisbon', at), stopWhen(brief, 'lisbon', bedWhen(at))];
+      expect(bed).toEqual({ start: '2027-06-28', nights: town.nights + 1 });
+      // Porto keeps its days, and its room its nights.
+      expect(stopWhen(brief, 'porto', bedWhen(at))).toEqual(stopWhen(brief, 'porto', at));
+      expect(bed.nights + stopWhen(brief, 'porto', at).nights).toBe(nights);
+    }
   });
   it('is worked out from the hours and the clocks when no ticket gives a time', () => {
     // Chicago to Lisbon, 11 h 30 min and six hours ahead: it lands on the next day whatever the hour.
@@ -416,8 +453,12 @@ describe('the nights of every stop, on every length of trip', () => {
         const begins = legWhen(brief, { kind: 'between', from: `s${i - 1}`, to: s.key }, at);
         if (i) expect(addDays(at.start, dayOnTrip(brief, from[i], at)), words).toBe(begins.start);
         const first = plan.days.find((d) => d.key === `${s.key}-0`);
-        if (i && first) expect(addDays(at.start, first.n - 1), words).toBe(begins.start);
-        expect(!!first, words).toBe(nightless(brief, s.key, { ...at, lands: 0 }) !== 'short');
+        // Nobody goes on before they are there: whoever lands later than that day of the plan leaves on the day they land.
+        if (i && first) expect(addDays(at.start, Math.max(first.n - 1, Math.min(at.lands ?? 0, at.nights))), words).toBe(begins.start);
+        // Nor has a town a day of its own on another length of trip that they reach on the day they go on, or home.
+        const next = brief.stops[i + 1];
+        const goesOn = next ? legWhen(brief, { kind: 'between', from: s.key, to: next.key }, at).start : endOf(at);
+        expect(!!first, words).toBe(nightless(brief, s.key, { ...at, lands: 0 }) !== 'short' && (at.nights === brief.nights || begins.start < goesOn));
       });
       expect(new Set(plan.days.map((d) => d.n)).size, words).toBe(plan.days.length);
     });
@@ -495,6 +536,17 @@ describe('a price asked for one date', () => {
 describe('what they picked, in the budget', () => {
   const at = { start: '2027-06-28', nights: 6, lands: 1 };
   const line = (v: ReturnType<typeof budgetFor>, key: string) => v!.lines.find((l) => l.key === key)!;
+  it('counts the ticket of both flights they picked, when one way out is sold with two ways home', () => {
+    const b = board();
+    const [out, home] = [b.legs.find((l) => l.from === b.brief.origin!.key)!, b.legs.find((l) => l.to === b.brief.origin!.key)!];
+    const ticket = (key: string, low: number, src: string) => ({ ...out.options[0], key, name: 'United Airlines', flights: ['UA881'], src: [src], price: { low, currency: 'USD', per: 'person' as const, basis: 'live' as const, covers: 'round trip', when: at.start, src: [src] } });
+    out.options = [ticket('out', 1100, 'cheap'), ticket('out-late', 1650, 'dear')];
+    home.options = ['cheap', 'dear'].map((src) => ({ key: `home-${src}`, mode: 'flight' as const, name: src, withOut: true as const, pros: [], cons: [], links: [], src: [src] }));
+    const people = b.brief.adults;
+    expect(line(budgetFor(b, at, new Set(['out', 'home-cheap'])), 'b-fly').low).toBe(1100 * people);
+    expect(line(budgetFor(b, at, new Set(['out', 'home-dear'])), 'b-fly').low).toBe(1650 * people);
+    expect(line(budgetFor(b, at, new Set(['out'])), 'b-fly').low).toBe(1100 * people);
+  });
   it('takes the place of the range, and says what it does to the total', () => {
     const b = board();
     const open = budgetFor(b, at)!;

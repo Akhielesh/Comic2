@@ -42,6 +42,11 @@ export interface SheetBehaviourOptions {
   /** Move focus into the sheet on open (default true). */
   autoFocus?: boolean;
   /**
+   * Esc closes it before anything inside sees the key (default true). Off: the screen closes itself on the Esc that what
+   * is inside left alone; the sheets under it stand down either way.
+   */
+  closeOnEscape?: boolean;
+  /**
    * A Back closes it (components/ds/dismissStack: the iOS app's Studio Back). Default: when it traps focus, i.e. it is
    * modal; a sheet docked beside the work (non-modal) stays open, and an overlay that joins only to stand the sheets
    * down reports itself.
@@ -61,6 +66,7 @@ export const useSheetBehaviour = (
   const closeOnOutside = opts.closeOnOutside !== false;
   const trapFocus = opts.trapFocus !== false;
   const autoFocus = opts.autoFocus !== false;
+  const closeOnEscape = opts.closeOnEscape !== false;
   const dismissable = opts.dismissable ?? trapFocus;
   const id = useId();
   const onCloseRef = useRef(onClose);
@@ -86,7 +92,7 @@ export const useSheetBehaviour = (
       if (e.key === 'Escape') {
         // A field that clears itself on Escape (the ds SearchField) takes the first press while it has words; the next
         // closes the sheet.
-        if (clearsOnEscape(e.target)) return;
+        if (!closeOnEscape || clearsOnEscape(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();
@@ -142,7 +148,7 @@ export const useSheetBehaviour = (
         }
       }
     };
-  }, [open, id, sheetRef, anchorRef, closeOnOutside, trapFocus, autoFocus, dismissable]);
+  }, [open, id, sheetRef, anchorRef, closeOnOutside, trapFocus, autoFocus, closeOnEscape, dismissable]);
 };
 
 // ── Viewport-safe placement (pure, tested) ──────────────────────────────────

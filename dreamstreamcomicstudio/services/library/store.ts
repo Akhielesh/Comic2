@@ -30,6 +30,8 @@ export interface LibraryState {
   behind: boolean;
   /** When the account was last read (ms). */
   readAt: number | null;
+  /** The account held nothing when it last said what it holds, on this visit or an earlier one on this device. */
+  wasEmpty: boolean;
   /** Things kept on this device before anybody signed in, that the account could take over (`bringIn`). */
   fromBefore: number;
 }
@@ -55,7 +57,7 @@ export const saidWhy = (err: unknown, otherwise: string): string => (err instanc
 export const LIBRARY_STALE_MS = 5 * 60_000;
 
 const emptyUsage = (): LibraryUsage => ({ usedBytes: 0, heldBytes: 0, limitBytes: LIBRARY_LIMIT_BYTES, maxFileBytes: LIBRARY_MAX_FILE_BYTES, count: 0 });
-const blank = (owner: string): LibraryState => ({ owner, ready: false, docs: [], usage: emptyUsage(), where: owner === GUEST ? 'device' : 'account', behind: false, readAt: null, fromBefore: 0 });
+const blank = (owner: string): LibraryState => ({ owner, ready: false, docs: [], usage: emptyUsage(), where: owner === GUEST ? 'device' : 'account', behind: false, readAt: null, wasEmpty: false, fromBefore: 0 });
 
 let state = blank(libraryOwner());
 const watchers = new Set<() => void>();
@@ -71,11 +73,17 @@ const newest = (docs: LibraryDoc[]): LibraryDoc[] => docs.sort((a, b) => b.creat
 /** What a device-only shelf takes up. */
 const countDevice = (docs: readonly LibraryDoc[]): LibraryUsage => ({ ...emptyUsage(), usedBytes: docs.reduce((n, d) => n + (d.kept === 'device' ? (d.storedBytes ?? 0) : 0), 0), count: docs.length });
 const usageWith = (docs: readonly LibraryDoc[], usage?: LibraryUsage): LibraryUsage => (state.where === 'device' ? countDevice(docs) : (usage ?? state.usage));
+/** The account just said how much it holds. */
+const heard = (usage?: LibraryUsage): Partial<LibraryState> => {
+  if (!usage) return {};
+  deviceStore.noteEmpty(state.owner, !usage.count);
+  return { wasEmpty: !usage.count };
+};
 
 /** Put a doc on the shelf (or its newer self in its place), in memory and on the device. */
 const shelve = (doc: LibraryDoc, event: LibraryEvent, usage?: LibraryUsage): void => {
   const docs = newest([doc, ...state.docs.filter((d) => d.id !== doc.id)]);
-  change({ docs, usage: usageWith(docs, usage) }, event);
+  change({ docs, usage: usageWith(docs, usage), ...heard(usage) }, event);
   void deviceStore.putDoc(state.owner, doc);
 };
 const find = (id: string): LibraryDoc => {
@@ -128,7 +136,7 @@ const read = async (): Promise<void> => {
     still(asked);
     const known = newest(applyChanges(docs, waiting));
     // An account's covers are short-lived links: the old ones are gone by now, so the set-in-type cover shows until the shelf is read.
-    change({ docs: known.map((d) => (onDevice(d) || !d.cover ? d : { ...d, cover: undefined })), ready: true, ...(owner === GUEST ? { usage: countDevice(known), readAt: Date.now() } : {}) }, { type: 'refreshed' });
+    change({ docs: known.map((d) => (onDevice(d) || !d.cover ? d : { ...d, cover: undefined })), ready: true, wasEmpty: deviceStore.wasEmpty(owner), ...(owner === GUEST ? { usage: countDevice(known), readAt: Date.now() } : {}) }, { type: 'refreshed' });
   }
   if (owner === GUEST) return;
   try {
@@ -138,7 +146,7 @@ const read = async (): Promise<void> => {
     const waiting = await deviceStore.changes(owner);
     still(asked);
     const here = state.docs.filter(onDevice);
-    change({ docs: newest([...applyChanges(items, waiting), ...here]), usage, where: 'account', behind: false, readAt: Date.now() }, { type: 'refreshed' });
+    change({ docs: newest([...applyChanges(items, waiting), ...here]), usage, ...heard(usage), where: 'account', behind: false, readAt: Date.now() }, { type: 'refreshed' });
     await deviceStore.replaceAccountDocs(owner, items);
     const fromBefore = (await deviceStore.docs(GUEST)).length;
     if (asked === era && fromBefore !== state.fromBefore) change({ fromBefore });
@@ -611,7 +619,7 @@ const setCover = async (id: string, picture: Blob): Promise<void> => {
 async function forget(doc: LibraryDoc, usage?: LibraryUsage): Promise<void> {
   const { owner } = state;
   const docs = state.docs.filter((d) => d.id !== doc.id);
-  change({ docs, usage: usageWith(docs, usage) }, { type: 'removed', id: doc.id });
+  change({ docs, usage: usageWith(docs, usage), ...heard(usage) }, { type: 'removed', id: doc.id });
   await Promise.all([deviceStore.dropDoc(owner, doc.id), deviceStore.dropFile(owner, doc.id)]);
   for (const c of await deviceStore.changes(owner)) if (c.item === doc.id) await deviceStore.dropChange(owner, c.id);
 }

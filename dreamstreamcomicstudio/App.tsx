@@ -19,6 +19,8 @@ noteBootEntry();
 const ProjectDashboard = lazyImportWithRetry(registerView('dashboard', () => import('./components/ProjectDashboard').then(module => ({ default: module.ProjectDashboard }))));
 const ComicEditor = lazyImportWithRetry(registerView('editor', () => import('./components/ComicEditor').then(module => ({ default: module.ComicEditor }))));
 const ComicReader = lazyImportWithRetry(registerView('reader', () => import('./components/ComicReader').then(module => ({ default: module.ComicReader }))));
+// The sign-in page. A visitor who only looks around never pays for it; its code is fetched once the front page has settled.
+const AuthPage = lazyImportWithRetry(registerView('auth', () => import('./components/AuthPage').then(module => ({ default: module.AuthPage }))));
 const LearnHub = lazyImportWithRetry(() => import('./components/LearnHub').then(module => ({ default: module.LearnHub })));
 const PublicGallery = lazyImportWithRetry(registerView('gallery', () => import('./components/PublicGallery').then(module => ({ default: module.PublicGallery }))));
 const PublicProfile = lazyImportWithRetry(() => import('./components/PublicProfile').then(module => ({ default: module.PublicProfile })));
@@ -55,8 +57,7 @@ import { ProfileNudge } from './components/account/ProfileNudge';
 import { settingsBackTarget, useAccountSettingsListener, type AccountResume } from './components/account/accountNav';
 import { onSignInRequest } from './services/signInRequest';
 import { useProductAccess, PRODUCT_LABELS, type ProductId } from './services/productAccess';
-import { AuthPage } from './components/AuthPage';
-// Eager, as before: a lazy chunk that failed would reload the tab while the link's one-time code is still being used.
+// Eager: a lazy chunk that failed would reload the tab while the link's one-time code is still being used.
 import { AuthCallbackPage } from './components/AuthCallbackPage';
 import { getPrivateProfile, getPublicProject, incrementViewCount } from './services/db';
 import { queueChatSeed, setPendingChatModel } from './services/chatStorage';

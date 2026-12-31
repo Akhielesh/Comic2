@@ -572,16 +572,24 @@ export const requestOpenDashboard = (id: string) => {
   window.dispatchEvent(new CustomEvent(OPEN_DASHBOARD_EVENT, { detail: { id } }));
 };
 
-/** The board a card asked to open (read once). */
-export const consumePendingOpenDashboard = (): string | null => {
+/** The board a card asked to open. */
+export const pendingOpenDashboard = (): string | null => {
   if (typeof window === 'undefined') return null;
   try {
-    const id = window.localStorage.getItem(PENDING_OPEN);
-    if (id) window.localStorage.removeItem(PENDING_OPEN);
-    return id;
+    return window.localStorage.getItem(PENDING_OPEN);
   } catch {
     return null;
   }
+};
+/** The same, and forgotten with it. */
+export const consumePendingOpenDashboard = (): string | null => {
+  const id = pendingOpenDashboard();
+  try {
+    if (id) window.localStorage.removeItem(PENDING_OPEN);
+  } catch {
+    return null;
+  }
+  return id;
 };
 
 // ------------------------------------------------------- refresh cadence ------

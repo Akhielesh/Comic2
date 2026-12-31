@@ -1,6 +1,6 @@
 // The lock line (models.md §3.6 A): one quiet line in the QualityPanel footer and in the Cost card's "Next pages
 // draw on" row that says which model draws this comic and whether it is locked, with the way to change it.
-//   Locked:   "Drawn with {Model} · locked for this comic" + "Change…" (the lock icon reads "Model locked so every
+//   Locked:   "Drawn with {Model} · used for every picture in this comic" + "Change…" (the lock icon reads "Model locked so every
 //             page matches").
 //   Unlocked: "Will draw with {Model} · locks when the first image is drawn" + "Choose model…".
 // When a newer model than the comic's is out, one quiet sentence says so and "Change…" points at it.

@@ -7,7 +7,7 @@ import { blankData, isEmptyDataset, safeDataset } from './shapes';
 import { summarizeDataset } from './summarize';
 import { tripMoney } from './trip';
 import { endOf, stopWhen, tripView } from '../../trip/when';
-import { datesOf, findMarks, fitTripBoard, isFinished, readTripBoard, researchOf, stopOnDay, takeResearch, toggleHidden, togglePick, tripFacts, tripItems, tripLine, tripPlaces, writeTripNote } from './tripBoard';
+import { datesOf, findMarks, fitTripBoard, isFinished, pickedNames, readTripBoard, researchOf, stopOnDay, takeResearch, toggleHidden, togglePick, tripFacts, tripItems, tripLine, tripPlaces, writeTripNote } from './tripBoard';
 import { picksToTrip, savedWords } from './tripPicks';
 import type { Dataset, DatasetOf, TripBoardSaved, TripData } from './types';
 
@@ -96,6 +96,52 @@ describe('marks', () => {
     const twins = board((b) => { b.food.push({ ...b.food[0], key: 'food-9' }); });
     const what = [tripItems(twins).get('food-1')!.what, tripItems(twins).get('food-9')!.what];
     expect(new Set(what).size).toBe(2);
+  });
+});
+
+describe('marks on flights of one airline', () => {
+  const OUT = 'fly-stop';
+  /** The way out with these flights in it, all of one airline: key, number, hour, price and the source its ticket stands on. */
+  const flights = (list: [string, string, string, number, string?][], homes: [string, string, string][] = []) => board((b) => {
+    const like = b.legs[0].options.find((o) => o.key === OUT)!;
+    b.legs[0].options = list.map(([key, number, hour, low, src = `s-${key}`]) => ({ ...like, key, name: 'Sample Air', flights: [number], departs: `2027-06-28T${hour}`, arrives: '2027-06-29T09:00', src: [src], price: { ...like.price!, low, src: [src] } }));
+    const home = b.legs.find((l) => l.to === b.brief.origin!.key)!;
+    if (homes.length) home.options = homes.map(([key, number, src]) => ({ ...like, key, name: 'Sample Air', flights: [number], departs: '2027-07-04T10:00', arrives: '2027-07-04T18:00', withOut: true as const, price: undefined, src: [src] }));
+  });
+  const again = (b: TripBoardData) => ({ ...b, runId: 'run-2', asOf: '2027-01-05T00:00:00.000Z' });
+  const before = flights([['a', 'SA1', '08:00', 500], ['b', 'SA2', '18:00', 700]]);
+  const after = again(flights([['a', 'SA1', '08:00', 500], ['c', 'SA3', '12:00', 600], ['b', 'SA2', '18:00', 700]]));
+
+  it('stay on their flight when another one comes in between, also hidden ones and notes', () => {
+    const d = writeTripNote(toggleHidden(pick(saved(before), 'a'), before, 'b').data, before, 'b', 'Too late for us').data;
+    const next = findMarks(takeResearch(d, after), after);
+    expect([[...next.picked], [...next.hidden], next.notes]).toEqual([['a'], ['b'], { b: 'Too late for us' }]);
+    expect([...findMarks(takeResearch(pick(saved(before), 'b'), after), after).picked]).toEqual(['b']);
+  });
+  it('find it by its number when the keys were given out anew', () => {
+    const mixed = again(flights([['b', 'SA3', '12:00', 600], ['a', 'SA2', '18:00', 700], ['c', 'SA1', '08:00', 500]]));
+    expect([...findMarks(takeResearch(pick(saved(before), 'b'), mixed), mixed).picked]).toEqual(['a']);
+    // The flight is gone: said, and never moved to another one of that airline.
+    const gone = again(flights([['a', 'SA1', '08:00', 500], ['c', 'SA3', '12:00', 600]]));
+    const marks = findMarks(takeResearch(pick(saved(before), 'b'), gone), gone);
+    expect([marks.picked.size, marks.lost.picks.map((p) => p.title)]).toEqual([0, ['Sample Air']]);
+  });
+  it('still reads the marks that were written with the name and a place in the list', () => {
+    const about = tripItems(before).get('b')!.about;
+    const old = { ...saved(before), picks: [{ id: `pick|${about}#2`, key: 'b', what: `${about}#2`, title: 'Sample Air' }] };
+    expect([...findMarks(old, before).picked]).toEqual(['b']);
+    expect([...findMarks(takeResearch(old, after), after).picked]).toEqual(['b']);
+    // Taken back by the same button, and another pick takes its place.
+    expect(pick(old, 'b').picks).toEqual([]);
+    expect(pick(old, 'a').picks.map((m) => m.key)).toEqual(['a']);
+  });
+  it('know one flight out with two ways home as two tickets', () => {
+    const two = flights([['a', 'SA1', '08:00', 500, 's-1'], ['a2', 'SA1', '08:00', 640, 's-2']], [['h1', 'SA8', 's-1'], ['h2', 'SA9', 's-2']]);
+    const turned = again(flights([['x2', 'SA1', '08:00', 640, 's-2'], ['x1', 'SA1', '08:00', 500, 's-1']], [['h1', 'SA8', 's-1'], ['h2', 'SA9', 's-2']]));
+    expect([...findMarks(takeResearch(pick(saved(two), 'a2'), turned), turned).picked]).toEqual(['x2']);
+    // With one ticket left it is the same flight all the same.
+    const one = again(flights([['y', 'SA1', '08:00', 500, 's-1']], [['h1', 'SA8', 's-1']]));
+    expect([...findMarks(takeResearch(pick(saved(two), 'a2'), one), one).picked]).toEqual(['y']);
   });
 });
 
@@ -227,12 +273,43 @@ describe('picks into the person\'s own trip', () => {
       x.legs[0].options.push({ ...late, key: 'fly-night', name: 'Night flight', departs: '2027-06-28T18:00', arrives: '2027-06-29T01:20' });
       x.days = [];
     });
-    const by = (flight: string, was: TripData) => picksToTrip(chose(pick(saved(b), flight, 'stay-1'), '2027-06-15', 6), b, was).data;
+    const by = (flight: string, was: TripData, start = '2027-06-15') => picksToTrip(chose(pick(saved(b), flight, 'stay-1'), start, 6), b, was).data;
     const day = by('fly-day', trip());
     const room = (t: TripData) => t.stops.find((s) => s.kind === 'stay')!.date;
     expect([room(day), room(by('fly-stop', day))]).toEqual(['2027-06-15', '2027-06-16']);
-    // At 1:20 AM they go to bed, and that bed is the one of the night before.
-    expect(room(by('fly-night', trip()))).toBe('2027-06-15');
+    // At 1:20 AM they go to bed, and that bed is the one of the night before. The hour is that of the ticket for this day only.
+    expect(room(by('fly-night', trip(), '2027-06-28'))).toBe('2027-06-28');
+    expect(room(by('fly-night', trip()))).toBe('2027-06-16');
+  });
+  it('moves a room again that it wrote for a landing before dawn, and leaves the one they moved', () => {
+    const b = board((x) => {
+      Object.assign(x.brief, { nights: 4, start: '2027-06-28' });
+      [x.brief.stops[0].nights, x.brief.stops[1].nights] = [1, 3];
+      x.legs = [{ ...x.legs[0], options: [{ ...x.legs[0].options[1], departs: '2027-06-28T18:05', arrives: '2027-06-29T01:20', minutes: 495 }] }];
+      x.days = [];
+    });
+    const mine = pick(saved(b), 'stay-1');
+    const room = (t: TripData) => t.stops.filter((s) => s.kind === 'stay').map((s) => [s.date, s.endDate]);
+    const wrote = picksToTrip(chose(mine, '2027-06-28', 5), b, trip()).data;
+    expect(room(wrote)).toEqual([['2027-06-28', '2027-06-30']]);
+    const later = chose(mine, '2027-07-05', 5);
+    // On other days nobody knows the hour, so the room is for the night after the flight.
+    expect(room(picksToTrip(later, b, wrote).data)).toEqual([['2027-07-06', '2027-07-07']]);
+    // A trip that was saved before its days were kept is read the same way.
+    const { dates: _dates, ...plain } = wrote.fromBoard!;
+    expect(room(picksToTrip(later, b, { ...wrote, fromBoard: plain }).data)).toEqual([['2027-07-06', '2027-07-07']]);
+    const theirs = { ...wrote, stops: wrote.stops.map((s) => (s.kind === 'stay' ? { ...s, date: '2027-06-29' } : s)) };
+    expect(room(picksToTrip(later, b, theirs).data)).toEqual([['2027-06-29', '2027-06-30']]);
+  });
+  it('knows the flight it wrote before flights went by their number', () => {
+    const b = board((x) => { x.legs[0].options.forEach((o, i) => { o.flights = [`SA${i + 1}`]; }); });
+    const mine = chose(pick(saved(b), 'fly-stop'), '2027-06-15', 6);
+    const wrote = picksToTrip(mine, b, trip()).data;
+    const item = tripItems(b).get('fly-stop')!;
+    const long = { ...wrote, stops: wrote.stops.map((s) => ({ ...s, id: s.id.replace(item.what, item.old!), ...(s.kind === 'flight' && s.toBook && s.title.startsWith('United') ? { ref: 'ABC123', toBook: false } : {}) })) };
+    expect(long.stops.some((s, i) => s.id !== wrote.stops[i].id)).toBe(true);
+    const out = picksToTrip(mine, b, long).data.stops.filter((s) => s.title.startsWith('United'));
+    expect(out.map((s) => s.ref)).toEqual(['ABC123']);
   });
   it('says a flight is still to book when none was picked, so it never looks booked', () => {
     const none = line(picksToTrip(chose(pick(saved(), 'stay-1'), '2027-06-15', 6), board(), trip()).data);
@@ -283,5 +360,19 @@ describe('picks into the person\'s own trip', () => {
   it('leaves out what was put away', () => {
     const away = toggleHidden(d, board(), 'sight-3').data;
     expect(line(picksToTrip(away, board(), trip()).data).some((x) => x.includes('Ribeira'))).toBe(false);
+  });
+});
+
+describe('the names of what they picked', () => {
+  it('are told apart when one airline flies them out and home, and stay short otherwise', () => {
+    const b = board();
+    expect(pickedNames(b, new Set(['fly-direct', 'home-tap', 'train', 'stay-1', 'gone']))).toEqual(['TAP Air Portugal out', 'TAP Air Portugal home', 'Alfa Pendular', 'Sample guesthouse in Alfama']);
+    expect(pickedNames(b, new Set(['fly-direct', 'train']))).toEqual(['TAP Air Portugal', 'Alfa Pendular']);
+    // Two flights out of one airline are one name, and two houses of one chain say their town.
+    const more = board((x) => {
+      x.legs[0].options.push({ ...x.legs[0].options[1], key: 'fly-late' });
+      x.stays.push({ ...x.stays[0], key: 'stay-porto', placeKey: 'porto' });
+    });
+    expect(pickedNames(more, new Set(['fly-direct', 'fly-late', 'stay-1', 'stay-porto']))).toEqual(['TAP Air Portugal out', 'Sample guesthouse in Alfama in Lisbon', 'Sample guesthouse in Alfama in Porto']);
   });
 });

@@ -2,7 +2,7 @@
 // It happens when somebody lands the day after they leave and moves on at once, and when a trip has fewer nights than towns.
 import React from 'react';
 import type { TripBrief, TripWhen } from '../../../shared/trip/types';
-import { clampWhen, endOf, nightless, nightsUntil, stopWhen, tooShortFor, type TripView } from '../../../shared/trip/when';
+import { bedWhen, clampWhen, endOf, nightless, nightsUntil, stopWhen, tooShortFor, type TripView } from '../../../shared/trip/when';
 import { cn } from '../../../lib/utils';
 import { WRAP_TEXT } from '../studioDesign';
 import { formatDay } from './format';
@@ -12,7 +12,8 @@ import { nightsWords } from './railModel';
 
 /** Why the town has no night, in a sentence. Null when it has one, or when the plan itself only passes through it. */
 export const noNightWords = (brief: Pick<TripBrief, 'stops'>, placeKey: string, when: TripWhen): string | null => {
-  const why = nightless(brief, placeKey, when);
+  // Who lands before dawn sleeps there: that night has a room (bedWhen).
+  const why = nightless(brief, placeKey, bedWhen(when));
   const name = brief.stops.find((s) => s.key === placeKey)?.name;
   if (why === 'short') return `The trip is too short for ${name}.`;
   if (why !== 'lands') return null;
@@ -22,7 +23,7 @@ export const noNightWords = (brief: Pick<TripBrief, 'stops'>, placeKey: string, 
 
 /** The shortest trip on which all of these towns have a night, when it still fits the window. */
 const MakeLonger: React.FC<{ brief: TripBrief; placeKeys: readonly string[]; when: TripWhen; onWhen?(when: TripWhen): void }> = ({ brief, placeKeys, when, onWhen }) => {
-  const nights = onWhen ? nightsUntil(brief, placeKeys, when) : null;
+  const nights = onWhen ? nightsUntil(brief, placeKeys, bedWhen(when)) : null;
   if (!nights) return null;
   const next = clampWhen(brief, { start: when.start, nights });
   if (endOf(next) > brief.windowTo) return null;
@@ -47,7 +48,7 @@ export const NoNight: React.FC<{ brief: TripBrief; placeKey: string; view: Pick<
 export const TripTooShort: React.FC<{ brief: TripBrief; view: Pick<TripView, 'when'>; onWhen(when: TripWhen): void; className?: string }> = ({ brief, view, onWhen, className }) => {
   const { when } = view;
   const short = tooShortFor(brief, when);
-  const landed = brief.stops.filter((s) => nightless(brief, s.key, when) === 'lands');
+  const landed = brief.stops.filter((s) => nightless(brief, s.key, bedWhen(when)) === 'lands');
   // The press helps every town without a night, also the one the sentence does not name.
   const towns = [...short, ...landed];
   if (!towns.length) return null;

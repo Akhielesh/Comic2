@@ -184,29 +184,40 @@ const optionsFrom = (
   priced: boolean,
   checkedAt: string
 ): TripOption[] => {
-  const cheapest = fares[0];
-  const quickest = fares.length > 1 ? [...fares].sort((a, b) => wholeTime(a) - wholeTime(b))[0] : null;
-  const seen = new Map<string, TripOption>();
-  return fares.flatMap((f): TripOption[] => {
+  // The same flights there and home at two prices are one ticket: the cheaper one, which stands first.
+  const ticket = (f: Fare): string => f.legs.map((l) => keyOf('', l)).join('|');
+  const tickets = fares.filter((f, i) => fares.findIndex((x) => ticket(x) === ticket(f)) === i);
+  const cheapest = tickets[0];
+  const quickest = tickets.length > 1 ? [...tickets].sort((a, b) => wholeTime(a) - wholeTime(b))[0] : null;
+  const seen = new Map<string, { option: TripOption; outs: string[] }>();
+  return tickets.flatMap((f): TripOption[] => {
     const leg = f.legs[at];
-    const key = keyOf(prefix, leg);
-    const there = seen.get(key);
-    if (there && priced) return [];
+    const flight = keyOf(prefix, leg);
+    const there = seen.get(flight);
     const each = money2(f.total / party.people);
     const src = liveSource(
       env, 'Ignav live fare search',
       `${f.legs.map(legWords).join('. Back: ')}. ${f.currency} ${f.total} for ${party.words}, ${f.confirmed ? 'checked' : 'not yet confirmed'} ${checkedAt.slice(0, 16).replace('T', ' ')} UTC.`
     );
-    const with_ = f.legs[0].segments.map((s) => s.flight).filter(Boolean).join(' and ');
-    // Two fares can share a flight one way. The cheaper one is already there; a way home is sold with either way out.
-    if (there) {
-      const said = there.pros.find((p) => /^On one ticket with\b/.test(p.text));
-      if (said && with_ && !said.text.includes(with_)) Object.assign(said, { text: said.text.replace(/ out$/, `, or with ${with_} out`), src: [...new Set([...said.src, ...src])] });
-      there.src = [...new Set([...there.src, ...src])];
+    const numbers = (l: FareLeg): string => l.segments.map((s) => s.flight).filter(Boolean).join(' and ');
+    const with_ = numbers(f.legs[0]);
+    // Two fares can share a flight one way. A way home that is sold with either way out is one line.
+    if (there && !priced) {
+      const { option, outs } = there;
+      const said = option.pros.find((p) => /^On one ticket with\b/.test(p.text));
+      if (said && with_ && outs.length && !outs.includes(with_)) {
+        outs.push(with_);
+        Object.assign(said, { text: `On one ticket with ${outs.join(', or with ')} out`, src: [...new Set([...said.src, ...src])] });
+      }
+      option.src = [...new Set([...option.src, ...src])];
       return [];
     }
+    // The same way out with another way home is another ticket, with a price of its own.
+    const homeward = priced && f.legs.length > 1 ? f.legs[1] : null;
+    const key = there && homeward ? `${flight}-${keyOf('back', homeward)}` : flight;
     const { pros, cons } = pointsOf(leg, f.bags, src);
-    if (priced && fares.length > 1 && f === cheapest) pros.unshift({ text: 'Lowest fare found for these dates', src });
+    if (homeward && tickets.some((x) => x !== f && keyOf(prefix, x.legs[at]) === flight)) pros.unshift({ text: `This fare flies home with ${numbers(homeward) || homeward.airline}`, src });
+    if (priced && tickets.length > 1 && f === cheapest) pros.unshift({ text: 'Lowest fare found for these dates', src });
     if (priced && f === quickest && Number.isFinite(wholeTime(f))) pros.push({ text: f.legs.length > 1 ? 'Quickest found, there and back' : 'Quickest found', src });
     if (!priced) pros.push({ text: with_ ? `On one ticket with ${with_} out` : 'On one ticket with the way out', src: [...src] });
     const one: TripOption = {
@@ -216,7 +227,7 @@ const optionsFrom = (
       ...(priced ? { price: { low: each, currency: f.currency, per: 'person' as const, basis: 'live' as const, covers: coversWords(way, party, f.confirmed), when: day, src } } : {}),
       pros, cons, links: links.slice(0, 2), src
     };
-    seen.set(key, one);
+    seen.set(flight, there ?? { option: one, outs: with_ ? [with_] : [] });
     return [one];
   });
 };
@@ -338,7 +349,7 @@ const seenOptions = (env: TripEnv, fares: SeenFare[], from: Port, to: Port, way:
       price: { low: f.price, currency: f.currency, per: 'person', basis: 'reported', covers: `${way}, economy, one adult; a price a traveller has seen lately`, when: f.depart, src },
       pros: f.stops === 0 ? [{ text: 'Nonstop', src }] : [],
       cons: [...(f.stops && f.stops > 1 ? [{ text: `${f.stops} stops`, src }] : []), ...(leaves && leaves < '06:00' ? [{ text: `Leaves at ${leaves}`, src }] : [])],
-      links: [...(f.url ? [{ label: 'Look for this fare', provider: 'Aviasales', template: f.url.replace(/[{}]/g, ''), note: `Opens ${f.depart}, the date this fare was seen for.` }] : []), ...links.slice(0, 2)],
+      links: [...(f.url ? [{ label: 'Look for this fare', provider: 'Aviasales', template: f.url.replace(/[{}]/g, ''), note: `Opens ${dayWords(f.depart)}, the date this fare was seen for.` }] : []), ...links.slice(0, 2)],
       src
     };
   });

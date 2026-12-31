@@ -2,7 +2,7 @@
   "guard": "zLadder",
   "test": "tests/config/zLadderGuard.test.ts",
   "note": "Ratchet baseline: per-file, per-token counts of the uses that predate the guard. A file or token not listed must count 0; a count above its entry fails; a count below fails until the entry is lowered. Generated, never typed: UPDATE_BASELINES=1 npx vitest run tests/config/zLadderGuard.test.ts lowers it (see README.md).",
-  "totals": { "z-10": 7, "z-20": 7, "z-30": 5, "z-40": 3, "z-[100]": 2, "z-[120]": 2, "z-[1]": 3, "z-[20]": 1, "z-[2]": 2, "z-[30]": 1, "z-[31]": 1, "z-[32]": 1, "z-[3]": 4, "z-[40]": 1, "z-[41]": 1, "z-[45]": 1, "z-[4]": 4, "z-[55]": 1, "z-[5]": 4, "z-[60]": 3, "z-[6]": 5, "z-[70]": 8, "z-[71]": 1, "z-[7]": 3, "z-[80]": 1, "z-[85]": 4, "z-[86]": 2, "z-[8]": 1, "z-[90]": 3, "z-[95]": 1 },
+  "totals": { "z-10": 7, "z-20": 7, "z-30": 5, "z-40": 3, "z-[100]": 2, "z-[120]": 2, "z-[1]": 3, "z-[20]": 1, "z-[2]": 2, "z-[30]": 1, "z-[31]": 1, "z-[32]": 1, "z-[3]": 4, "z-[40]": 1, "z-[41]": 1, "z-[45]": 1, "z-[4]": 4, "z-[55]": 1, "z-[5]": 4, "z-[60]": 2, "z-[6]": 5, "z-[70]": 8, "z-[71]": 1, "z-[7]": 3, "z-[80]": 1, "z-[85]": 4, "z-[86]": 2, "z-[8]": 1, "z-[90]": 3, "z-[95]": 1 },
   "files": {
     "components/chat/AIChatPlatform.tsx": { "z-20": 1 },
     "components/chat/ChatConversation.tsx": { "z-10": 1, "z-20": 1 },
@@ -47,7 +47,6 @@
     "components/comicstudio/share/ShareSheet.tsx": { "z-[70]": 1 },
     "components/comicstudio/timeline/TimelineClip.tsx": { "z-10": 1 },
     "components/comicstudio/timeline/UndoToast.tsx": { "z-[55]": 1 },
-    "components/comicstudio/timeline/ui.tsx": { "z-[60]": 1 },
     "components/connectors/ConnectDialog.tsx": { "z-[100]": 1 },
     "components/connectors/ConnectorsPage.tsx": { "z-[120]": 1 },
     "components/connectors/GoogleConnectDialog.tsx": { "z-[100]": 1 },

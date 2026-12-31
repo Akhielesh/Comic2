@@ -14,10 +14,10 @@ vi.mock('../usage/useUsageAllowance', () => ({ useUsageAllowance: () => null }))
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null, buildMessages: () => [] }));
 vi.mock('./DashboardsView', () => ({
   default: undefined,
-  DashboardsView: ({ onAsk }: { onAsk: (text: string, tripIds: string[]) => void }) => (
+  DashboardsView: ({ onAsk }: { onAsk: (text: string, tripIds: string[], about: () => string) => void }) => (
     <>
-      <button onClick={() => onAsk('go in October', [sampleTripBoard().tripId])}>ask on the trip</button>
-      <button onClick={() => onAsk('what is new', [])}>ask on another board</button>
+      <button onClick={() => onAsk('go in October', [sampleTripBoard().tripId], () => 'The trip: from Chicago to Lisbon.')}>ask on the trip</button>
+      <button onClick={() => onAsk('what is new', [], () => '')}>ask on another board</button>
     </>
   )
 }));
@@ -104,7 +104,8 @@ describe('the trip on the board goes with the next message', () => {
       { id: 'q', role: 'user', content: 'Plan a trip to Lisbon', createdAt: 1 },
       { id: 'a', role: 'assistant', content: 'Here it is.', createdAt: 2, artifacts: [{ type: 'trip_board', data: board }] }
     ] as ChatSession['turns']);
-    expect(body.trip).toEqual({ tripId: board.tripId, brief: board.brief });
+    // The flight of the sample takes a night, and the answer has to know that as well.
+    expect(body.trip).toEqual({ tripId: board.tripId, brief: board.brief, air: { lands: 1 } });
   }, 30_000);
 
   it('nothing in a chat without one', async () => {
@@ -113,13 +114,14 @@ describe('the trip on the board goes with the next message', () => {
 });
 
 describe('a question asked on a board', () => {
-  const chats = () => {
+  const chats = (more: unknown[] = []) => {
     const chat = (id: string, turns: unknown[]) => ({ ...createEmptySession({ id, title: id, modelId: smartModel.id, modelName: smartModel.name, source: 'openrouter', autoMode: false, ownerUserId: U }), turns }) as ChatSession;
     store.sessions = [
       chat('Something else', [{ id: 'q1', role: 'user', content: 'Hello', createdAt: 1 }, { id: 'a1', role: 'assistant', content: 'Hi there.', createdAt: 2 }]),
       chat('My trip', [
         { id: 'q2', role: 'user', content: 'Plan a trip to Lisbon', createdAt: 1 },
-        { id: 'a2', role: 'assistant', content: 'Here is Lisbon.', createdAt: 2, artifacts: [{ type: 'trip_board', data: sampleTripBoard() }] }
+        { id: 'a2', role: 'assistant', content: 'Here is Lisbon.', createdAt: 2, artifacts: [{ type: 'trip_board', data: sampleTripBoard() }] },
+        ...more
       ])
     ];
     window.history.replaceState(null, '', '/?cview=dashboards');
@@ -132,6 +134,13 @@ describe('a question asked on a board', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'ask on the trip' }, { timeout: 10_000 }));
     expect(await screen.findByRole('textbox', { name: 'Message the model' }, { timeout: 10_000 })).toHaveValue('go in October');
     expect(screen.getByText('Here is Lisbon.')).toBeTruthy();
+  }, 30_000);
+
+  it('starts a new chat with the trip in words when that chat went on to another trip', async () => {
+    chats([{ id: 'a3', role: 'assistant', content: 'And here is Tokyo.', createdAt: 3, artifacts: [{ type: 'trip_board', data: { ...sampleTripBoard(), tripId: 'tokyo' } }] }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'ask on the trip' }, { timeout: 10_000 }));
+    expect(await screen.findByRole('textbox', { name: 'Message the model' }, { timeout: 10_000 })).toHaveValue('go in October\n\nThe trip: from Chicago to Lisbon.');
+    expect(screen.queryByText('And here is Tokyo.')).toBeNull();
   }, 30_000);
 
   it('starts a new chat from a board without one', async () => {

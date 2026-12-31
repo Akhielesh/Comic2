@@ -2,7 +2,7 @@
 // line of each day, the journeys between towns, and what cannot be shown. Pure, so the map only has to draw it.
 import type { TripBoardData, TripFood, TripMode, TripPlace, TripSight, TripStay, TripWhen } from '../../../shared/trip/types';
 import { wayTaken } from '../../../shared/trip/way';
-import { stopWhen, type TripView } from '../../../shared/trip/when';
+import { bedWhen, stopWhen, type TripView } from '../../../shared/trip/when';
 import { skippedOn } from './listModel';
 import { nightsWords } from './railModel';
 import { openRouteUrl, ROUTE_STOPS, type RouteMode } from '../../../services/basemap';
@@ -116,7 +116,10 @@ export const tripMapModel = (board: TripBoardData, view: TripView, edits: Pick<T
   for (const leg of board.legs) {
     // A town the trip is too short for keeps its pin, but nobody travels there.
     if (leg.kind === 'local' || skippedOn(leg, view.when, brief)) continue;
-    const way = wayTaken(board, leg, edits.picked, edits.hidden) ?? leg.options.find((o) => !edits.hidden.has(o.key));
+    const taken = wayTaken(board, leg, edits.picked, edits.hidden);
+    const open = leg.options.find((o) => !edits.hidden.has(o.key));
+    // Nothing they can buy yet is left for it: they still make the journey, and nobody knows how long it takes.
+    const way = taken ?? (open && { mode: open.mode, minutes: undefined });
     if (!way) continue;
     const from = endOfLeg(leg.from, leg.fromName, brief, way.mode === 'flight');
     const to = endOfLeg(leg.to, leg.toName, brief, way.mode === 'flight');
@@ -166,7 +169,7 @@ const kindPin = (s: TripSpot, picked: boolean): MapPin => ({
 
 const townPins = (brief: TripBoardData['brief'], when: TripWhen): MapPin[] => {
   // The nights slept there on these dates, which a night in the air makes one less.
-  const nights = (p: TripPlace) => (p.nights ? stopWhen(brief, p.key, when).nights : 0);
+  const nights = (p: TripPlace) => (p.nights ? stopWhen(brief, p.key, bedWhen(when)).nights : 0);
   const pins: MapPin[] = brief.stops.filter((p) => isPlace(p)).map((p) => ({
     key: `town:${p.key}`, name: p.name, lat: p.lat, lng: p.lng, kind: 'town', town: true, ...(nights(p) ? { note: nightsWords(nights(p)) } : {})
   }));

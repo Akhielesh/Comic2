@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import postcss from 'postcss';
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -32,11 +35,28 @@ describe('a plain surface', () => {
 });
 
 describe('the space inside a card', () => {
-  it('is the same above a body that begins the card as beside it', () => {
-    const { container } = render(<Surface><SurfaceBody>Words</SurfaceBody></Surface>);
-    const body = container.querySelector('[data-surface-body]')!;
-    expect(body).toBe(body.parentElement!.firstElementChild);
-    expect(body).toHaveClass('px-[var(--widget-pad)]', 'first:pt-[var(--widget-pad)]');
+  /** The rules a body's own classes become, from this app's Tailwind. */
+  const paddings = async (body: Element): Promise<string[]> => {
+    const load = createRequire(import.meta.url);
+    const tailwind = load('tailwindcss') as (config: unknown) => postcss.AcceptedPlugin;
+    const config = load(path.resolve('tailwind.config.cjs')) as Record<string, unknown>;
+    const css = await postcss([tailwind({ ...config, content: [{ raw: body.outerHTML.replaceAll('&gt;', '>').replaceAll('&amp;', '&'), extension: 'html' }] })]).process('@tailwind utilities;', { from: undefined });
+    const out: string[] = [];
+    css.root.walkRules((rule) => {
+      // Its class is written with escapes jsdom cannot read back; the body has it, so it stands for the body.
+      if (body.matches(rule.selector.replace(/\.(?:\\.|[\w-])+/, '[data-surface-body]'))) rule.walkDecls(/^padding/, (d) => void out.push(`${d.prop}: ${d.value}`));
+    });
+    return out.sort();
+  };
+
+  it('is the same above a body that begins the card as beside it, and a group under the header adds none', async () => {
+    const all = ['padding-bottom', 'padding-left', 'padding-right', 'padding-top'].map((side) => `${side}: var(--widget-pad)`);
+    const bodyOf = (node: React.ReactNode) => render(<>{node}</>).container.querySelector('[data-surface-body]')!;
+    expect(await paddings(bodyOf(<Surface><SurfaceBody>Words</SurfaceBody></Surface>))).toEqual(all);
+    cleanup();
+    expect(await paddings(bodyOf(<Surface header="Holdings"><SurfaceBody>Words</SurfaceBody></Surface>))).toEqual(all.slice(0, 3));
+    cleanup();
+    expect(await paddings(bodyOf(<Surface header="Holdings"><section><SurfaceBody>Words</SurfaceBody></section></Surface>))).toEqual(all.slice(0, 3));
   });
 });
 

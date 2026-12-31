@@ -70,6 +70,7 @@ Before this, every card in every old Director message stayed live: option chips,
 | `breakdown` with `gateId` | its gate closes | `folded`: nothing renders, the gate's line covers it |
 | `style_choice` | the person's next message, pages, characters or the cover start drawing, or a newer looks card; words the studio says after it leave it open, so the looks can be compared | `passed` · `newer` |
 | book, `cast`, `recap`, `refs`, `versions`, `share`, `history`, `renders` | passed, or a newer card of the kind | `passed` · `newer` |
+| `review` | the person's next message, or a newer review; what the studio says after it (a panel drawn again) leaves it open, so the list can be worked through | `passed` · `newer` |
 | `style_presets` | passed, or a newer one; a pick marks it and it stays while it is the newest | `picked` · `passed` · `newer` |
 | `publish` | done or declined, or passed (never while `running`) | `done` · `passed` |
 | `notice`, `model_outage`, unknown types | passed | `passed` |
@@ -115,6 +116,8 @@ Before this, every card in every old Director message stayed live: option chips,
   - **looks:** "Your book uses Noir ink", or "4 looks" when none was used, with "See the looks".
   - **picture cards** (`versions`, `refs`, `style_choice`, `cast`) keep one link as well; photos and places open
     "Open Assets" (`open_tab: 'media'`). Every link is a `ClientAction` (`open_page`, `open_tab`): it changes nothing.
+  - **review:** "Review · found 3 things", what it found when it was posted (some of it may be fixed by now), or "Review ·
+    nothing noted", with "Open the pages".
   - **notice:** its text (≤ 200 characters), plus "· 2 fixes offered".
   - **outage:** "{Model} was paused · 3 pages waited". No status fetch.
   - **publish,** by mode, never claiming a change that did not happen (no Copy link under D3):
