@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { HEADER_INNER } from '../ds/AppHeader';
+import { HEADER_GRID, HEADER_INNER } from '../ds/AppHeader';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -85,13 +85,8 @@ describe('.comics-shell-width: the comics column and the side safe areas', () =>
   });
 
   it('the header row, from edge to edge, starts and ends past the insets', () => {
-    expect(HEADER_INNER.split(' ')).toEqual([
-      'w-full',
-      'pl-[calc(0.5rem+var(--sa-left,0px))]',
-      'pr-[calc(0.5rem+var(--sa-right,0px))]',
-      'sm:pl-[calc(0.75rem+var(--sa-left,0px))]',
-      'sm:pr-[calc(0.75rem+var(--sa-right,0px))]'
-    ]);
+    expect(HEADER_INNER.split(' ')).toEqual(['w-full', 'px-2', 'sm:px-3']);
+    expect(HEADER_GRID.split(' ')).toEqual(expect.arrayContaining(['pl-[var(--sa-left,0px)]', 'pr-[var(--sa-right,0px)]']));
   });
 
   it('the landing column restates no width or margin, so it never undoes the insets', () => {

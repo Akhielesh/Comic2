@@ -54,6 +54,11 @@
   margin-left: max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)));
 }
 
+/* That column clears the notch itself. */
+.comics-header-app [data-slot='app-header-grid'] {
+  padding-inline: 0;
+}
+
 .comics-header [data-slot='app-header-grid'] {
   column-gap: clamp(8px, 2.5vw, 40px);
 }
